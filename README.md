@@ -201,8 +201,18 @@ open, the bank too, your chatbox and clicks) or the scene alone; play goes on
 while it asks. Tick **Don't ask again** to keep your answer, which **Links show
 my game interface** then holds. The clip's file, its title
 and its file name are sent; no account is needed. Anyone with the link can
-watch the clip for a week, and save it to their Embertide account; after that
-the upload is removed unless somebody saved it.
+watch the clip for a week; after that the upload is removed unless you saved it.
+Only you can save it to your Embertide account (**Save to account** under the
+clip opens it as its maker) or take it down early (**Delete**): the plugin keeps
+the key that does both, and the link itself only plays the clip.
+
+**Connect to Embertide**, at the bottom of the **Record** tab, connects this game
+to your Embertide account: it opens embertide.gg, where you sign in and confirm,
+and lasts 90 days. While connected, clips you share are kept in your account
+(1 GB in all, shown in the panel), and their links last 30 days and can be
+turned off from your account. **Disconnect** goes back to links that last a
+week. The game's key for this is kept in `embertide-device.key` in the plugin's
+folder.
 
 The panel shows where each clip's link is: uploading, ready to **Copy** or
 **View link** with the days it has left, expired, or **Retry** after a failed upload.

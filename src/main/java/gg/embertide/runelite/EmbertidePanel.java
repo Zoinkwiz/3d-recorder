@@ -31,6 +31,12 @@ public final class EmbertidePanel extends PluginPanel
 	private final JLabel headline = new JLabel("Not recording");
 	private final JTextArea status = text("");
 	private final JPanel files = new JPanel();
+	/** The Embertide account clips upload to: connected or not, and the one thing to do about it. */
+	private final JLabel accountText = new JLabel();
+	private final JLabel accountAction = link("", () -> { });
+	private String accountShown = "";
+	/** The clip whose Delete was pressed: its row asks to be sure, in the panel, so play goes on. */
+	private String deleting;
 	private final JPanel choice = new JPanel();
 	private final JButton toggle = new JButton("Stop recording");
 	private final JButton clip = new JButton("Save last 20s");
@@ -138,6 +144,21 @@ public final class EmbertidePanel extends PluginPanel
 		foot.setOpaque(false);
 		foot.add(actions);
 		foot.add(Box.createVerticalStrut(8));
+		accountText.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		accountText.setAlignmentX(LEFT_ALIGNMENT);
+		foot.add(accountText);
+		accountAction.setAlignmentX(LEFT_ALIGNMENT);
+		accountAction.addMouseListener(new MouseAdapter()
+		{
+			@Override
+			public void mouseClicked(MouseEvent e)
+			{
+				if (accountShown.startsWith("connected")) { plugin.disconnectAccount(); }
+				else if (accountShown.startsWith("guest")) { plugin.connectAccount(); }
+			}
+		});
+		foot.add(accountAction);
+		foot.add(Box.createVerticalStrut(8));
 		folder.setAlignmentX(LEFT_ALIGNMENT);
 		foot.add(folder);
 		foot.add(studioLink("Open Studio"));
@@ -193,6 +214,7 @@ public final class EmbertidePanel extends PluginPanel
 		}
 		status.setVisible(!state.text.isEmpty());
 		showRecover(plugin.canRecover());
+		drawAccount(state);
 		drawFiles(state.current, state.saved, state.clips);
 	}
 
@@ -202,6 +224,7 @@ public final class EmbertidePanel extends PluginPanel
 		for (EmbertidePlugin.SavedFile file : saved) { key.append('|').append(file.name); }
 		long now = System.currentTimeMillis();
 		for (EmbertidePlugin.SavedFile file : clips) { key.append("|c").append(file.name).append(':').append(linkWords(plugin.linkState(file.name), now)); }
+		key.append("|d").append(deleting);
 		if (key.toString().equals(drawn))
 		{
 			return;
@@ -269,6 +292,38 @@ public final class EmbertidePanel extends PluginPanel
 		plugin.viewer().load(name);
 		// The group swaps the content; MaterialTab.select() alone only restyles the tab.
 		tabs.select(watchTab);
+	}
+
+	private void drawAccount(EmbertidePlugin.PanelState state)
+	{
+		String key = state.connected ? "connected " + state.usedBytes / 10_000_000 : state.connecting ? "connecting" : "guest";
+		if (key.equals(accountShown)) { return; }
+		accountShown = key;
+		if (state.connected)
+		{
+			accountText.setText("Connected to Embertide · " + gigabytes(state.usedBytes) + " of " + gigabytes(state.quotaBytes) + " GB");
+			accountText.setToolTipText("Your clips are kept in your Embertide account, and their links last 30 days and can be turned off there.");
+			accountAction.setText("<html><u>Disconnect</u></html>");
+			accountAction.setToolTipText("Links from this game go back to lasting a week. Remove the game from Connected games on embertide.gg too.");
+		}
+		else if (state.connecting)
+		{
+			accountText.setText("Confirm in your browser to connect");
+			accountText.setToolTipText(null);
+			accountAction.setText("");
+		}
+		else
+		{
+			accountText.setText("Links last a week");
+			accountText.setToolTipText("Without an account, a clip's link and upload last 7 days.");
+			accountAction.setText("<html><u>Connect to Embertide</u></html>");
+			accountAction.setToolTipText("Opens embertide.gg, where you sign in and confirm. Your clips are then kept in your account (1 GB).");
+		}
+	}
+
+	static String gigabytes(long bytes)
+	{
+		return String.format(Locale.ROOT, "%.1f", bytes / 1_073_741_824.0);
 	}
 
 	/** What a clip row says about its link: short, so it fits beside the clip's actions. */
@@ -353,6 +408,33 @@ public final class EmbertidePanel extends PluginPanel
 		fitHeight(line);
 		card.add(line);
 		if (state.kind == ClipLinks.Kind.ASKING) { card.add(question(file)); }
+		// A link made without an account: only its uploader can save it to an account or take it down.
+		ClipLinks.Kept kept = state.kind == ClipLinks.Kind.READY ? plugin.keptLink(file.name) : null;
+		if (kept != null && kept.ownerKey != null)
+		{
+			JPanel more = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0));
+			more.setOpaque(false);
+			more.setAlignmentX(LEFT_ALIGNMENT);
+			JLabel save = link("Save to account", () -> plugin.saveToAccount(file.name));
+			save.setToolTipText("Opens the link as its maker, where you can keep the clip in your Embertide account. Only you can.");
+			if (file.name.equals(deleting))
+			{
+				JLabel sure = new JLabel("Stop it for everyone?");
+				sure.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+				more.add(sure);
+				more.add(link("Delete", () -> { deleting = null; plugin.deleteLink(file.name, file.title); render(); }));
+				more.add(link("Keep", () -> { deleting = null; render(); }));
+			}
+			else
+			{
+				more.add(save);
+				JLabel delete = link("Delete", () -> { deleting = file.name; render(); });
+				delete.setToolTipText("Takes the upload down now, so the link stops working. The clip stays on this computer.");
+				more.add(delete);
+			}
+			fitHeight(more);
+			card.add(more);
+		}
 		card.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
 		return card;
 	}

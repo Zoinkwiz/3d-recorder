@@ -60,14 +60,30 @@ final class ClipLinks
 		final double seconds;
 		final String url;
 		final long expiresAt;
+		/** The upload's id on the service, and for a guest link the uploader's key; both null for older links. */
+		final String recordingId;
+		final String ownerKey;
 
 		Kept(String name, String title, double seconds, String url, long expiresAt)
+		{
+			this(name, title, seconds, url, expiresAt, null, null);
+		}
+
+		Kept(String name, String title, double seconds, String url, long expiresAt, String recordingId, String ownerKey)
 		{
 			this.name = name;
 			this.title = title;
 			this.seconds = seconds;
 			this.url = url;
 			this.expiresAt = expiresAt;
+			this.recordingId = recordingId;
+			this.ownerKey = ownerKey;
+		}
+
+		/** The link the uploader opens: it also offers to save the clip to their account. */
+		String ownLink()
+		{
+			return ownerKey == null ? url : url + "&key=" + ownerKey;
 		}
 	}
 
@@ -113,6 +129,19 @@ final class ClipLinks
 		while (kept.size() > KEPT) { kept.remove(kept.keySet().iterator().next()); }
 	}
 
+	/** A clip's kept link, or null. */
+	synchronized Kept kept(String name)
+	{
+		return kept.get(name);
+	}
+
+	/** The link was deleted: the clip has none again. */
+	synchronized void forget(String name)
+	{
+		kept.remove(name);
+		working.remove(name);
+	}
+
 	/** Clips whose link still works, oldest first, for the panel to list after a restart. */
 	synchronized List<Kept> live(long now)
 	{
@@ -132,6 +161,8 @@ final class ClipLinks
 			row.addProperty("seconds", link.seconds);
 			row.addProperty("url", link.url);
 			row.addProperty("expires_at", link.expiresAt);
+			if (link.recordingId != null) { row.addProperty("recording_id", link.recordingId); }
+			if (link.ownerKey != null) { row.addProperty("owner_key", link.ownerKey); }
 			links.add(row);
 		}
 		JsonObject out = new JsonObject();
@@ -157,7 +188,9 @@ final class ClipLinks
 				String name = row.get("name").getAsString(), url = row.get("url").getAsString();
 				if (!url.startsWith("https://")) { continue; }
 				String title = row.has("title") && !row.get("title").isJsonNull() ? row.get("title").getAsString() : name;
-				ready(new Kept(name, title, row.get("seconds").getAsDouble(), url, row.get("expires_at").getAsLong()));
+				String recording = row.has("recording_id") ? row.get("recording_id").getAsString() : null;
+				String key = row.has("owner_key") ? row.get("owner_key").getAsString() : null;
+				ready(new Kept(name, title, row.get("seconds").getAsDouble(), url, row.get("expires_at").getAsLong(), recording, key));
 			}
 			catch (RuntimeException e) { /* Left out. */ }
 		}

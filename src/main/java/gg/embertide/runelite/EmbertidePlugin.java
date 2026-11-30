@@ -133,6 +133,9 @@ public class EmbertidePlugin extends Plugin
 		boolean canClip;
 		/** Seconds a clip keeps before and after what set it off. */
 		int clipBefore, clipAfter;
+		/** The Embertide account this game uploads to: connected, waiting for the browser, and how full it is. */
+		boolean connected, connecting;
+		long usedBytes, quotaBytes;
 		PanelState(String headline, String text, String current, List<SavedFile> saved, boolean recording, boolean canToggle,
 			boolean askLoginChoice)
 		{
@@ -178,6 +181,10 @@ public class EmbertidePlugin extends Plugin
 	private volatile ClipShare clipShare;
 	/** Each clip's link: being made, ready, expired or failed; the ones made are kept in the clips folder. */
 	private final ClipLinks links = new ClipLinks();
+	/** What the service last said about this game's account; null before it was asked. */
+	private volatile ClipShare.Status accountStatus;
+	/** Until when the panel waits for the player to connect in their browser, in milliseconds since 1970. */
+	private volatile long connectingUntil;
 	private final ClipToast toast = new ClipToast(() -> this.nanos.getAsLong());
 	@Inject
 	private TooltipManager tooltipManager;
@@ -776,6 +783,7 @@ public class EmbertidePlugin extends Plugin
 				folder = getPluginDirectory();
 				viewer.folder(folder);
 				readLinks(folder);
+				refreshAccount();
 				notice = READY;
 			}
 			catch (IOException | RuntimeException e)
@@ -917,6 +925,11 @@ public class EmbertidePlugin extends Plugin
 		state.canClip = clips.running();
 		state.clipBefore = config.clipBefore();
 		state.clipAfter = config.clipAfter();
+		ClipShare.Status account = accountStatus;
+		state.connected = account != null && account.connected;
+		state.connecting = connectingUntil > System.currentTimeMillis();
+		state.usedBytes = account == null ? 0 : account.usedBytes;
+		state.quotaBytes = account == null ? 0 : account.quotaBytes;
 		return state;
 	}
 
@@ -1038,19 +1051,186 @@ public class EmbertidePlugin extends Plugin
 	private void uploadClip(Filepath from, String name, String title, byte[] file, boolean screen) throws java.io.IOException
 	{
 		if (!screen) { file = ClipShare.withoutScreen(file, gson); }
-		ClipShare share = clipShare;
-		if (share == null) { clipShare = share = new ClipShare(this::send, gson); }
-		// A development client can be started with the test address already said (build.gradle, -PshareSite=...).
-		String site = config.clipShareSite();
-		ClipShare.Link link = share.upload(file, title, name, site == null || site.trim().isEmpty() ? System.getProperty("embertide.shareSite", "") : site,
+		ClipShare share = share(from);
+		ClipShare.Link link = share.upload(file, title, name, linkSite(),
 			percent ->
 			{
 				links.uploading(name, percent);
 				toast.hold("Uploading clip… " + percent + "%", ClipToast.AMBER);
 			});
-		links.ready(new ClipLinks.Kept(name, title, secondsOf(name), link.url, link.expiresAt));
+		links.ready(new ClipLinks.Kept(name, title, secondsOf(name), link.url, link.expiresAt, link.recordingId, link.ownerKey));
 		keepLinks(from);
 		copyLink(link.url, title);
+		if (share.connected()) { refreshAccount(); }
+	}
+
+	/** The site links open on: embertide.gg, or a test address a development client was started with. */
+	private String linkSite()
+	{
+		// A development client can be started with the test address already said (build.gradle, -PshareSite=...).
+		String site = config.clipShareSite();
+		return ClipShare.site(site == null || site.trim().isEmpty() ? System.getProperty("embertide.shareSite", "") : site);
+	}
+
+	/** The uploader, made once, with this game's device key kept in the plugin's folder between sessions. */
+	private synchronized ClipShare share(Filepath from)
+	{
+		ClipShare share = clipShare;
+		if (share == null)
+		{
+			Filepath kept = from.joinSegment(DEVICE_FILE);
+			ClipShare.Devices devices = new ClipShare.Devices()
+			{
+				@Override
+				public String load()
+				{
+					if (!kept.exists()) { return null; }
+					try (java.io.InputStream in = kept.openInputStream())
+					{
+						String token = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+						return token.isEmpty() ? null : token;
+					}
+					catch (java.io.IOException e) { return null; }
+				}
+
+				@Override
+				public void save(String token)
+				{
+					try
+					{
+						if (token == null) { kept.deleteIfExists(); return; }
+						try (java.io.OutputStream out = kept.openOutputStream()) { out.write(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+					}
+					catch (java.io.IOException e) { log.warn("Could not keep this game's Embertide key", e); }
+				}
+			};
+			clipShare = share = new ClipShare(this::send, gson, devices);
+		}
+		return share;
+	}
+
+	/** This game's key for Embertide, in the plugin's folder; it never leaves this computer but to Embertide. */
+	static final String DEVICE_FILE = "embertide-device.key";
+
+	/** Ask whether this game is connected, off the client thread, if it has ever spoken to Embertide. */
+	void refreshAccount()
+	{
+		Filepath from = folder;
+		if (from == null || !from.joinSegment(DEVICE_FILE).exists()) { return; }
+		executor.execute(() ->
+		{
+			try
+			{
+				ClipShare.Status status = share(from).status();
+				accountStatus = status;
+				if (status.connected && connectingUntil > 0)
+				{
+					connectingUntil = 0;
+					toast.show("Connected to Embertide", ClipToast.GREEN);
+				}
+			}
+			catch (java.io.IOException | RuntimeException e) { log.debug("Could not read this game's Embertide account", e); }
+		});
+	}
+
+	/**
+	 * Connect to Embertide: a one-time code opens embertide.gg/connect in the browser, where the player signs in and
+	 * confirms; the panel asks every few seconds, for ten minutes, until it is connected.
+	 */
+	void connectAccount()
+	{
+		Filepath from = folder;
+		if (from == null) { return; }
+		executor.execute(() ->
+		{
+			try
+			{
+				String code = share(from).connectCode();
+				LinkBrowser.browse(linkSite() + "/connect#code=" + code);
+				connectingUntil = System.currentTimeMillis() + 10 * 60_000L;
+				toast.show("Confirm in your browser to connect", ClipToast.AMBER);
+				pollAccount(from);
+			}
+			catch (java.io.IOException | RuntimeException e)
+			{
+				String why = e.getMessage() == null ? "something went wrong." : e.getMessage();
+				toast.show("Could not connect: " + why, RecordingLight.RED);
+				say("Could not connect to Embertide: ", why);
+			}
+		});
+	}
+
+	private void pollAccount(Filepath from)
+	{
+		if (connectingUntil <= System.currentTimeMillis()) { return; }
+		executor.schedule(() ->
+		{
+			try
+			{
+				ClipShare.Status status = share(from).status();
+				accountStatus = status;
+				if (status.connected)
+				{
+					connectingUntil = 0;
+					toast.show("Connected to Embertide", ClipToast.GREEN);
+					return;
+				}
+			}
+			catch (java.io.IOException | RuntimeException e) { log.debug("Could not read this game's Embertide account", e); }
+			pollAccount(from);
+		}, 5, java.util.concurrent.TimeUnit.SECONDS);
+	}
+
+	/** Stop uploading to the account from this game: a new key, and guest links again. */
+	void disconnectAccount()
+	{
+		ClipShare share = clipShare;
+		if (share != null) { share.disconnect(); }
+		else
+		{
+			Filepath from = folder;
+			if (from != null) { share(from).disconnect(); }
+		}
+		accountStatus = null;
+		connectingUntil = 0;
+		toast.show("Disconnected. Remove it from Connected games on embertide.gg too.", ClipToast.AMBER);
+	}
+
+	/** A clip's kept link, for its row: whether only its uploader can save or delete it. */
+	ClipLinks.Kept keptLink(String name)
+	{
+		return links.kept(name);
+	}
+
+	/** Open a guest link as its uploader, where the page offers to save the clip to their account. */
+	void saveToAccount(String name)
+	{
+		ClipLinks.Kept link = links.kept(name);
+		if (link != null && link.ownerKey != null) { LinkBrowser.browse(link.ownLink()); }
+	}
+
+	/** Take a guest link's clip down now; its link stops working. */
+	void deleteLink(String name, String title)
+	{
+		Filepath from = folder;
+		ClipLinks.Kept link = links.kept(name);
+		if (from == null || link == null || link.ownerKey == null || link.recordingId == null) { return; }
+		executor.execute(() ->
+		{
+			try
+			{
+				share(from).remove(link.recordingId, link.ownerKey);
+				links.forget(name);
+				keepLinks(from);
+				toast.show("Link deleted", ClipToast.GREEN);
+			}
+			catch (java.io.IOException | RuntimeException e)
+			{
+				String why = e.getMessage() == null ? "something went wrong." : e.getMessage();
+				toast.show("Could not delete: " + why, RecordingLight.RED);
+				say("Could not delete the link to " + title + ": ", why);
+			}
+		});
 	}
 
 	private void failedLink(String name, String title, Exception e)
