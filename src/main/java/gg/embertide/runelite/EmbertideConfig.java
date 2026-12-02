@@ -155,6 +155,17 @@ public interface EmbertideConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "clipShareHotkey",
+		name = "Link to last clip hotkey",
+		description = "A key that uploads your newest clip to embertide.gg and copies its link, as Get link beside it in the side panel does. Not set unless you choose one.",
+		position = 8
+	)
+	default Keybind clipShareHotkey()
+	{
+		return Keybind.NOT_SET;
+	}
+
+	@ConfigItem(
 		keyName = "clipSeconds",
 		name = "Clip reaches back",
 		description = "How many seconds before you press Clip that hotkey the clip starts.",
@@ -315,6 +326,30 @@ public interface EmbertideConfig extends Config
 	default boolean clipChatMessage()
 	{
 		return true;
+	}
+
+	@ConfigItem(keyName = "clipShareEvery", name = "Make a link for every clip", description = "Upload each clip to embertide.gg as it is saved and copy a link that opens it. Off: a clip is uploaded only when you press Get link beside it in the side panel.", position = 10, section = CLIPS)
+	default boolean clipShareEvery()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "clipShareAsk", name = "Ask what each link shows", description = "Before a link is made from a clip that holds your game interface, ask whether the link shows it. Off: links follow Links show my game interface.", position = 11, section = CLIPS)
+	default boolean clipShareAsk()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "clipShareScreen", name = "Links show my game interface", description = "A link also shows what was on your screen: your inventory and worn items, the interfaces you had open (the bank too), the chatbox and your clicks. Only clips recorded with those options on hold any of it. Used for Make a link for every clip, and when Ask what each link shows is off.", position = 11, section = CLIPS)
+	default boolean clipShareScreen()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "clipShareSite", name = "Link site (testing)", description = "Leave empty. A test address that links open on in place of embertide.gg; clips are uploaded to Embertide either way.", position = 12, section = CLIPS)
+	default String clipShareSite()
+	{
+		return "";
 	}
 
 	@ConfigItem(keyName = "clipBefore", name = "Seconds before", description = "How much of what led up to it a clip shows.", position = 7, section = CLIPS)

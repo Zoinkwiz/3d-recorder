@@ -82,8 +82,10 @@ import net.runelite.client.plugins.loottracker.LootReceived;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.ui.overlay.tooltip.TooltipManager;
 import net.runelite.client.util.Filepath;
 import net.runelite.client.util.HotkeyListener;
+import net.runelite.client.util.LinkBrowser;
 import net.runelite.client.util.Text;
 import net.runelite.http.api.loottracker.LootRecordType;
 
@@ -170,6 +172,15 @@ public class EmbertidePlugin extends Plugin
 	private KeyManager keyManager;
 	@Inject
 	private OverlayManager overlayManager;
+	@Inject
+	private okhttp3.OkHttpClient okHttpClient;
+	/** Made on the first link asked for. */
+	private volatile ClipShare clipShare;
+	/** Each clip's link: being made, ready, expired or failed; the ones made are kept in the clips folder. */
+	private final ClipLinks links = new ClipLinks();
+	private final ClipToast toast = new ClipToast(() -> this.nanos.getAsLong());
+	@Inject
+	private TooltipManager tooltipManager;
 	private final RecordingLight light = new RecordingLight(this::lightShown, this::lightLabel);
 	/** When the clip key last marked a clip, for the light's CLIPPED; -1 for never. */
 	private volatile long clippedAt = -1;
@@ -182,7 +193,8 @@ public class EmbertidePlugin extends Plugin
 	private final ClipBuffers clips = new ClipBuffers(() -> this.nanos.getAsLong(), this::clipCapture, this::clipFile,
 		title -> { },
 		this::clipSaved);
-	private volatile String notice = "Ready to record.";
+	static final String READY = "Ready to record.";
+	private volatile String notice = READY;
 	private boolean rediscover = true;
 	private SceneIdentity sceneIdentity;
 	private volatile Filepath folder;
@@ -241,6 +253,15 @@ public class EmbertidePlugin extends Plugin
 		}
 	};
 
+	private final HotkeyListener shareKey = new HotkeyListener(() -> config.clipShareHotkey())
+	{
+		@Override
+		public void hotkeyPressed()
+		{
+			shareLastClip();
+		}
+	};
+
 	@Provides
 	EmbertideConfig provideConfig(ConfigManager configManager)
 	{
@@ -256,7 +277,9 @@ public class EmbertidePlugin extends Plugin
 		eventBus.register(viewer);
 		keyManager.registerKeyListener(hotkey);
 		keyManager.registerKeyListener(clipKey);
+		keyManager.registerKeyListener(shareKey);
 		overlayManager.add(light);
+		overlayManager.add(toast);
 		prepareFolder();
 		int generation = ++uiGeneration;
 		SwingUtilities.invokeLater(() ->
@@ -284,7 +307,9 @@ public class EmbertidePlugin extends Plugin
 		continuing = false;
 		keyManager.unregisterKeyListener(hotkey);
 		keyManager.unregisterKeyListener(clipKey);
+		keyManager.unregisterKeyListener(shareKey);
 		overlayManager.remove(light);
+		overlayManager.remove(toast);
 		++uiGeneration;
 		EmbertidePanel closingPanel = panel;
 		NavigationButton closingButton = navigationButton;
@@ -750,7 +775,8 @@ public class EmbertidePlugin extends Plugin
 			{
 				folder = getPluginDirectory();
 				viewer.folder(folder);
-				notice = "Ready to record.";
+				readLinks(folder);
+				notice = READY;
 			}
 			catch (IOException | RuntimeException e)
 			{
@@ -855,7 +881,8 @@ public class EmbertidePlugin extends Plugin
 			text.append(handingOff ? "Saving your recording." + (resume ? " Recording resumes after it is saved." : "")
 				: recover ? "Recording paused. The unsaved part is kept as a .partial file.\n\n"
 					+ pending.recorder().error() + "\n\nRetry saving, or discard it."
-				: stopped ? "" : notice);
+				// Logged out, "Ready to record" would contradict the line that says to log in first.
+				: stopped || (!loggedIn && READY.equals(notice)) ? "" : notice);
 			boolean in = loggedIn;
 			if (in && !stopped && !recover && !handingOff && config.fightsOnly() && fight == null)
 			{
@@ -863,7 +890,7 @@ public class EmbertidePlugin extends Plugin
 			}
 			if (!in)
 			{
-				text.append(resume ? "\n\nLog in to start recording." : "\n\nAfter you log in, press Start recording.");
+				text.append(resume ? "\n\nLog in to the game to start recording." : "\n\nAfter you log in to the game, press Start recording.");
 			}
 			return withClips(new PanelState(handingOff ? "Saving…" : "Not recording", text.toString().trim(), "", files, handingOff && resume,
 				in && !recover && (pending == null || handingOff), !config.loginChoiceMade()));
@@ -896,8 +923,11 @@ public class EmbertidePlugin extends Plugin
 	/** A clip's file is written: listed in the panel, and said in the game's chat unless the player turned that off. */
 	private void clipSaved(String title, Recorder file, double seconds)
 	{
+		// A clip from the hotkey has no event to name it; the time tells one from the next.
+		if ("Clip".equals(title)) { title = "Clip · " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")); }
 		String name = fileName(file, title);
 		savedClips.add(new SavedFile(name, seconds, title));
+		if (config.clipShareEvery()) { shareClip(name, title, true); }
 		if (!config.clipChatMessage() || chatMessageManager == null) { return; }
 		chatMessageManager.queue(QueuedMessage.builder()
 			.type(ChatMessageType.CONSOLE)
@@ -908,6 +938,227 @@ public class EmbertidePlugin extends Plugin
 			.build());
 	}
 
+
+	/**
+	 * Upload a saved clip and copy its link, off the client thread. Called when the player presses Get link beside
+	 * a clip, and for every clip while "Make a link for every clip" is on. Nothing else in the plugin sends anything.
+	 */
+	void shareClip(String name, String title)
+	{
+		shareClip(name, title, false);
+	}
+
+	/** The newest clip's link, for the Link to last clip hotkey. */
+	void shareLastClip()
+	{
+		List<SavedFile> clips = savedClips;
+		if (clips.isEmpty())
+		{
+			toast.show("No clip to share yet", ClipToast.AMBER);
+			return;
+		}
+		SavedFile last = clips.get(clips.size() - 1);
+		shareClip(last.name, last.title);
+	}
+
+	/**
+	 * Copy a clip's link, making it first if it has none that still works. `auto` is Make a link for every clip, which
+	 * never asks; otherwise a clip that holds the player's interface waits for the question in the side panel (never a
+	 * window over the game, which would stop play), unless the player said not to ask again.
+	 */
+	void shareClip(String name, String title, boolean auto)
+	{
+		Filepath from = folder;
+		if (from == null || name == null) { return; }
+		ClipLinks.State now = links.state(name, System.currentTimeMillis());
+		if (now.kind == ClipLinks.Kind.READY) { copyLink(now.url, title); return; }
+		if (now.kind == ClipLinks.Kind.UPLOADING || now.kind == ClipLinks.Kind.ASKING) { return; }
+		links.uploading(name, 0);
+		toast.hold("Making a link…", ClipToast.AMBER);
+		executor.execute(() ->
+		{
+			try
+			{
+				byte[] file = readClip(from, name);
+				boolean screen = ClipShare.holdsScreen(file, gson);
+				if (screen && !auto && config.clipShareAsk())
+				{
+					links.asking(name);
+					toast.show("Choose what the link shows, in the Embertide panel", ClipToast.AMBER);
+					NavigationButton button = navigationButton;
+					if (button != null) { SwingUtilities.invokeLater(() -> clientToolbar.openPanel(button)); }
+					return;
+				}
+				uploadClip(from, name, title, file, screen && config.clipShareScreen());
+			}
+			catch (java.io.IOException | RuntimeException e)
+			{
+				failedLink(name, title, e);
+			}
+		});
+	}
+
+	/**
+	 * The panel's answer for a clip that was asking: true shows the interface, false the scene alone, null makes no
+	 * link. "Don't ask again" keeps the answer as the settings.
+	 */
+	void answerLink(String name, String title, Boolean screen, boolean remember)
+	{
+		Filepath from = folder;
+		if (links.state(name, System.currentTimeMillis()).kind != ClipLinks.Kind.ASKING) { return; }
+		if (screen == null || from == null)
+		{
+			links.cancel(name);
+			toast.show("No link made", ClipToast.AMBER);
+			return;
+		}
+		if (remember)
+		{
+			configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAsk", false);
+			configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareScreen", screen);
+		}
+		links.uploading(name, 0);
+		toast.hold("Making a link…", ClipToast.AMBER);
+		executor.execute(() ->
+		{
+			try { uploadClip(from, name, title, readClip(from, name), screen); }
+			catch (java.io.IOException | RuntimeException e) { failedLink(name, title, e); }
+		});
+	}
+
+	private static byte[] readClip(Filepath from, String name) throws java.io.IOException
+	{
+		try (java.io.InputStream in = from.joinSegment(name).openInputStream())
+		{
+			return in.readAllBytes();
+		}
+	}
+
+	/** Upload a clip as it is or without the player's screen, keep its link and copy it. Off the client thread. */
+	private void uploadClip(Filepath from, String name, String title, byte[] file, boolean screen) throws java.io.IOException
+	{
+		if (!screen) { file = ClipShare.withoutScreen(file, gson); }
+		ClipShare share = clipShare;
+		if (share == null) { clipShare = share = new ClipShare(this::send, gson); }
+		// A development client can be started with the test address already said (build.gradle, -PshareSite=...).
+		String site = config.clipShareSite();
+		ClipShare.Link link = share.upload(file, title, name, site == null || site.trim().isEmpty() ? System.getProperty("embertide.shareSite", "") : site,
+			percent ->
+			{
+				links.uploading(name, percent);
+				toast.hold("Uploading clip… " + percent + "%", ClipToast.AMBER);
+			});
+		links.ready(new ClipLinks.Kept(name, title, secondsOf(name), link.url, link.expiresAt));
+		keepLinks(from);
+		copyLink(link.url, title);
+	}
+
+	private void failedLink(String name, String title, Exception e)
+	{
+		log.warn("Could not make a link for a clip", e);
+		String why = e.getMessage() == null ? "something went wrong." : e.getMessage();
+		links.failed(name, why);
+		toast.show("No link: " + why, RecordingLight.RED);
+		say("No link for " + title + ": ", why);
+	}
+
+	/** Where a clip's link is, for its row in the panel. */
+	ClipLinks.State linkState(String name)
+	{
+		return links.state(name, System.currentTimeMillis());
+	}
+
+	/** Open a clip's link in the browser, as whoever gets it would. */
+	void openLink(String name)
+	{
+		ClipLinks.State state = linkState(name);
+		if (state.kind == ClipLinks.Kind.READY) { LinkBrowser.browse(state.url); }
+	}
+
+	private void copyLink(String url, String title)
+	{
+		java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(url), null);
+		toast.show("Link copied", ClipToast.GREEN);
+		if (config.clipChatMessage()) { say("Link copied: " + title, " (paste it to share the clip)"); }
+	}
+
+	private double secondsOf(String name)
+	{
+		for (SavedFile file : savedClips) { if (file.name.equals(name)) { return file.seconds; } }
+		return 0;
+	}
+
+	/** Read the links kept beside the clips, and list again the clips whose link still works. */
+	private void readLinks(Filepath into)
+	{
+		Filepath kept = into.joinSegment(ClipLinks.FILE);
+		if (!kept.exists()) { return; }
+		try (java.io.InputStream in = kept.openInputStream())
+		{
+			links.read(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8), gson);
+		}
+		catch (java.io.IOException | RuntimeException e)
+		{
+			log.warn("Could not read the kept clip links", e);
+			return;
+		}
+		List<SavedFile> earlier = new ArrayList<>();
+		for (ClipLinks.Kept link : links.live(System.currentTimeMillis()))
+		{
+			boolean listed = false;
+			for (SavedFile file : savedClips) { if (file.name.equals(link.name)) { listed = true; } }
+			if (!listed && into.joinSegment(link.name).exists()) { earlier.add(new SavedFile(link.name, link.seconds, link.title)); }
+		}
+		savedClips.addAll(0, earlier);
+	}
+
+	/** Write the kept links beside the clips: a whole new file, then moved over the old one. */
+	private void keepLinks(Filepath into)
+	{
+		Filepath kept = into.joinSegment(ClipLinks.FILE), draft = into.joinSegment(ClipLinks.FILE + ".draft");
+		try
+		{
+			try (java.io.OutputStream out = draft.openOutputStream())
+			{
+				out.write(links.toJson(gson).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			}
+			draft.moveTo(kept, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+		}
+		catch (java.io.IOException | RuntimeException e)
+		{
+			log.warn("Could not keep the clip links", e);
+		}
+	}
+
+	/** One request for ClipShare, on RuneLite's own HTTP client. */
+	private ClipShare.Answer send(String method, String url, Map<String, String> headers, byte[] body) throws java.io.IOException
+	{
+		okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(url);
+		String type = null;
+		for (Map.Entry<String, String> header : headers.entrySet())
+		{
+			if ("content-type".equalsIgnoreCase(header.getKey())) { type = header.getValue(); }
+			else { request.header(header.getKey(), header.getValue()); }
+		}
+		request.method(method, okhttp3.RequestBody.create(type == null ? null : okhttp3.MediaType.parse(type), body == null ? new byte[0] : body));
+		try (okhttp3.Response response = okHttpClient.newCall(request.build()).execute())
+		{
+			okhttp3.ResponseBody answer = response.body();
+			return new ClipShare.Answer(response.code(), answer == null ? "" : answer.string());
+		}
+	}
+
+	private void say(String highlighted, String rest)
+	{
+		if (chatMessageManager == null) { return; }
+		chatMessageManager.queue(QueuedMessage.builder()
+			.type(ChatMessageType.CONSOLE)
+			.runeLiteFormattedMessage(new ChatMessageBuilder()
+				.append(ChatColorType.HIGHLIGHT).append(highlighted)
+				.append(ChatColorType.NORMAL).append(rest)
+				.build())
+			.build());
+	}
 
 	/** The clip key: marks the last moments as a clip in the recording, on the client thread. */
 	void clipThat()

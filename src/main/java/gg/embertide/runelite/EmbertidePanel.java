@@ -9,6 +9,7 @@ import java.awt.event.MouseEvent;
 import java.util.List;
 import java.util.Locale;
 import javax.swing.BorderFactory;
+import java.awt.Color;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -43,7 +44,8 @@ public final class EmbertidePanel extends PluginPanel
 	private final MaterialTab watchTab;
 	// GridLayout keeps room for hidden buttons, so Retry and Discard are added only while they apply.
 	private final JPanel actions = new JPanel(new GridLayout(0, 1, 0, 6));
-	private final JPanel buttons = new JPanel(new GridLayout(1, 2, 6, 0));
+	// One above the other: side by side, neither label fits the panel.
+	private final JPanel buttons = new JPanel(new GridLayout(0, 1, 0, 6));
 	private Boolean recoverShown;
 	private String drawn = "";
 	private final EmbertidePlugin plugin;
@@ -198,7 +200,8 @@ public final class EmbertidePanel extends PluginPanel
 	{
 		StringBuilder key = new StringBuilder(current).append('|').append(allParts);
 		for (EmbertidePlugin.SavedFile file : saved) { key.append('|').append(file.name); }
-		for (EmbertidePlugin.SavedFile file : clips) { key.append("|c").append(file.name); }
+		long now = System.currentTimeMillis();
+		for (EmbertidePlugin.SavedFile file : clips) { key.append("|c").append(file.name).append(':').append(linkWords(plugin.linkState(file.name), now)); }
 		if (key.toString().equals(drawn))
 		{
 			return;
@@ -211,7 +214,7 @@ public final class EmbertidePanel extends PluginPanel
 			for (int i = clips.size() - 1; i >= 0; i--)
 			{
 				EmbertidePlugin.SavedFile file = clips.get(i);
-				files.add(row(file.title, clock(file.seconds), () -> watch(file.name)));
+				files.add(clipRow(file, plugin.linkState(file.name), now));
 			}
 			files.add(Box.createVerticalStrut(10));
 		}
@@ -220,13 +223,13 @@ public final class EmbertidePanel extends PluginPanel
 			files.add(heading("This session"));
 			if (!current.isEmpty())
 			{
-				files.add(row(partName(current, "Now"), "recording", null));
+				files.add(row(partName(current, "Now"), "recording", null, null));
 			}
 			int shown = 0;
 			for (int i = saved.size() - 1; i >= 0 && (allParts || shown < PARTS_SHOWN); i--, shown++)
 			{
 				EmbertidePlugin.SavedFile file = saved.get(i);
-				files.add(row(partName(file.name, "Part"), clock(file.seconds), () -> watch(file.name)));
+				files.add(row(partName(file.name, "Part"), clock(file.seconds), () -> watch(file.name), null));
 			}
 			int hidden = saved.size() - shown;
 			if (hidden > 0)
@@ -268,7 +271,141 @@ public final class EmbertidePanel extends PluginPanel
 		tabs.select(watchTab);
 	}
 
-	private static JPanel row(String name, String note, Runnable watch)
+	/** What a clip row says about its link: short, so it fits beside the clip's actions. */
+	static String linkWords(ClipLinks.State state, long now)
+	{
+		switch (state.kind)
+		{
+			case ASKING: return "Link: choose below";
+			case UPLOADING: return "Uploading " + state.percent + "%";
+			case READY: return state.left(now).replace("less than an hour left", "<1 hour left");
+			case EXPIRED: return "Link expired";
+			case FAILED: return "Didn't upload";
+			default: return "";
+		}
+	}
+
+	/**
+	 * A clip on two lines: its title and length, then where its link is with what can be done now (Get link before
+	 * there is one, Copy and Open while it works, Retry after a failed upload). While it asks what the link shows, the
+	 * question sits under it, in the panel, so play goes on.
+	 */
+	private JPanel clipRow(EmbertidePlugin.SavedFile file, ClipLinks.State state, long now)
+	{
+		JPanel card = new JPanel();
+		card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+		card.setOpaque(false);
+		card.setAlignmentX(LEFT_ALIGNMENT);
+		card.setBorder(BorderFactory.createEmptyBorder(2, 0, 6, 0));
+
+		JPanel top = new JPanel(new BorderLayout(6, 0));
+		top.setOpaque(false);
+		top.setAlignmentX(LEFT_ALIGNMENT);
+		JLabel title = new JLabel(file.title);
+		title.setForeground(Color.WHITE);
+		title.setToolTipText(file.title);
+		top.add(title, BorderLayout.CENTER);
+		JLabel length = new JLabel(clock(file.seconds));
+		length.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		top.add(length, BorderLayout.EAST);
+		fitHeight(top);
+		card.add(top);
+
+		JPanel line = new JPanel(new BorderLayout(6, 0));
+		line.setOpaque(false);
+		line.setAlignmentX(LEFT_ALIGNMENT);
+		JLabel meta = new JLabel(linkWords(state, now));
+		meta.setForeground(state.kind == ClipLinks.Kind.FAILED ? ColorScheme.PROGRESS_ERROR_COLOR
+			: state.kind == ClipLinks.Kind.READY ? ColorScheme.PROGRESS_COMPLETE_COLOR : ColorScheme.MEDIUM_GRAY_COLOR);
+		meta.setToolTipText(state.kind == ClipLinks.Kind.FAILED ? state.reason
+			: state.kind == ClipLinks.Kind.READY ? "Anyone with the link can watch this clip, and save it to their account, for " + state.left(now).replace(" left", "") + "." : null);
+		line.add(meta, BorderLayout.CENTER);
+		JPanel actions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0));
+		actions.setOpaque(false);
+		JLabel open = link("Watch", () -> watch(file.name));
+		open.setToolTipText("Watch it in your house.");
+		actions.add(open);
+		Runnable share = () -> plugin.shareClip(file.name, file.title);
+		switch (state.kind)
+		{
+			case READY:
+				JLabel copy = link("Copy", share);
+				copy.setToolTipText("Copies its link again.");
+				actions.add(copy);
+				JLabel browse = link("View link", () -> plugin.openLink(file.name));
+				browse.setToolTipText("Opens the link in your browser, as whoever you send it to sees it.");
+				actions.add(browse);
+				break;
+			case FAILED:
+				JLabel retry = link("Retry", share);
+				retry.setToolTipText(state.reason == null ? "Try the upload again." : state.reason);
+				actions.add(retry);
+				break;
+			case UPLOADING:
+			case ASKING:
+				break;
+			default:
+				JLabel get = link("Get link", share);
+				get.setToolTipText("Uploads this clip to embertide.gg and copies a link that opens it for 7 days. Nothing is uploaded until you press this.");
+				actions.add(get);
+		}
+		line.add(actions, BorderLayout.EAST);
+		fitHeight(line);
+		card.add(line);
+		if (state.kind == ClipLinks.Kind.ASKING) { card.add(question(file)); }
+		card.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
+		return card;
+	}
+
+	/** What the link shows, asked under the clip: the scene alone, or with the player's interface. */
+	private JPanel question(EmbertidePlugin.SavedFile file)
+	{
+		JPanel box = new JPanel();
+		box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+		box.setAlignmentX(LEFT_ALIGNMENT);
+		box.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		box.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+		// A width in the HTML gives the label its wrapped height up front, which the row's fixed height needs.
+		JLabel words = new JLabel("<html><body style='width:165px'>Show your game interface in the link? That is your inventory, "
+			+ "worn items, what you had open (the bank too), your chatbox and clicks. Other players are always unnamed.</body></html>");
+		words.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		words.setAlignmentX(LEFT_ALIGNMENT);
+		box.add(words);
+		box.add(Box.createVerticalStrut(6));
+		javax.swing.JCheckBox remember = new javax.swing.JCheckBox("Don't ask again");
+		remember.setOpaque(false);
+		remember.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		remember.setToolTipText("Links then follow this answer. Change it in the plugin's settings, under Always clip.");
+		JButton scene = new JButton("Scene only");
+		scene.addActionListener(e -> plugin.answerLink(file.name, file.title, false, remember.isSelected()));
+		JButton both = new JButton("With my interface");
+		both.addActionListener(e -> plugin.answerLink(file.name, file.title, true, remember.isSelected()));
+		JPanel buttons = new JPanel(new java.awt.GridLayout(1, 2, 6, 0));
+		buttons.setOpaque(false);
+		buttons.setAlignmentX(LEFT_ALIGNMENT);
+		buttons.add(scene);
+		buttons.add(both);
+		fitHeight(buttons);
+		box.add(buttons);
+		box.add(Box.createVerticalStrut(4));
+		JPanel bottom = new JPanel(new BorderLayout());
+		bottom.setOpaque(false);
+		bottom.setAlignmentX(LEFT_ALIGNMENT);
+		bottom.add(remember, BorderLayout.WEST);
+		bottom.add(link("Cancel", () -> plugin.answerLink(file.name, file.title, null, false)), BorderLayout.EAST);
+		fitHeight(bottom);
+		box.add(bottom);
+		box.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
+		return box;
+	}
+
+	/** BoxLayout stretches a row to the height it is given; one line is all it needs. */
+	private static void fitHeight(JPanel row)
+	{
+		row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+	}
+
+	private static JPanel row(String name, String note, Runnable watch, Runnable share)
 	{
 		JPanel row = new JPanel(new BorderLayout(6, 0));
 		row.setOpaque(false);
@@ -288,6 +425,12 @@ public final class EmbertidePanel extends PluginPanel
 			JLabel open = link("Watch", watch);
 			open.setToolTipText("Watch it in your house.");
 			right.add(open);
+		}
+		if (share != null)
+		{
+			JLabel link = link("Get link", share);
+			link.setToolTipText("Uploads this clip to embertide.gg and copies a link that opens it, with your game interface if the clip holds it (a setting turns that off). Nothing is uploaded until you press this.");
+			right.add(link);
 		}
 		row.add(right, BorderLayout.EAST);
 		// BoxLayout stretches a row to the height it is given; one line is all it needs.

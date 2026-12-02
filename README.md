@@ -185,11 +185,30 @@ milestones the plugin records, so they need **Record drops and milestones** on.
 
 ## Privacy
 
-The plugin doesn't connect to anything. It writes your recording to a
-`.partial` file in its folder as you play, and renames the file when each
-part is saved. To watch, it reads only the recordings in that same folder,
-and the game's own models, which the client already has. It reads no other
-files. Your recordings stay on your computer unless you choose to share them.
+The plugin connects to nothing unless you ask it for a link to a clip
+(below). It writes your recording to a `.partial` file in its folder as you
+play, and renames the file when each part is saved. To watch, it reads only the
+recordings in that same folder, and the game's own models, which the client
+already has. It reads no other files. Your recordings stay on your computer
+unless you choose to share them.
+
+**Get link**, beside a clip in the side panel, uploads that one clip to
+embertide.gg and copies a link that opens it. Nothing is uploaded until you
+press it, press your **Link to last clip hotkey**, or turn on **Make a link for
+every clip**. If the clip holds your game interface, it first asks, under the
+clip in the side panel, whether the link shows it (your inventory, what you had
+open, the bank too, your chatbox and clicks) or the scene alone; play goes on
+while it asks. Tick **Don't ask again** to keep your answer, which **Links show
+my game interface** then holds. The clip's file, its title
+and its file name are sent; no account is needed. Anyone with the link can
+watch the clip for a week, and save it to their Embertide account; after that
+the upload is removed unless somebody saved it.
+
+The panel shows where each clip's link is: uploading, ready to **Copy** or
+**View link** with the days it has left, expired, or **Retry** after a failed upload.
+A short line on the game screen says the same while a link is made. The links
+are kept in `clip-links.json` in the plugin's folder, so a clip keeps its link
+after the client closes. That file stays on your computer.
 
 With **Record the game interface** on, a recording also holds your bank and
 every interface you open, so anyone you share it with sees them. Other
