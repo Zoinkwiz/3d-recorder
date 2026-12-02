@@ -117,10 +117,21 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "recordOnLogin",
 		name = "Record when you log in",
-		description = "Start recording every time you log in. Off until you turn it on: press Start recording in the side panel instead.",
+		description = "Start recording every time you log in. When off, press Start recording in the side panel.",
 		position = 8
 	)
 	default boolean recordOnLogin()
+	{
+		return false;
+	}
+
+	/** What a link sends, and to whom: said before the first upload and when Make a link for every clip is turned on. */
+	String UPLOAD_WARNING = "A link uploads the clip to embertide.gg, a website not run by RuneLite. "
+		+ "It receives your IP address and everything in the clip.";
+
+	/** Set once the player has agreed to an upload after reading UPLOAD_WARNING. */
+	@ConfigItem(keyName = "clipShareAgreed", name = "Upload agreed", description = "", hidden = true)
+	default boolean clipShareAgreed()
 	{
 		return false;
 	}
@@ -135,7 +146,7 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "recordHotkey",
 		name = "Start or stop hotkey",
-		description = "A key that starts or stops recording, like the side panel's button. Not set unless you choose one.",
+		description = "A key that starts or stops recording, like the side panel's button.",
 		position = 8
 	)
 	default Keybind recordHotkey()
@@ -146,7 +157,7 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "clipHotkey",
 		name = "Clip that hotkey",
-		description = "A key that marks the last moments as a clip while you record, so Studio finds it first. Not set unless you choose one.",
+		description = "A key that marks the last moments as a clip while you record, so Studio finds it first.",
 		position = 8
 	)
 	default Keybind clipHotkey()
@@ -157,7 +168,7 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "clipShareHotkey",
 		name = "Link to last clip hotkey",
-		description = "A key that uploads your newest clip to embertide.gg and copies its link, as Get link beside it in the side panel does. Not set unless you choose one.",
+		description = "A key that uploads your newest clip to embertide.gg and copies its link, as Get link in the side panel does.",
 		position = 8
 	)
 	default Keybind clipShareHotkey()
@@ -328,19 +339,20 @@ public interface EmbertideConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "clipShareEvery", name = "Make a link for every clip", description = "Upload each clip to embertide.gg as it is saved and copy a link that opens it. Off: a clip is uploaded only when you press Get link beside it in the side panel.", position = 10, section = CLIPS)
+	@ConfigItem(keyName = "clipShareEvery", name = "Make a link for every clip", description = "Upload each clip to embertide.gg as it is saved and copy a link that opens it. When off, a clip is uploaded only when you press Get link in the side panel.", position = 10, section = CLIPS,
+		warning = EmbertideConfig.UPLOAD_WARNING + " Upload every clip you save?")
 	default boolean clipShareEvery()
 	{
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipShareAsk", name = "Ask what each link shows", description = "Before a link is made from a clip that holds your game interface, ask whether the link shows it. Off: links follow Links show my game interface.", position = 11, section = CLIPS)
+	@ConfigItem(keyName = "clipShareAsk", name = "Ask what each link shows", description = "Before a link is made from a clip that holds your game interface, ask whether the link shows it. When off, links follow Links show my game interface.", position = 11, section = CLIPS)
 	default boolean clipShareAsk()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "clipShareScreen", name = "Links show my game interface", description = "A link also shows what was on your screen: your inventory and worn items, the interfaces you had open (the bank too), the chatbox and your clicks. Only clips recorded with those options on hold any of it. Used for Make a link for every clip, and when Ask what each link shows is off.", position = 11, section = CLIPS)
+	@ConfigItem(keyName = "clipShareScreen", name = "Links show my game interface", description = "A link also shows your inventory and worn items, the interfaces you had open, the chatbox and your clicks, if the clip recorded them. Used by Make a link for every clip, and when Ask what each link shows is off.", position = 11, section = CLIPS)
 	default boolean clipShareScreen()
 	{
 		return true;

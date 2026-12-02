@@ -304,7 +304,7 @@ public final class EmbertidePanel extends PluginPanel
 			accountText.setText("Connected to Embertide · " + gigabytes(state.usedBytes) + " of " + gigabytes(state.quotaBytes) + " GB");
 			accountText.setToolTipText("Your clips are kept in your Embertide account, and their links last 30 days and can be turned off there.");
 			accountAction.setText("<html><u>Disconnect</u></html>");
-			accountAction.setToolTipText("Links from this game go back to lasting a week. Remove the game from Connected games on embertide.gg too.");
+			accountAction.setToolTipText("New links from this game then last a week. Also remove the game from Connected games on embertide.gg.");
 		}
 		else if (state.connecting)
 		{
@@ -388,7 +388,7 @@ public final class EmbertidePanel extends PluginPanel
 				copy.setToolTipText("Copies its link again.");
 				actions.add(copy);
 				JLabel browse = link("View link", () -> plugin.openLink(file.name));
-				browse.setToolTipText("Opens the link in your browser, as whoever you send it to sees it.");
+				browse.setToolTipText("Opens the link in your browser, the way others see it.");
 				actions.add(browse);
 				break;
 			case FAILED:
@@ -401,13 +401,13 @@ public final class EmbertidePanel extends PluginPanel
 				break;
 			default:
 				JLabel get = link("Get link", share);
-				get.setToolTipText("Uploads this clip to embertide.gg and copies a link that opens it for 7 days. Nothing is uploaded until you press this.");
+				get.setToolTipText("Uploads this clip to embertide.gg and copies a link that opens it for 7 days.");
 				actions.add(get);
 		}
 		line.add(actions, BorderLayout.EAST);
 		fitHeight(line);
 		card.add(line);
-		if (state.kind == ClipLinks.Kind.ASKING) { card.add(question(file)); }
+		if (state.kind == ClipLinks.Kind.ASKING) { card.add(question(file, state)); }
 		// A link made without an account: only its uploader can save it to an account or take it down.
 		ClipLinks.Kept kept = state.kind == ClipLinks.Kind.READY ? plugin.keptLink(file.name) : null;
 		if (kept != null && kept.ownerKey != null)
@@ -416,10 +416,10 @@ public final class EmbertidePanel extends PluginPanel
 			more.setOpaque(false);
 			more.setAlignmentX(LEFT_ALIGNMENT);
 			JLabel save = link("Save to account", () -> plugin.saveToAccount(file.name));
-			save.setToolTipText("Opens the link as its maker, where you can keep the clip in your Embertide account. Only you can.");
+			save.setToolTipText("Opens the link with the option to keep the clip in your Embertide account.");
 			if (file.name.equals(deleting))
 			{
-				JLabel sure = new JLabel("Stop it for everyone?");
+				JLabel sure = new JLabel("Delete the link for everyone?");
 				sure.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 				more.add(sure);
 				more.add(link("Delete", () -> { deleting = null; plugin.deleteLink(file.name, file.title); render(); }));
@@ -439,46 +439,72 @@ public final class EmbertidePanel extends PluginPanel
 		return card;
 	}
 
-	/** What the link shows, asked under the clip: the scene alone, or with the player's interface. */
-	private JPanel question(EmbertidePlugin.SavedFile file)
+	/**
+	 * Asked under the clip before it is uploaded: the warning, until the player has agreed once, then what the link
+	 * shows (the scene alone, or with the player's interface) when the clip holds it.
+	 */
+	private JPanel question(EmbertidePlugin.SavedFile file, ClipLinks.State state)
 	{
 		JPanel box = new JPanel();
 		box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
 		box.setAlignmentX(LEFT_ALIGNMENT);
 		box.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		box.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-		// A width in the HTML gives the label its wrapped height up front, which the row's fixed height needs.
-		JLabel words = new JLabel("<html><body style='width:165px'>Show your game interface in the link? That is your inventory, "
-			+ "worn items, what you had open (the bank too), your chatbox and clicks. Other players are always unnamed.</body></html>");
-		words.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		words.setAlignmentX(LEFT_ALIGNMENT);
-		box.add(words);
-		box.add(Box.createVerticalStrut(6));
+		if (!plugin.uploadAgreed())
+		{
+			box.add(words(EmbertideConfig.UPLOAD_WARNING, ColorScheme.BRAND_ORANGE));
+			box.add(Box.createVerticalStrut(6));
+		}
 		javax.swing.JCheckBox remember = new javax.swing.JCheckBox("Don't ask again");
-		remember.setOpaque(false);
-		remember.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		remember.setToolTipText("Links then follow this answer. Change it in the plugin's settings, under Always clip.");
-		JButton scene = new JButton("Scene only");
-		scene.addActionListener(e -> plugin.answerLink(file.name, file.title, false, remember.isSelected()));
-		JButton both = new JButton("With my interface");
-		both.addActionListener(e -> plugin.answerLink(file.name, file.title, true, remember.isSelected()));
-		JPanel buttons = new JPanel(new java.awt.GridLayout(1, 2, 6, 0));
+		// Full-width buttons, one under the other: side by side, their words do not fit the panel.
+		JPanel buttons = new JPanel(new java.awt.GridLayout(0, 1, 0, 4));
 		buttons.setOpaque(false);
 		buttons.setAlignmentX(LEFT_ALIGNMENT);
-		buttons.add(scene);
-		buttons.add(both);
+		if (state.screen)
+		{
+			box.add(words("Show your game interface in the link? That is your inventory, worn items, what you had open, "
+				+ "your chatbox and clicks.", ColorScheme.LIGHT_GRAY_COLOR));
+			box.add(Box.createVerticalStrut(6));
+			JButton scene = new JButton("Upload the scene only");
+			scene.addActionListener(e -> plugin.answerLink(file.name, file.title, false, remember.isSelected()));
+			JButton both = new JButton("Upload with my interface");
+			both.addActionListener(e -> plugin.answerLink(file.name, file.title, true, remember.isSelected()));
+			buttons.add(scene);
+			buttons.add(both);
+		}
+		else
+		{
+			JButton upload = new JButton("Upload and copy link");
+			upload.addActionListener(e -> plugin.agreeLink(file.name, file.title));
+			buttons.add(upload);
+		}
 		fitHeight(buttons);
 		box.add(buttons);
 		box.add(Box.createVerticalStrut(4));
 		JPanel bottom = new JPanel(new BorderLayout());
 		bottom.setOpaque(false);
 		bottom.setAlignmentX(LEFT_ALIGNMENT);
-		bottom.add(remember, BorderLayout.WEST);
+		if (state.screen)
+		{
+			remember.setOpaque(false);
+			remember.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+			remember.setToolTipText("Links then follow this answer. Change it in the plugin's settings, under Always clip.");
+			bottom.add(remember, BorderLayout.WEST);
+		}
 		bottom.add(link("Cancel", () -> plugin.answerLink(file.name, file.title, null, false)), BorderLayout.EAST);
 		fitHeight(bottom);
 		box.add(bottom);
 		box.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
 		return box;
+	}
+
+	/** Wrapped words; a width in the HTML gives the label its wrapped height up front, which the row's fixed height needs. */
+	private static JLabel words(String text, java.awt.Color colour)
+	{
+		JLabel words = new JLabel("<html><body style='width:165px'>" + text + "</body></html>");
+		words.setForeground(colour);
+		words.setAlignmentX(LEFT_ALIGNMENT);
+		return words;
 	}
 
 	/** BoxLayout stretches a row to the height it is given; one line is all it needs. */
@@ -511,7 +537,7 @@ public final class EmbertidePanel extends PluginPanel
 		if (share != null)
 		{
 			JLabel link = link("Get link", share);
-			link.setToolTipText("Uploads this clip to embertide.gg and copies a link that opens it, with your game interface if the clip holds it (a setting turns that off). Nothing is uploaded until you press this.");
+			link.setToolTipText("Uploads this clip to embertide.gg and copies a link that opens it, with your game interface if the clip holds it.");
 			right.add(link);
 		}
 		row.add(right, BorderLayout.EAST);

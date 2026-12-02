@@ -67,6 +67,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ClientShutdown;
 import net.runelite.client.events.NpcLootReceived;
 import net.runelite.client.chat.ChatColorType;
@@ -94,7 +95,7 @@ import net.runelite.http.api.loottracker.LootRecordType;
 	name = "3D Replay Recorder",
 	internalName = "3d-recorder",
 	legacyDataDirectory = "embertide",
-	description = "Records your session as a 3D replay you can fly a camera through and cut into clips at embertide.gg, or watch in your POH. Nothing leaves your machine; other players appear as unnamed figures.",
+	description = "Records your session as a 3D replay you can fly a camera through and cut into clips at embertide.gg, or watch in your POH. Nothing leaves your computer unless you make a link. Other players appear as unnamed figures.",
 	tags = {"3d", "replay", "recorder", "recording", "clips", "video", "camera", "embertide", "viewer", "poh"}
 )
 public class EmbertidePlugin extends Plugin
@@ -975,8 +976,9 @@ public class EmbertidePlugin extends Plugin
 	}
 
 	/**
-	 * Copy a clip's link, making it first if it has none that still works. `auto` is Make a link for every clip, which
-	 * never asks; otherwise a clip that holds the player's interface waits for the question in the side panel (never a
+	 * Copy a clip's link, making it first if it has none that still works. Before the first upload the side panel says
+	 * what an upload sends and waits for a yes. `auto` is Make a link for every clip, which never asks what it shows;
+	 * otherwise a clip that holds the player's interface waits for the question in the side panel (never a
 	 * window over the game, which would stop play), unless the player said not to ask again.
 	 */
 	void shareClip(String name, String title, boolean auto)
@@ -994,10 +996,11 @@ public class EmbertidePlugin extends Plugin
 			{
 				byte[] file = readClip(from, name);
 				boolean screen = ClipShare.holdsScreen(file, gson);
-				if (screen && !auto && config.clipShareAsk())
+				boolean askScreen = screen && !auto && config.clipShareAsk();
+				if (askScreen || !config.clipShareAgreed())
 				{
-					links.asking(name);
-					toast.show("Choose what the link shows, in the Embertide panel", ClipToast.AMBER);
+					links.asking(name, askScreen);
+					toast.show(askScreen ? "Choose what the link shows, in the Embertide panel" : "Agree to the upload in the Embertide panel", ClipToast.AMBER);
 					NavigationButton button = navigationButton;
 					if (button != null) { SwingUtilities.invokeLater(() -> clientToolbar.openPanel(button)); }
 					return;
@@ -1030,6 +1033,7 @@ public class EmbertidePlugin extends Plugin
 			configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAsk", false);
 			configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareScreen", screen);
 		}
+		configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
 		links.uploading(name, 0);
 		toast.hold("Making a link…", ClipToast.AMBER);
 		executor.execute(() ->
@@ -1037,6 +1041,40 @@ public class EmbertidePlugin extends Plugin
 			try { uploadClip(from, name, title, readClip(from, name), screen); }
 			catch (java.io.IOException | RuntimeException e) { failedLink(name, title, e); }
 		});
+	}
+
+	boolean uploadAgreed()
+	{
+		return config.clipShareAgreed();
+	}
+
+	/** The panel's yes for a clip that asked only for the upload: what it shows follows the settings. */
+	void agreeLink(String name, String title)
+	{
+		Filepath from = folder;
+		if (links.state(name, System.currentTimeMillis()).kind != ClipLinks.Kind.ASKING || from == null) { return; }
+		configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
+		links.uploading(name, 0);
+		toast.hold("Making a link…", ClipToast.AMBER);
+		executor.execute(() ->
+		{
+			try
+			{
+				byte[] file = readClip(from, name);
+				uploadClip(from, name, title, file, ClipShare.holdsScreen(file, gson) && config.clipShareScreen());
+			}
+			catch (java.io.IOException | RuntimeException e) { failedLink(name, title, e); }
+		});
+	}
+
+	/** Turning on Make a link for every clip passes the same warning, so it counts as agreeing. */
+	@Subscribe
+	public void onConfigChanged(ConfigChanged event)
+	{
+		if (EmbertideConfig.GROUP.equals(event.getGroup()) && "clipShareEvery".equals(event.getKey()) && "true".equals(event.getNewValue()))
+		{
+			configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
+		}
 	}
 
 	private static byte[] readClip(Filepath from, String name) throws java.io.IOException

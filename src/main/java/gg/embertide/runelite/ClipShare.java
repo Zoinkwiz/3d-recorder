@@ -426,7 +426,7 @@ final class ClipShare
 			case "quota_exceeded":
 				return "Your Embertide account is full. Remove recordings from it, or disconnect to make a link that lasts a week.";
 			case "not_a_recording":
-				return "Embertide did not take this file: it is not a recording.";
+				return "This file is not a recording.";
 			case "device_already_connected":
 				return "This game is already connected to an Embertide account.";
 			default:

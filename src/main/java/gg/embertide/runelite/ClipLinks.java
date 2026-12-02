@@ -20,7 +20,7 @@ final class ClipLinks
 	/** Links kept at most; the oldest go first. */
 	static final int KEPT = 50;
 
-	/** ASKING: waiting for the player to say, in the side panel, whether the link shows their interface. */
+	/** ASKING: waiting for the player, in the side panel, to agree to the upload or say whether it shows their interface. */
 	enum Kind { NONE, ASKING, UPLOADING, READY, EXPIRED, FAILED }
 
 	static final class State
@@ -32,9 +32,17 @@ final class ClipLinks
 		final long expiresAt;
 		/** Why the upload failed, in a player's words. */
 		final String reason;
+		/** While asking: whether the question includes showing the player's interface. */
+		final boolean screen;
 
 		State(Kind kind, int percent, String url, long expiresAt, String reason)
 		{
+			this(kind, percent, url, expiresAt, reason, false);
+		}
+
+		State(Kind kind, int percent, String url, long expiresAt, String reason, boolean screen)
+		{
+			this.screen = screen;
 			this.kind = kind;
 			this.percent = percent;
 			this.url = url;
@@ -99,9 +107,9 @@ final class ClipLinks
 		return new State(link.expiresAt > now ? Kind.READY : Kind.EXPIRED, 100, link.url, link.expiresAt, null);
 	}
 
-	synchronized void asking(String name)
+	synchronized void asking(String name, boolean screen)
 	{
-		working.put(name, new State(Kind.ASKING, 0, null, 0, null));
+		working.put(name, new State(Kind.ASKING, 0, null, 0, null, screen));
 	}
 
 	synchronized void uploading(String name, int percent)

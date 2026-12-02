@@ -195,9 +195,13 @@ unless you choose to share them.
 **Get link**, beside a clip in the side panel, uploads that one clip to
 embertide.gg and copies a link that opens it. Nothing is uploaded until you
 press it, press your **Link to last clip hotkey**, or turn on **Make a link for
-every clip**. If the clip holds your game interface, it first asks, under the
+every clip**. Before the first upload, the side panel says what it sends and
+waits for your yes: embertide.gg is a website not run by RuneLite, and it
+receives your IP address and everything in the clip. Turning on **Make a link
+for every clip** shows the same warning. If the clip holds your game interface,
+it first asks, under the
 clip in the side panel, whether the link shows it (your inventory, what you had
-open, the bank too, your chatbox and clicks) or the scene alone; play goes on
+open, your chatbox and clicks) or the scene alone; play goes on
 while it asks. Tick **Don't ask again** to keep your answer, which **Links show
 my game interface** then holds. The clip's file, its title
 and its file name are sent; no account is needed. Anyone with the link can
