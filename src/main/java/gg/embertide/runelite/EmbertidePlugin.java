@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
@@ -168,6 +169,8 @@ public class EmbertidePlugin extends Plugin
 	private ConfigManager configManager;
 	@Inject
 	private ScheduledExecutorService executor;
+	/** The plugin's own thread for uploads and account calls; see onNetwork. */
+	private volatile ScheduledExecutorService network;
 	@Inject
 	private ItemManager itemManager;
 	@Inject
@@ -280,6 +283,12 @@ public class EmbertidePlugin extends Plugin
 	protected void startUp()
 	{
 		enabled = true;
+		network = Executors.newSingleThreadScheduledExecutor(task ->
+		{
+			Thread thread = new Thread(task, "Embertide uploads");
+			thread.setDaemon(true);
+			return thread;
+		});
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
 		viewer.startUp();
 		eventBus.register(viewer);
@@ -333,6 +342,25 @@ public class EmbertidePlugin extends Plugin
 		});
 		eventBus.unregister(viewer);
 		viewer.shutDown();
+		ScheduledExecutorService closing = network;
+		network = null;
+		if (closing != null) { closing.shutdownNow(); }
+	}
+
+	/**
+	 * Uploads and account calls run on the plugin's own thread, not RuneLite's shared worker: a large clip would hold
+	 * up every other plugin on it. Nothing runs once the plugin is stopped.
+	 */
+	private void onNetwork(Runnable task)
+	{
+		ScheduledExecutorService on = network;
+		if (on != null) { on.execute(task); }
+	}
+
+	private void onNetworkLater(Runnable task, long seconds)
+	{
+		ScheduledExecutorService on = network;
+		if (on != null) { on.schedule(task, seconds, TimeUnit.SECONDS); }
 	}
 
 	Viewer viewer()
@@ -990,7 +1018,7 @@ public class EmbertidePlugin extends Plugin
 		if (now.kind == ClipLinks.Kind.UPLOADING || now.kind == ClipLinks.Kind.ASKING) { return; }
 		links.uploading(name, 0);
 		toast.hold("Making a link…", ClipToast.AMBER);
-		executor.execute(() ->
+		onNetwork(() ->
 		{
 			try
 			{
@@ -1036,7 +1064,7 @@ public class EmbertidePlugin extends Plugin
 		configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
 		links.uploading(name, 0);
 		toast.hold("Making a link…", ClipToast.AMBER);
-		executor.execute(() ->
+		onNetwork(() ->
 		{
 			try { uploadClip(from, name, title, readClip(from, name), screen); }
 			catch (java.io.IOException | RuntimeException e) { failedLink(name, title, e); }
@@ -1048,6 +1076,11 @@ public class EmbertidePlugin extends Plugin
 		return config.clipShareAgreed();
 	}
 
+	void agreeToUploads()
+	{
+		configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
+	}
+
 	/** The panel's yes for a clip that asked only for the upload: what it shows follows the settings. */
 	void agreeLink(String name, String title)
 	{
@@ -1056,7 +1089,7 @@ public class EmbertidePlugin extends Plugin
 		configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
 		links.uploading(name, 0);
 		toast.hold("Making a link…", ClipToast.AMBER);
-		executor.execute(() ->
+		onNetwork(() ->
 		{
 			try
 			{
@@ -1090,7 +1123,7 @@ public class EmbertidePlugin extends Plugin
 	{
 		if (!screen) { file = ClipShare.withoutScreen(file, gson); }
 		ClipShare share = share(from);
-		ClipShare.Link link = share.upload(file, title, name, linkSite(),
+		ClipShare.Link link = share.upload(file, title, name,
 			percent ->
 			{
 				links.uploading(name, percent);
@@ -1100,14 +1133,6 @@ public class EmbertidePlugin extends Plugin
 		keepLinks(from);
 		copyLink(link.url, title);
 		if (share.connected()) { refreshAccount(); }
-	}
-
-	/** The site links open on: embertide.gg, or a test address a development client was started with. */
-	private String linkSite()
-	{
-		// A development client can be started with the test address already said (build.gradle, -PshareSite=...).
-		String site = config.clipShareSite();
-		return ClipShare.site(site == null || site.trim().isEmpty() ? System.getProperty("embertide.shareSite", "") : site);
 	}
 
 	/** The uploader, made once, with this game's device key kept in the plugin's folder between sessions. */
@@ -1155,7 +1180,7 @@ public class EmbertidePlugin extends Plugin
 	{
 		Filepath from = folder;
 		if (from == null || !from.joinSegment(DEVICE_FILE).exists()) { return; }
-		executor.execute(() ->
+		onNetwork(() ->
 		{
 			try
 			{
@@ -1179,12 +1204,12 @@ public class EmbertidePlugin extends Plugin
 	{
 		Filepath from = folder;
 		if (from == null) { return; }
-		executor.execute(() ->
+		onNetwork(() ->
 		{
 			try
 			{
 				String code = share(from).connectCode();
-				LinkBrowser.browse(linkSite() + "/connect#code=" + code);
+				LinkBrowser.browse(ClipShare.SITE + "/connect#code=" + code);
 				connectingUntil = System.currentTimeMillis() + 10 * 60_000L;
 				toast.show("Confirm in your browser to connect", ClipToast.AMBER);
 				pollAccount(from);
@@ -1201,7 +1226,7 @@ public class EmbertidePlugin extends Plugin
 	private void pollAccount(Filepath from)
 	{
 		if (connectingUntil <= System.currentTimeMillis()) { return; }
-		executor.schedule(() ->
+		onNetworkLater(() ->
 		{
 			try
 			{
@@ -1216,7 +1241,7 @@ public class EmbertidePlugin extends Plugin
 			}
 			catch (java.io.IOException | RuntimeException e) { log.debug("Could not read this game's Embertide account", e); }
 			pollAccount(from);
-		}, 5, java.util.concurrent.TimeUnit.SECONDS);
+		}, 5);
 	}
 
 	/** Stop uploading to the account from this game: a new key, and guest links again. */
@@ -1253,7 +1278,7 @@ public class EmbertidePlugin extends Plugin
 		Filepath from = folder;
 		ClipLinks.Kept link = links.kept(name);
 		if (from == null || link == null || link.ownerKey == null || link.recordingId == null) { return; }
-		executor.execute(() ->
+		onNetwork(() ->
 		{
 			try
 			{

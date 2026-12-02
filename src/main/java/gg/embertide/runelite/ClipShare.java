@@ -205,13 +205,7 @@ final class ClipShare
 	/** Upload the clip and answer its link. Blocks; call it off the client thread. */
 	synchronized String share(byte[] file, String title, String fileName) throws IOException
 	{
-		return share(file, title, fileName, SITE);
-	}
-
-	/** The same, with the link on another site that serves the same recordings: a test address. */
-	synchronized String share(byte[] file, String title, String fileName, String site) throws IOException
-	{
-		return upload(file, title, fileName, site, percent -> { }).url;
+		return upload(file, title, fileName, percent -> { }).url;
 	}
 
 	/**
@@ -220,7 +214,7 @@ final class ClipShare
 	 * saves it to an account, deletes it or renames it. Connected (`connected()`), it is kept in the account and the
 	 * link is the account's own share link.
 	 */
-	synchronized Link upload(byte[] file, String title, String fileName, String site, Progress progress) throws IOException
+	synchronized Link upload(byte[] file, String title, String fileName, Progress progress) throws IOException
 	{
 		if (file.length == 0) { throw new IOException("The clip is empty."); }
 		long started = System.currentTimeMillis();
@@ -249,14 +243,14 @@ final class ClipShare
 			send("share_copy", copy, file, null, percent -> progress.at(50 + percent / 2));
 			progress.at(100);
 			long expires = shared.has("expires_at") ? shared.get("expires_at").getAsLong() * 1000 : started + SHARE_MILLIS;
-			return new Link(site(site) + "/watch/?share=" + text(shared, "token"), expires, recording, null);
+			return new Link(SITE + "/watch/?share=" + text(shared, "token"), expires, recording, null);
 		}
 		String preview = token(), owner = token();
 		target.addProperty("preview_token_hash", hex(sha256(preview.getBytes(StandardCharsets.UTF_8))));
 		target.addProperty("owner_key_hash", hex(sha256(owner.getBytes(StandardCharsets.UTF_8))));
 		String recording = send("archive", target, file, hex(sha256(file)), progress);
 		progress.at(100);
-		return new Link(site(site) + "/replay/" + recording + "#claim=" + preview, started + LINK_MILLIS, recording, owner);
+		return new Link(SITE + "/replay/" + recording + "#claim=" + preview, started + LINK_MILLIS, recording, owner);
 	}
 
 	/** How long an account's share link lasts unless the service says. */
@@ -432,14 +426,6 @@ final class ClipShare
 			default:
 				return "Embertide did not take the clip (" + (code.isEmpty() ? String.valueOf(status) : code) + ").";
 		}
-	}
-
-	/** The site a link is on: an https address with nothing after its host, or embertide.gg. */
-	static String site(String wanted)
-	{
-		String value = wanted == null ? "" : wanted.trim();
-		while (value.endsWith("/")) { value = value.substring(0, value.length() - 1); }
-		return value.matches("https://[a-z0-9.-]+") ? value : SITE;
 	}
 
 	private byte[] bytes(JsonObject object)

@@ -212,7 +212,8 @@ the key that does both, and the link itself only plays the clip.
 
 **Connect to Embertide**, at the bottom of the **Record** tab, connects this game
 to your Embertide account: it opens embertide.gg, where you sign in and confirm,
-and lasts 90 days. While connected, clips you share are kept in your account
+and lasts 90 days. If you have not agreed to an upload yet, it first shows the
+same warning. While connected, clips you share are kept in your account
 (1 GB in all, shown in the panel), and their links last 30 days and can be
 turned off from your account. **Disconnect** goes back to links that last a
 week. The game's key for this is kept in `embertide-device.key` in the plugin's

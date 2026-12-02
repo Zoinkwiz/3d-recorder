@@ -154,7 +154,7 @@ public final class EmbertidePanel extends PluginPanel
 			public void mouseClicked(MouseEvent e)
 			{
 				if (accountShown.startsWith("connected")) { plugin.disconnectAccount(); }
-				else if (accountShown.startsWith("guest")) { plugin.connectAccount(); }
+				else if (accountShown.startsWith("guest") && agreesToConnect()) { plugin.connectAccount(); }
 			}
 		});
 		foot.add(accountAction);
@@ -502,9 +502,19 @@ public final class EmbertidePanel extends PluginPanel
 	private static JLabel words(String text, java.awt.Color colour)
 	{
 		JLabel words = new JLabel("<html><body style='width:165px'>" + text + "</body></html>");
-		words.setForeground(colour);
+		if (colour != null) { words.setForeground(colour); }
 		words.setAlignmentX(LEFT_ALIGNMENT);
 		return words;
+	}
+
+	/** Connecting talks to embertide.gg too: the same warning as an upload, once, before anything is sent. */
+	private boolean agreesToConnect()
+	{
+		if (plugin.uploadAgreed()) { return true; }
+		boolean yes = JOptionPane.showConfirmDialog(this, words(EmbertideConfig.CONNECT_WARNING, null), "Connect to Embertide",
+			JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
+		if (yes) { plugin.agreeToUploads(); }
+		return yes;
 	}
 
 	/** BoxLayout stretches a row to the height it is given; one line is all it needs. */

@@ -129,7 +129,11 @@ public interface EmbertideConfig extends Config
 	String UPLOAD_WARNING = "A link uploads the clip to embertide.gg, a website not run by RuneLite. "
 		+ "It receives your IP address and everything in the clip.";
 
-	/** Set once the player has agreed to an upload after reading UPLOAD_WARNING. */
+	/** Said before connecting, unless the player has already agreed to an upload. */
+	String CONNECT_WARNING = "Connecting signs this game in at embertide.gg, a website not run by RuneLite. "
+		+ "It receives your IP address and everything in the clips you upload.";
+
+	/** Set once the player has agreed to an upload or to connecting, after reading UPLOAD_WARNING or CONNECT_WARNING. */
 	@ConfigItem(keyName = "clipShareAgreed", name = "Upload agreed", description = "", hidden = true)
 	default boolean clipShareAgreed()
 	{
@@ -356,12 +360,6 @@ public interface EmbertideConfig extends Config
 	default boolean clipShareScreen()
 	{
 		return true;
-	}
-
-	@ConfigItem(keyName = "clipShareSite", name = "Link site (testing)", description = "Leave empty. A test address that links open on in place of embertide.gg; clips are uploaded to Embertide either way.", position = 12, section = CLIPS)
-	default String clipShareSite()
-	{
-		return "";
 	}
 
 	@ConfigItem(keyName = "clipBefore", name = "Seconds before", description = "How much of what led up to it a clip shows.", position = 7, section = CLIPS)

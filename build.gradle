@@ -53,11 +53,6 @@ tasks.register('run', JavaExec) {
 		jvmArgs "--add-exports", "java.desktop/com.apple.eawt=ALL-UNNAMED"
 	}
 
-	// ./gradlew run -PshareSite=https://<test address>: clip links open on that address, with no setting to fill in.
-	if (project.hasProperty('shareSite')) {
-		jvmArgs "-Dembertide.shareSite=${project.property('shareSite')}"
-	}
-
 	args "--developer-mode", "--debug"
 }
 
