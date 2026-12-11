@@ -263,7 +263,9 @@ public class Viewer
 					clock.load(result.duration, System.nanoTime());
 					filename = name;
 					loading = false;
-					message = recorded ? "Loaded. In your house, press Place here or right-click a floor tile."
+					house = HouseGate.containsHouse(client.getTopLevelWorldView());
+					message = recorded ? (house ? "Loaded. Press Place here or right-click a floor tile."
+						: "Loaded. Go into your house, then press Place here or right-click a floor tile.")
 						: "Loaded. " + (cells ? ReplayRenderer.PARTIAL_GROUND : ReplayRenderer.NO_GROUND);
 					publish();
 				});
