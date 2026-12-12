@@ -300,6 +300,34 @@ public interface EmbertideConfig extends Config
 		return true;
 	}
 
+	enum PlaceOption
+	{
+		SHIFT("Only with Shift or Ctrl"),
+		BOTTOM("At the bottom"),
+		NEVER("Never");
+
+		private final String label;
+
+		PlaceOption(String label)
+		{
+			this.label = label;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	@ConfigItem(keyName = "viewerPlaceOption", name = "Place replay option", description = "When right-clicking in your house offers Place Embertide replay. "
+		+ "Only with Shift or Ctrl shows it while either key is held, at the bottom of the menu. Never leaves it out; the panel's place button still works.",
+		position = 20, section = WATCH)
+	default PlaceOption viewerPlaceOption()
+	{
+		return PlaceOption.SHIFT;
+	}
+
 	@ConfigItem(keyName = "clipDeaths", name = "Your deaths", description = "Save a clip each time you die, with the hits that led to it.", position = 1, section = CLIPS)
 	default boolean clipDeaths()
 	{
