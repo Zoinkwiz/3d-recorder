@@ -19,6 +19,7 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.KeyCode;
 import net.runelite.api.MenuAction;
 import net.runelite.api.Perspective;
 import net.runelite.api.Tile;
@@ -264,8 +265,8 @@ public class Viewer
 					filename = name;
 					loading = false;
 					house = HouseGate.containsHouse(client.getTopLevelWorldView());
-					message = recorded ? (house ? "Loaded. Press Place here or right-click a floor tile."
-						: "Loaded. Go into your house, then press Place here or right-click a floor tile.")
+					message = recorded ? (house ? "Loaded. Press Place here or Shift+right-click a floor tile."
+						: "Loaded. Go into your house, then press Place here or Shift+right-click a floor tile.")
 						: "Loaded. " + (cells ? ReplayRenderer.PARTIAL_GROUND : ReplayRenderer.NO_GROUND);
 					publish();
 				});
@@ -561,6 +562,12 @@ public class Viewer
 		{
 			return;
 		}
+		EmbertideConfig.PlaceOption option = config == null ? EmbertideConfig.PlaceOption.SHIFT : config.viewerPlaceOption();
+		if (option == EmbertideConfig.PlaceOption.NEVER || option == EmbertideConfig.PlaceOption.SHIFT
+			&& !client.isKeyPressed(KeyCode.KC_SHIFT) && !client.isKeyPressed(KeyCode.KC_CONTROL))
+		{
+			return;
+		}
 		WorldView view = client.getTopLevelWorldView();
 		Tile tile = view == null ? null : view.getSelectedSceneTile();
 		if (tile == null)
@@ -568,8 +575,9 @@ public class Viewer
 			return;
 		}
 		LocalPoint at = tile.getLocalLocation();
-		client.createMenuEntry(-1).setOption("Place Embertide replay").setTarget("").setType(MenuAction.RUNELITE)
-			.onClick(entry -> place(at, true));
+		// Index 0 is Cancel at the bottom; 1 sits just above it, so the house's own options keep their places.
+		client.createMenuEntry(1).setOption("Place Embertide replay").setTarget("").setType(MenuAction.RUNELITE)
+			.setDeprioritized(true).onClick(entry -> place(at, true));
 	}
 
 	private void clearProjection(String notice)

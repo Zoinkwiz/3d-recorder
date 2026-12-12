@@ -75,11 +75,12 @@ share links, **Open Studio** at the bottom of the tab opens
 1. Press **Open recording…** and pick one, or press **Watch in your house**
    under a part saved this session in the **Record** tab.
 2. Go into your house, ideally an open garden or an empty room.
-3. Press **Place here**, or right-click a floor tile and choose **Place
-   Embertide replay**. Then play, pause, scrub, change the speed or rotate it.
+3. Press **Place here**, or hold Shift or Ctrl, right-click a floor tile and
+   choose **Place Embertide replay**. Then play, pause, scrub, change the speed or rotate it.
 
 The size of the miniature, how much of the area it shows, the floors, the
-object limit and its height above the floor are in the plugin's settings,
+object limit, its height above the floor and when the right-click option
+shows are in the plugin's settings,
 under **Watching in your house**.
 
 Only you can see it. The recorded figures and scenery are pictures: they
