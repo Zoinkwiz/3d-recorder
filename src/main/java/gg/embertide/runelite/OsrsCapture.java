@@ -232,6 +232,11 @@ public final class OsrsCapture
 		account = key;
 	}
 
+	boolean belongsTo(String key)
+	{
+		return key != null && key.equals(account);
+	}
+
 	public String id()
 	{
 		return session.id;
@@ -1033,6 +1038,7 @@ public final class OsrsCapture
 		scene.addProperty("reset", true);
 		scene.addProperty("segment", segment);
 		scene.addProperty("instance", instance);
+		scene.addProperty("world_number", client.getWorld());
 		emit(RowTypes.SCENE, t, scene, PLAYER);
 	}
 
