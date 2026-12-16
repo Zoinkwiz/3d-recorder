@@ -24,14 +24,13 @@ final class ClipBuffers
 	static final double MAX_CLIP_S = 120;
 	/** Two triggers of one kind this close are one event, seen by both captures. */
 	static final double SAME_EVENT_S = 1.5;
-	/** How long a capture in memory may run before it must be started again: past any period. */
-	static final double CAPTURE_MAX_S = 600;
 
 	static final class Slot
 	{
 		final OsrsCapture capture;
 		final ClipBuffer buffer;
-		final long startedNanos;
+		/** Start for rotation, advanced by time spent hopping. The recording keeps its wall clock. */
+		long startedNanos;
 		boolean rediscover = true;
 		/** Once kept: what the clip is called. */
 		String title = "";
@@ -72,6 +71,8 @@ final class ClipBuffers
 	private long pendingNanos = -1;
 	private String lastReason = "";
 	private long lastNanos = Long.MIN_VALUE;
+	private boolean hopping;
+	private long hopStartedNanos;
 
 	/** `saved` is told a clip's title as it starts being kept, `sealed` once its file is written. */
 	ClipBuffers(LongSupplier nanos, Factory factory, Function<String, Recorder> files, Consumer<String> saved, Sealed sealed)
@@ -119,6 +120,7 @@ final class ClipBuffers
 	/** Every capture in memory, scene or not, for the events a capture takes before its first scene. */
 	void all(Consumer<OsrsCapture> action)
 	{
+		if (hopping) { return; }
 		for (Slot slot : new ArrayList<>(slots)) { action.accept(slot.capture); }
 	}
 
@@ -144,7 +146,46 @@ final class ClipBuffers
 		}
 	}
 
-	boolean running() { return !slots.isEmpty(); }
+	boolean running() { return !hopping && !slots.isEmpty(); }
+
+	boolean hopping() { return hopping; }
+
+	/** Hold the rolling captures and any clip in progress until the same account arrives. */
+	void beginHop(int afterS)
+	{
+		if (!running()) { return; }
+		hopStartedNanos = nanos.getAsLong();
+		// A trigger since the last tick belongs to the world we are leaving.
+		takeTrigger(hopStartedNanos, afterS);
+		all(c -> c.loading(true));
+		rediscover();
+		hopping = true;
+	}
+
+	/** Pause rotation and the time after a trigger during the hop, without extending the clip length limit. */
+	boolean resumeHop(String account)
+	{
+		// Compare with the owner at capture time. The client may already have cleared it at HOPPING.
+		if (slots.stream().anyMatch(slot -> !slot.capture.belongsTo(account)))
+		{
+			stop("logged out");
+			return false;
+		}
+		hopping = false;
+		long now = nanos.getAsLong();
+		long pause = now - hopStartedNanos;
+		for (Slot slot : new ArrayList<>(slots))
+		{
+			if (slot.kept())
+			{
+				slot.keepUntilNanos = Math.min(slot.keepUntilNanos + pause, slot.clipFromNanos + (long) (MAX_CLIP_S * 1e9));
+				if (now >= slot.keepUntilNanos) { seal(slot, "clip"); }
+			}
+			else if (!slot.capture.opened() || slot.capture.seconds() >= MAX_CLIP_S) { drop(slot); }
+			else { slot.startedNanos += pause; }
+		}
+		return running();
+	}
 
 	/** The scene changed or a load began: every capture in memory finds its scene again. */
 	void sceneChanged(WorldView view)
@@ -184,7 +225,7 @@ final class ClipBuffers
 			{
 				if (now >= slot.keepUntilNanos || !slot.capture.recording()) { seal(slot, "clip"); }
 			}
-			else if (slot.capture.exhausted() || due(age, period) || age > CAPTURE_MAX_S)
+			else if (slot.capture.exhausted() || due(age, period) || slot.capture.seconds() >= MAX_CLIP_S)
 			{
 				drop(slot);
 			}
@@ -217,16 +258,16 @@ final class ClipBuffers
 	/** The Clip that key with no recording running: a trigger like any other, when clips run. */
 	void clipKey()
 	{
-		for (Slot slot : slots)
-		{
-			if (!slot.rediscover && slot.capture.recording()) { slot.capture.clipMark(0); }
-		}
+		// A key press on arrival can mark the buffered play before the first new scene tick.
+		all(c -> c.clipMark(0));
 	}
 
 	/** Seals a clip being kept and drops every capture in memory. */
 	void stop(String why)
 	{
+		hopping = false;
 		pending = null;
+		lastReason = "";
 		for (Slot slot : new ArrayList<>(slots))
 		{
 			if (slot.kept()) { seal(slot, why); }

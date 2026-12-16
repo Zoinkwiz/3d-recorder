@@ -9,6 +9,7 @@ import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -372,6 +373,11 @@ public class EmbertidePlugin extends Plugin
 	public void onGameStateChanged(GameStateChanged event)
 	{
 		loggedIn = event.getGameState() == GameState.LOGGED_IN;
+		if (loggedIn && clips.hopping() && clips.resumeHop(accountKey()))
+		{
+			// Even a hop to the same surface tile replaces the actors and scenery.
+			changeScene();
+		}
 		if (capture != null) { capture.gameState(event.getGameState().name()); }
 		clips.all(c -> c.gameState(event.getGameState().name()));
 		switch (event.getGameState())
@@ -418,7 +424,8 @@ public class EmbertidePlugin extends Plugin
 			case HOPPING:
 			case CONNECTION_LOST:
 				// The next part starts on arrival; LOGGED_IN decides whether it continues this series.
-				clips.stop("logged out");
+				if (event.getGameState() == GameState.HOPPING) { clips.beginHop(config.clipAfter()); }
+				else { clips.stop("logged out"); }
 				endCapture("logged out", false);
 				if (series != null && heldSince < 0)
 				{
@@ -495,7 +502,9 @@ public class EmbertidePlugin extends Plugin
 		ClipTriggers.Wanted wanted = new ClipTriggers.Wanted(config.clipDeaths(), config.clipDrops() && config.recordMoments(),
 			config.clipDropValue(), config.clipLevels(), config.clipPets() && config.recordMoments(),
 			config.clipKills() && config.recordMoments(), true);
-		boolean can = enabled && loggedIn && folder != null && wanted.any();
+		boolean available = enabled && folder != null && wanted.any();
+		if (available && clips.hopping()) { return; }
+		boolean can = available && loggedIn;
 		if (can && clips.running() && !SceneIdentity.of(client.getTopLevelWorldView()).equals(sceneIdentity))
 		{
 			// Before the captures in memory tick: with no recording running, nothing else would tell them.
@@ -512,7 +521,8 @@ public class EmbertidePlugin extends Plugin
 		if (me == null || view == null) { return null; }
 		if (sceneIdentity == null) { sceneIdentity = SceneIdentity.of(view); }
 		OsrsCapture next = new OsrsCapture(client, buffer, config, SceneIdentity.of(view).dimension(), me.getName(), client.getWorld(),
-			UUID.randomUUID().toString(), 1, new HashMap<>(), ClipBuffers.CAPTURE_MAX_S);
+			UUID.randomUUID().toString(), 1, new HashMap<>(), ClipBuffers.MAX_CLIP_S);
+		next.session().clock(nanos, Instant::now);
 		next.account(accountKey());
 		next.start();
 		return next;
@@ -1411,7 +1421,7 @@ public class EmbertidePlugin extends Plugin
 			OsrsCapture current = capture;
 			if (current != null && current.recording() && current.clipMark(config.clipSeconds())) { clippedAt = nanos.getAsLong(); }
 			// With Always clip on, the key saves a clip of its own too, recording or not.
-			clips.clipKey();
+			if (loggedIn) { clips.clipKey(); }
 		});
 	}
 

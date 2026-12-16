@@ -181,6 +181,12 @@ turn off **Tell me in chat** to keep it quiet. Nothing is written while nothing 
 is let go every minute or so. With Always clip on, the Clip that hotkey saves a
 clip too.
 
+After a world hop on the same account, you can save a clip that includes play
+from both worlds. The **Seconds before** and **Seconds after** timers pause
+during the hop. The whole clip, including loading time, can last up to two
+minutes. Logging out or losing connection clears the buffer and finishes any
+clip already being saved.
+
 Drops, pets, collection log slots and boss kills come from the drops and
 milestones the plugin records, so they need **Record drops and milestones** on.
 
