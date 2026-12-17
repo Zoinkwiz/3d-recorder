@@ -131,13 +131,9 @@ final class ReplayRenderer
 			}
 			Recording.Sample sample = at.sample;
 			Recording.Appearance appearance = recording.appearance(at.actor.id, time);
-			int npcId = sample.npcId >= 0 ? sample.npcId : at.actor.npcId;
-			if (appearance != null && appearance.npcId >= 0)
-			{
-				npcId = appearance.npcId;
-			}
+			int npcId = models.npcId(at.actor, sample, appearance);
 			Animation animation = sample.animation < 0 ? null : client.loadAnimation(sample.animation);
-			Model model = models.actor(appearance, npcId, animation == null ? -1 : animation.getLeftHandItem(), animation == null ? -1 : animation.getRightHandItem());
+			Model model = models.actor(appearance, npcId, animation);
 			if (model == null)
 			{
 				waiting++;
@@ -221,19 +217,7 @@ final class ReplayRenderer
 				continue;
 			}
 			Definitions.ObjectDef definition = models.definition(recorded.id);
-			double sizeX = definition == null ? 1 : definition.sizeX, sizeY = definition == null ? 1 : definition.sizeY;
-			if ((recorded.orientation & 1) != 0)
-			{
-				double tmp = sizeX;
-				sizeX = sizeY;
-				sizeY = tmp;
-			}
-			// Ground decorations and walls stay centred on their anchor tile.
-			if (recorded.kind != 0)
-			{
-				sizeX = sizeY = 1;
-			}
-			double x = recorded.x + sizeX / 2, y = recorded.y + sizeY / 2;
+			double x = recorded.centreX(definition), y = recorded.centreY(definition);
 			String key = "object:" + entry.getKey();
 			ReplayObject object = get(key);
 			object.model(model, placement.scale, 128, 128);

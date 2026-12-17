@@ -3,6 +3,7 @@ package gg.embertide.runelite.viewer;
 import gg.embertide.runelite.EmbertideConfig;
 import gg.embertide.runelite.MccrFileRecorder;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.io.IOException;
 import java.util.Comparator;
 import java.util.List;
@@ -34,11 +35,13 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.callback.RenderCallbackManager;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.input.MouseManager;
+import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.Filepath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Plays a saved recording back in your POH. The plugin starts and stops it and registers it for events. */
+/** One recording and playback clock, shared by the floating window and the optional house projection. */
 public class Viewer
 {
 	private static final Logger LOG = LoggerFactory.getLogger(Viewer.class);
@@ -46,6 +49,11 @@ public class Viewer
 	@Inject private ClientThread clientThread;
 	@Inject private RenderCallbackManager renderCallbacks;
 	@Inject private EmbertideConfig config;
+	@Inject private OverlayManager overlays;
+	@Inject private MouseManager mouse;
+	private FloatingOverlay window;
+	private FloatingPlayer floating;
+	private boolean houseMode, waitingForLogin;
 	private volatile boolean enabled;
 	private volatile WatchPanel panel;
 	private volatile Filepath folder;
@@ -76,13 +84,19 @@ public class Viewer
 		enabled = true;
 		miniature = hideSurroundings = true;
 		rotation = 0;
+		houseMode = waitingForLogin = false;
+		window = new FloatingOverlay(() -> client.isStretchedEnabled() ? client.getRealDimensions()
+			: new Dimension(client.getCanvasWidth(), client.getCanvasHeight()), this);
+		overlays.add(window);
+		mouse.registerMouseListener(window);
+		mouse.registerMouseWheelListener(window);
 		clock.speed(1, System.nanoTime());
 		clock.loop(true);
 		filename = "";
 		message = "";
 		worker = Executors.newSingleThreadExecutor(task ->
 		{
-			Thread thread = new Thread(task, "Embertide recording reader");
+			Thread thread = new Thread(task, "Embertide replay");
 			thread.setDaemon(true);
 			return thread;
 		});
@@ -99,6 +113,11 @@ public class Viewer
 	public void shutDown()
 	{
 		enabled = false;
+		mouse.unregisterMouseListener(window);
+		mouse.unregisterMouseWheelListener(window);
+		overlays.remove(window);
+		window.close();
+		floating = null;
 		generation.incrementAndGet();
 		lifecycle.incrementAndGet();
 		if (loadTask != null)
@@ -249,9 +268,6 @@ public class Viewer
 			try
 			{
 				Recording result = new RecordingReader().read(file);
-				boolean recorded = result.scenes.stream().anyMatch(scene -> scene.terrain.recorded());
-				// Snapshot cells naming an underlay or overlay become a floor near where the player walked.
-				boolean cells = result.scenes.stream().anyMatch(scene -> scene.ground.values().stream().anyMatch(g -> SnapshotTerrain.names(g.material)));
 				onClient(() ->
 				{
 					if (token != generation.get())
@@ -265,9 +281,8 @@ public class Viewer
 					filename = name;
 					loading = false;
 					house = HouseGate.containsHouse(client.getTopLevelWorldView());
-					message = recorded ? (house ? "Loaded. Press Place here or Shift+right-click a floor tile."
-						: "Loaded. Go into your house, then press Place here or Shift+right-click a floor tile.")
-						: "Loaded. " + (cells ? ReplayRenderer.PARTIAL_GROUND : ReplayRenderer.NO_GROUND);
+					houseMode = false;
+					openWindow();
 					publish();
 				});
 			}
@@ -290,7 +305,7 @@ public class Viewer
 	{
 		onClient(() ->
 		{
-			if (renderer.placed() && !loading)
+			if ((floating != null || renderer.placed()) && !loading)
 			{
 				clock.play(!clock.playing(), System.nanoTime());
 				publish();
@@ -298,14 +313,71 @@ public class Viewer
 		});
 	}
 
-	void seek(double time)
+	void seek(double time) { seek(time, false); }
+	void scrub(double time) { seek(time, true); }
+
+	private void seek(double time, boolean pause)
 	{
 		onClient(() ->
 		{
-			clock.seek(time, System.nanoTime());
+			if (loading || recording == null || (pause && floating == null))
+			{
+				return;
+			}
+			long now = System.nanoTime();
+			if (pause)
+			{
+				clock.play(false, now);
+			}
+			clock.seek(time, now);
 			draw();
 			publish();
 		});
+	}
+
+	void houseMode(boolean selected)
+	{
+		onClient(() ->
+		{
+			if (recording == null || loading || houseMode == selected)
+			{
+				return;
+			}
+			clearProjection("");
+			houseMode = selected;
+			if (!selected)
+			{
+				renderer.close();
+				openWindow();
+			}
+			publish();
+		});
+	}
+
+	void showWindow()
+	{
+		onClient(() ->
+		{
+			if (!houseMode && recording != null && !loading && floating == null)
+			{
+				openWindow();
+				publish();
+			}
+		});
+	}
+
+	private void openWindow()
+	{
+		waitingForLogin = client.getGameState() != GameState.LOGGED_IN;
+		if (waitingForLogin)
+		{
+			message = "Log in to watch the replay.";
+			return;
+		}
+		message = "";
+		floating = new FloatingPlayer(client, window, worker);
+		clock.play(true, System.nanoTime());
+		draw();
 	}
 
 	void speed(double speed) { onClient(() -> clock.speed(speed, System.nanoTime())); }
@@ -315,7 +387,7 @@ public class Viewer
 	{
 		onClient(() ->
 		{
-			clearProjection("Replay cleared.");
+			clearProjection(houseMode ? "Replay cleared." : "Window closed. Press Show window to resume.");
 			publish();
 		});
 	}
@@ -412,7 +484,7 @@ public class Viewer
 
 	private void place(LocalPoint anchor, boolean newOrigin)
 	{
-		if (recording == null || loading || client.getGameState() != GameState.LOGGED_IN)
+		if (!houseMode || recording == null || loading || client.getGameState() != GameState.LOGGED_IN)
 		{
 			return;
 		}
@@ -481,6 +553,11 @@ public class Viewer
 		{
 			if (client.getGameState() == GameState.LOGGED_IN)
 			{
+				if (waitingForLogin && !loading)
+				{
+					openWindow();
+					publish();
+				}
 				WorldView view = client.getTopLevelWorldView();
 				if (isolation.active() && (isolation.rendererChanged() || view == null || !isolation.matches(view.getScene())))
 				{
@@ -491,8 +568,11 @@ public class Viewer
 				{
 					clearProjection("House scene changed. Place the replay again.");
 				}
-				clock.tick(System.nanoTime());
-				draw();
+				if (!loading)
+				{
+					clock.tick(System.nanoTime());
+					draw();
+				}
 			}
 			if (System.nanoTime() >= nextUi)
 			{
@@ -520,6 +600,14 @@ public class Viewer
 
 	private void draw()
 	{
+		if (floating != null)
+		{
+			if (client.getGameState() == GameState.LOGGED_IN)
+			{
+				floating.draw(recording, clock);
+			}
+			return;
+		}
 		if (recording == null || !renderer.placed() || !house)
 		{
 			return;
@@ -547,18 +635,27 @@ public class Viewer
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		if (event.getGameState() != GameState.LOGGED_IN)
+		if (event.getGameState() == GameState.LOGGED_IN)
 		{
-			house = false;
-			clearProjection(renderer.placed() ? "Replay cleared. Place it again in your house." : message);
-			publish();
+			clock.seek(clock.time(), System.nanoTime());
+			return;
 		}
+		house = false;
+		if (renderer.placed())
+		{
+			clearProjection("Replay cleared. Place it again in your house.");
+		}
+		else if (floating != null && event.getGameState() != GameState.LOADING)
+		{
+			clearProjection("Window closed. Press Show window to resume.");
+		}
+		publish();
 	}
 
 	@Subscribe
 	public void onMenuOpened(MenuOpened event)
 	{
-		if (!house || recording == null || loading)
+		if (!houseMode || !house || recording == null || loading)
 		{
 			return;
 		}
@@ -582,6 +679,9 @@ public class Viewer
 
 	private void clearProjection(String notice)
 	{
+		window.close();
+		floating = null;
+		waitingForLogin = false;
 		try
 		{
 			if (renderer != null)
@@ -647,14 +747,16 @@ public class Viewer
 		String file = filename, notice = message;
 		String detail = recording == null ? "" : recording.scenes.size() + " recorded scene(s)"
 			+ (recording.revision != client.getRevision() ? " · recorded cache " + recording.revision + ", current " + client.getRevision() : "")
-			+ (renderer.placed() ? "\n" + renderer.status() : "");
+			+ (renderer.placed() ? "\n" + renderer.status() : floating != null ? "\n" + floating.status() : "");
 		double elapsed = clock.time(), total = clock.duration();
-		boolean playing = clock.playing(), ready = recording != null, placed = renderer.placed(), inHouse = house, busy = loading;
+		WatchPanel.View state = houseMode ? (renderer.placed() ? WatchPanel.View.PLACED : WatchPanel.View.HOUSE)
+			: floating != null ? WatchPanel.View.WINDOW : waitingForLogin ? WatchPanel.View.WAITING : WatchPanel.View.CLOSED;
+		boolean playing = clock.playing(), ready = recording != null, inHouse = house, busy = loading;
 		SwingUtilities.invokeLater(() ->
 		{
 			if (enabled && current == panel)
 			{
-				current.update(file, notice, detail, elapsed, total, playing, ready, placed, inHouse, busy);
+				current.update(file, notice, detail, elapsed, total, playing, ready, inHouse, busy, state);
 			}
 		});
 	}

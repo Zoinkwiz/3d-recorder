@@ -60,6 +60,8 @@ final class Recording
 		final Map<String, Actor> actors = new LinkedHashMap<>();
 		final Map<String, Ground> ground = new LinkedHashMap<>();
 		final Map<String, List<Scenery>> objects = new LinkedHashMap<>();
+		// Indexed once on the reader thread so following the player never scans a whole region per frame.
+		final Map<Long, List<List<Scenery>>> nearby = new LinkedHashMap<>();
 		final Terrain terrain = new Terrain();
 		int objectEntries;
 		Scene(double start, String dimension)
@@ -67,6 +69,11 @@ final class Recording
 			this.start = start;
 			this.dimension = dimension;
 			terrain.instance = dimension.startsWith("osrs:instance");
+		}
+
+		static long block(int x, int y, int plane)
+		{
+			return ((long) plane << 60) | ((x & 0x3fffffffL) << 30) | (y & 0x3fffffffL);
 		}
 
 		double height(double x, double y, int plane)
@@ -274,6 +281,17 @@ final class Recording
 		}
 
 		public double time() { return t; }
+		// Only game objects can span several tiles. Walls and decorations use their anchor tile.
+		double centreX(Definitions.ObjectDef def)
+		{
+			return x + (kind != 0 || def == null ? 1 : (orientation & 1) == 0 ? def.sizeX : def.sizeY) * .5;
+		}
+
+		double centreY(Definitions.ObjectDef def)
+		{
+			return y + (kind != 0 || def == null ? 1 : (orientation & 1) == 0 ? def.sizeY : def.sizeX) * .5;
+		}
+
 		String key() { return key(id); }
 		String key(int originalId) { return groundKey(x, y, plane) + ":" + kind + ":" + originalId + ":" + type + ":" + orientation; }
 	}

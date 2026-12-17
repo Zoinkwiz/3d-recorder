@@ -1,0 +1,216 @@
+package gg.embertide.runelite.viewer;
+
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicReference;
+import net.runelite.api.Animation;
+import net.runelite.api.Client;
+import net.runelite.api.IndexDataBase;
+import net.runelite.api.Model;
+import net.runelite.api.ModelData;
+import net.runelite.api.TextureProvider;
+import org.junit.Test;
+import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
+
+public class FloatingSceneTest
+{
+	private static Recording read() throws Exception
+	{
+		String data = "{\"type\":\"mccr.header\",\"format\":\"mccr/0.1\",\"game\":\"osrs\"}\n"
+			+ "{\"type\":\"osrs.poses\",\"payload\":{\"poses\":[[\"player\",3200,3200,0,0,0,42,-1,0,0,7]]}}\n"
+			+ "{\"type\":\"osrs.object\",\"payload\":{\"objects\":[{\"id\":8,\"x\":3203,\"y\":3200}]}}\n"
+			+ "{\"type\":\"osrs.object\",\"elapsed_s\":0.6,\"payload\":{\"scope\":\"despawned\",\"objects\":[{\"id\":8,\"x\":3203,\"y\":3200}]}}\n"
+			+ "{\"type\":\"mccr.scene\",\"elapsed_s\":120,\"payload\":{\"dimension\":\"osrs:instance\"}}\n"
+			+ "{\"type\":\"osrs.poses\",\"elapsed_s\":120,\"payload\":{\"poses\":[[\"player\",3200,3200,1,0,0,-1,-1,0,0,7]]}}\n";
+		return new RecordingReader().read(new ByteArrayInputStream(data.getBytes(StandardCharsets.UTF_8)));
+	}
+
+	static Model triangle()
+	{
+		Model model = mock(Model.class);
+		when(model.getVerticesCount()).thenReturn(3);
+		when(model.getVerticesX()).thenReturn(new float[]{-65, 0, 65});
+		when(model.getVerticesY()).thenReturn(new float[]{0, -210, 0});
+		when(model.getVerticesZ()).thenReturn(new float[]{0, 0, 0});
+		when(model.getFaceCount()).thenReturn(1);
+		when(model.getFaceIndices1()).thenReturn(new int[]{0});
+		when(model.getFaceIndices2()).thenReturn(new int[]{1});
+		when(model.getFaceIndices3()).thenReturn(new int[]{2});
+		when(model.getFaceColors1()).thenReturn(new int[]{960});
+		when(model.getFaceColors2()).thenReturn(new int[]{950});
+		when(model.getFaceColors3()).thenReturn(new int[]{940});
+		return model;
+	}
+
+	private static void tile(Recording.Scene scene, int texture)
+	{
+		scene.terrain.tile(0, 3200, 3200, new int[]{0, 64, 70, 75, 66, texture});
+		for (int x = 3200; x <= 3201; x++)
+		{
+			for (int y = 3200; y <= 3201; y++)
+			{
+				scene.terrain.corner(0, x, y, -100);
+			}
+		}
+	}
+
+	private static int[] pixels(FloatingFrame frame)
+	{
+		BufferedImage image = new BufferedImage(ReplayRaster.WIDTH, ReplayRaster.HEIGHT, BufferedImage.TYPE_INT_RGB);
+		frame.render(new ReplayRaster(), image);
+		return ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+	}
+
+	@Test
+	public void snapshotsPosedModelsAndSeeksAcrossSceneryChangesAndScenes() throws Exception
+	{
+		Client client = mock(Client.class);
+		ModelData data = mock(ModelData.class);
+		Model actor = triangle(), scratch = triangle(), prop = triangle();
+		IndexDataBase config = mock(IndexDataBase.class);
+		when(client.getIndexConfig()).thenReturn(config);
+		when(config.loadData(Definitions.NPC, 7)).thenReturn(new byte[]{1, 1, 0, 9, 0});
+		when(config.loadData(Definitions.OBJECT, 8)).thenReturn(new byte[]{5, 1, 0, 9, 0});
+		when(client.loadModelData(9)).thenReturn(data);
+		when(client.mergeModels(data)).thenReturn(data);
+		when(data.light(64, 850, -30, -50, -30)).thenReturn(actor);
+		when(data.light(64, 768, -50, -10, -50)).thenReturn(prop);
+		Animation action = mock(Animation.class);
+		when(client.loadAnimation(42)).thenReturn(action);
+		when(client.applyTransformations(actor, action, 0, null, 0)).thenReturn(scratch);
+		Recording recording = read();
+		tile(recording.scenes.get(0), -1);
+		FloatingScene scene = new FloatingScene(client);
+		FloatingFrame frame = scene.capture(recording, 0, ReplayCamera.HOME);
+		assertEquals(1, frame.actors.size());
+		assertEquals(100, frame.actors.get(0).height, 0);
+		int[] original = pixels(frame);
+		assertTrue(Arrays.stream(original).distinct().count() > 10);
+		Arrays.fill(scratch.getVerticesX(), 1234);
+		Arrays.fill(scratch.getFaceColors1(), 0);
+		assertArrayEquals(original, pixels(frame));
+		assertEquals(0, scene.capture(recording, 1, ReplayCamera.HOME).scenery.size());
+		assertEquals(1, scene.capture(recording, 0, ReplayCamera.HOME).scenery.size());
+		FloatingFrame next = scene.capture(recording, 120, ReplayCamera.HOME);
+		assertTrue(next.floor.isEmpty());
+		assertTrue(next.scenery.isEmpty());
+		assertEquals(1, next.actors.size());
+		assertEquals(0, next.actors.get(0).height, 0);
+		assertEquals(1, scene.capture(recording, 0, ReplayCamera.HOME).scenery.size());
+		verify(client, never()).registerRuneLiteObject(any());
+	}
+
+	@Test
+	public void recordedFloorUsesPrivateTexturePixelsAndCameraProjection() throws Exception
+	{
+		Recording recording = read();
+		tile(recording.scenes.get(0), 5);
+		Client client = mock(Client.class);
+		TextureProvider textures = mock(TextureProvider.class);
+		when(client.getTextureProvider()).thenReturn(textures);
+		when(textures.getBrightness()).thenReturn(.8);
+		int[] rgb = new int[64 * 64];
+		Arrays.fill(rgb, 0x00ff00);
+		when(textures.load(5)).thenReturn(rgb);
+		FloatingScene scene = new FloatingScene(client);
+		FloatingFrame frame = scene.capture(recording, 0, ReplayCamera.HOME);
+		assertEquals(2, frame.floor.get(0).triangles.size());
+		Arrays.fill(rgb, 0xff0000);
+		int[] original = pixels(frame);
+		assertTrue(Arrays.stream(original).anyMatch(pixel -> (pixel & 0xff00ff) == 0 && pixel != 0));
+		assertFalse(Arrays.equals(original, pixels(scene.capture(recording, 0, ReplayCamera.HOME.drag(123, 15, false)))));
+	}
+
+	@Test
+	public void animationUpdatesCannotStarveNewActorsOrScenery() throws Exception
+	{
+		Client client = mock(Client.class);
+		IndexDataBase config = mock(IndexDataBase.class);
+		ModelData data = mock(ModelData.class);
+		Model actor = triangle(), prop = triangle();
+		when(client.getIndexConfig()).thenReturn(config);
+		when(config.loadData(Definitions.NPC, 7)).thenReturn(new byte[]{1, 1, 0, 9, 0});
+		when(config.loadData(Definitions.OBJECT, 8)).thenReturn(new byte[]{5, 1, 0, 9, 0});
+		when(client.loadModelData(9)).thenReturn(data);
+		when(client.mergeModels(data)).thenReturn(data);
+		when(data.light(64, 850, -30, -50, -30)).thenReturn(actor);
+		when(data.light(64, 768, -50, -10, -50)).thenReturn(prop);
+		Animation action = mock(Animation.class);
+		when(action.getDuration()).thenReturn(50);
+		when(action.isMayaAnim()).thenReturn(true);
+		when(client.loadAnimation(42)).thenReturn(action);
+		when(client.applyTransformations(eq(actor), eq(action), anyInt(), isNull(), eq(0))).thenReturn(actor);
+		Recording recording = read();
+		Recording.Scene first = recording.scenes.get(0);
+		for (int i = 1; i < 18; i++)
+		{
+			Recording.Actor extra = new Recording.Actor("npc" + i);
+			extra.poses.add(new Recording.Sample(0, 3200 + i, 3200, 0, 0, 42, i, -1, 7));
+			first.actors.put(extra.id, extra);
+		}
+		FloatingScene scene = new FloatingScene(client);
+		FloatingFrame result = null;
+		for (int tick = 0; tick < 22; tick++)
+		{
+			result = scene.capture(recording, tick * .02, ReplayCamera.HOME);
+		}
+		assertEquals(18, result.actors.size());
+		assertEquals(1, result.scenery.size());
+	}
+
+	@Test
+	public void changingOpacityRebuildsFacesWithoutMutatingEarlierFrames()
+	{
+		Model model = triangle();
+		byte[] alpha = new byte[]{0};
+		when(model.getFaceTransparencies()).thenReturn(alpha);
+		ReplayMesh first = new ReplayMesh(model, 128, 128);
+		alpha[0] = (byte) 255;
+		ReplayMesh next = new ReplayMesh(model, 128, 128, first);
+		assertEquals(1, first.faceCount());
+		assertEquals(0, next.faceCount());
+	}
+
+	@Test
+	public void depthIsIndependentOfSubmissionOrder()
+	{
+		FloatingFrame frame = new FloatingFrame(0, 0, 0, ReplayCamera.HOME, Collections.emptyMap(), .8);
+		Model red = triangle(), blue = triangle();
+		for (int[] colors : new int[][]{blue.getFaceColors1(), blue.getFaceColors2(), blue.getFaceColors3()})
+		{
+			colors[0] = 42000;
+		}
+		frame.actors.add(new FloatingFrame.Instance(new ReplayMesh(red, 128, 128), 0, 0, 0, 0));
+		frame.actors.add(new FloatingFrame.Instance(new ReplayMesh(blue, 128, 128), 0, -.25, 0, 0));
+		int[] first = pixels(frame);
+		Collections.reverse(frame.actors);
+		assertArrayEquals(first, pixels(frame));
+		frame.actors.remove(0);
+		assertFalse(Arrays.equals(first, pixels(frame)));
+	}
+
+	@Test
+	public void slowFramesNeverAccumulateInTheWorkerQueue() throws Exception
+	{
+		AtomicReference<Runnable> task = new AtomicReference<>();
+		FloatingOverlay overlay = new FloatingOverlay(() -> new java.awt.Dimension(800, 600), mock(Viewer.class));
+		FloatingPlayer player = new FloatingPlayer(mock(Client.class), overlay, next -> assertTrue(task.compareAndSet(null, next)));
+		Recording recording = read();
+		PlaybackClock clock = new PlaybackClock();
+		clock.load(recording.duration, 0);
+		player.draw(recording, clock);
+		clock.seek(120, 0);
+		player.draw(recording, clock);
+		task.getAndSet(null).run();
+		player.draw(recording, clock);
+		assertNotNull(task.get());
+		overlay.close();
+		task.get().run();
+		assertNull(overlay.render(null));
+	}
+}

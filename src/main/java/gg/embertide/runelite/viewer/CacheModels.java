@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import net.runelite.api.Animation;
 import net.runelite.api.Client;
 import net.runelite.api.IndexDataBase;
 import net.runelite.api.Model;
@@ -21,7 +22,7 @@ import gg.embertide.runelite.viewer.Definitions.ObjectDef;
 final class CacheModels
 {
 	private final Client client;
-	private final Map<String, Model> models = lru(ReplayRenderer.MAX_OBJECT_LIMIT + 256);
+	private final Map<String, Model> models;
 	private final Map<Integer, ObjectDef> objects = lru(ReplayRenderer.MAX_OBJECT_LIMIT);
 	private final Map<Integer, ItemDef> items = lru(1024);
 	private final Map<Integer, KitDef> kits = lru(512);
@@ -36,11 +37,18 @@ final class CacheModels
 
 	CacheModels(Client client)
 	{
+		this(client, ReplayRenderer.MAX_OBJECT_LIMIT + 256);
+	}
+
+	CacheModels(Client client, int capacity)
+	{
+		models = lru(capacity);
 		this.client = client;
 		terrainModels = new TerrainModels(client);
 	}
 
-	void beginTick() { buildsRemaining = 8; }
+	void beginTick() { beginTick(8); }
+	void beginTick(int limit) { buildsRemaining = limit; }
 	String lastProblem() { return lastProblem; }
 	int emptyModelCount() { return emptyModels.size(); }
 	int mismatchedGround() { return terrainModels.mismatched(); }
@@ -58,6 +66,20 @@ final class CacheModels
 		retryAfter.clear();
 		emptyModels.clear();
 		lastProblem = "";
+	}
+
+	int npcId(Recording.Actor actor, Recording.Sample sample, Recording.Appearance appearance)
+	{
+		if (appearance != null && appearance.npcId >= 0)
+		{
+			return appearance.npcId;
+		}
+		return sample.npcId >= 0 ? sample.npcId : actor.npcId;
+	}
+
+	Model actor(Recording.Appearance appearance, int npcId, Animation action)
+	{
+		return actor(appearance, npcId, action == null ? -1 : action.getLeftHandItem(), action == null ? -1 : action.getRightHandItem());
 	}
 
 	/** npcId already includes the appearance's transformation. */

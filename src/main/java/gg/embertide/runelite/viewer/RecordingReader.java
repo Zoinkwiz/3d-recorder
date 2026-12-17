@@ -144,6 +144,9 @@ final class RecordingReader
 			for (List<Scenery> track : scene.objects.values())
 			{
 				track.sort(Comparator.comparingDouble(Scenery::time));
+				Scenery first = track.get(0);
+				long block = Scene.block(first.x >> 3, first.y >> 3, first.plane);
+				scene.nearby.computeIfAbsent(block, key -> new ArrayList<>()).add(track);
 				Scenery previous = null;
 				for (Scenery object : track)
 				{

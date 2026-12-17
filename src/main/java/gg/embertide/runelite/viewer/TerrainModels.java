@@ -1,6 +1,5 @@
 package gg.embertide.runelite.viewer;
 
-import gg.embertide.runelite.GroundRows;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -45,30 +44,12 @@ final class TerrainModels
 			for (int f = 0; f < faces.size(); f++)
 			{
 				TileGeometry.Face face = faces.get(f);
-				int[] hsl = new int[3];
-				int texture;
-				if (tile.paint())
+				int[] hsl = tile.colours(f, face);
+				if (hsl == null)
 				{
-					// Paint vertices are tile corners: SW, SE, NE, NW are entry[1..4].
-					for (int i = 0; i < 3; i++) { hsl[i] = tile.entry[1 + face.vertices[i].cornerA]; }
-					texture = tile.entry[5];
-					if (hsl[0] == GroundRows.HIDDEN || hsl[1] == GroundRows.HIDDEN || hsl[2] == GroundRows.HIDDEN)
-					{
-						continue;
-					}
+					continue;
 				}
-				else
-				{
-					int at = 2 + f * 4;
-					hsl[0] = tile.entry[at];
-					hsl[1] = tile.entry[at + 1];
-					hsl[2] = tile.entry[at + 2];
-					texture = tile.entry[at + 3];
-					if (hsl[0] == GroundRows.HIDDEN)
-					{
-						continue;
-					}
-				}
+				int texture = tile.texture(f);
 				// Indices belong to our template and stay immutable. Only mutable arrays are cloned.
 				ModelData part = template.shallowCopy().cloneVertices().cloneColors().cloneTextures().cloneTransparencies();
 				part.getFaceTextures()[0] = (short) texture;

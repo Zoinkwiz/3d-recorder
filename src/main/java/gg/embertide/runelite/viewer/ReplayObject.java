@@ -40,13 +40,13 @@ final class ReplayObject extends RuneLiteObjectController
 
 	void animation(int actionId, int frame, int poseId, double elapsed, double poseElapsed)
 	{
-		action = load(actionId);
-		pose = load(poseId);
+		action = load(client, actionId);
+		pose = load(client, poseId);
 		actionFrame = frameAt(action, frame, elapsed);
 		poseFrame = frameAt(pose, 0, poseElapsed);
 	}
 
-	private Animation load(int id)
+	static Animation load(Client client, int id)
 	{
 		if (id < 0 || id > 1_000_000)
 		{
