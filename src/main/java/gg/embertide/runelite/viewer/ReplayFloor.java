@@ -1,0 +1,75 @@
+package gg.embertide.runelite.viewer;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** A small, reusable square of the recorded floor on the player's display plane. */
+final class ReplayFloor
+{
+	static final int SIZE = 8;
+	final List<Triangle> triangles = new ArrayList<>();
+	final Set<Integer> textures = new HashSet<>();
+
+	ReplayFloor(Terrain terrain, int startX, int startY, int plane)
+	{
+		for (int x = startX; x < startX + SIZE; x++)
+		{
+			for (int y = startY; y < startY + SIZE; y++)
+			{
+				Terrain.Tile tile = terrain.tile(x, y, plane);
+				if (tile == null)
+				{
+					continue;
+				}
+				List<TileGeometry.Face> faces = TileGeometry.faces(tile.shape(), tile.rotation());
+				if (faces.size() != tile.faces())
+				{
+					continue;
+				}
+				for (int i = 0; i < faces.size(); i++)
+				{
+					TileGeometry.Face face = faces.get(i);
+					int[] hsl = tile.colours(i, face);
+					if (hsl != null)
+					{
+						int texture = tile.texture(i);
+						if (texture >= 0)
+						{
+							textures.add(texture);
+						}
+						triangles.add(new Triangle(tile, face, hsl, texture));
+					}
+				}
+			}
+		}
+	}
+
+	static final class Triangle
+	{
+		final float[][] points = new float[3][3];
+		final float[][] uv;
+		final int[] color = new int[3];
+		final int texture;
+
+		Triangle(Terrain.Tile tile, TileGeometry.Face face, int[] hsl, int texture)
+		{
+			this.texture = texture;
+			uv = texture < 0 ? null : new float[3][2];
+			for (int i = 0; i < 3; i++)
+			{
+				TileGeometry.Vertex v = face.vertices[i];
+				points[i][0] = tile.x * 128f + v.x;
+				points[i][1] = tile.y * 128f + v.z;
+				points[i][2] = (float) v.interpolate(tile.heights);
+				color[i] = ReplayMesh.color(hsl[i], texture);
+				if (uv != null)
+				{
+					uv[i][0] = v.x / 128f;
+					uv[i][1] = v.z / 128f;
+				}
+			}
+		}
+	}
+}

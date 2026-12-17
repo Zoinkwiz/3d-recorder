@@ -97,7 +97,7 @@ import net.runelite.http.api.loottracker.LootRecordType;
 	name = "3D Replay Recorder",
 	internalName = "3d-recorder",
 	legacyDataDirectory = "embertide",
-	description = "Records your session as a 3D replay you can fly a camera through and cut into clips at embertide.gg, or watch in your POH. Nothing leaves your computer unless you make a link. Other players appear as unnamed figures.",
+	description = "Records your session as a 3D replay you can fly a camera through and cut into clips at embertide.gg, or watch in RuneLite. Nothing leaves your computer unless you make a link. Other players appear as unnamed figures.",
 	tags = {"3d", "replay", "recorder", "recording", "clips", "video", "camera", "embertide", "viewer", "poh"}
 )
 public class EmbertidePlugin extends Plugin

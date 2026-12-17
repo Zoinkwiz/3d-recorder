@@ -4,8 +4,8 @@ Records your session as a 3D replay. Afterwards you can fly a camera round
 it from any angle, change the look, and cut clips of your play, either in
 your browser at [embertide.gg/studio](https://embertide.gg/studio/) or in
 the [Embertide](https://embertide.gg/) app. No account needed for the browser
-version. You can also watch a recording inside the game, in your player-owned
-house. See [what Embertide does for Old School RuneScape](https://embertide.gg/games/old-school-runescape).
+version. You can also watch a recording in RuneLite, in a floating window
+or in your player-owned house. See [what Embertide does for Old School RuneScape](https://embertide.gg/games/old-school-runescape).
 
 View your recordings:
 
@@ -44,8 +44,8 @@ Change your angle of the same scene:
    [embertide.gg/studio](https://embertide.gg/studio/) and drag your
    recording in. **Show my recordings** in the side panel tells you where it
    is. The **Record** tab lists your clips by name and this session's last
-   few parts by the time they began, each with **Watch** to play it in your
-   house, and **Open Studio** at the bottom. Tick **Open Studio when you log
+   few parts by the time they began, each with **Watch** to open a floating
+   replay, and **Open Studio** at the bottom. Tick **Open Studio when you log
    out** and the site opens by itself.
 
 Long sessions are saved as a few files. Studio and the app show them as one
@@ -63,17 +63,32 @@ Tick **Record only these fights** to record nothing else: each attempt is its
 own recording, named after the boss, and stops after 30 minutes at most. The
 side panel says when it is waiting for one of your bosses.
 
-## Watch it in your house
+## Watch in RuneLite
 
-The side panel's **Watch** tab plays a saved recording back in your
-player-owned house, as a small diorama (**Miniature**) or around you at full
-size (**Life size**). It is the basic version: it plays the recording, and
-you look round it with the game's camera. For clips, a different look and
-share links, **Open Studio** at the bottom of the tab opens
-[embertide.gg/studio](https://embertide.gg/studio/) in your browser.
+Press **Watch** beside a saved clip or part in the **Record** tab, or pick
+**Open recording…** on the **Watch** tab. Once you're logged in, the replay
+starts in a **Floating window** wherever you are. Its camera follows the
+recorded player. Moving that camera leaves your game camera alone.
 
-1. Press **Open recording…** and pick one, or press **Watch in your house**
-   under a part saved this session in the **Record** tab.
+- Drag the scene to look around, Shift-drag to pan and scroll to zoom.
+  **Reset view** or a double middle-click resets the camera.
+- Drag the title bar to move the window, or drag its bottom-right corner to
+  resize it. Alt-drag also moves the window.
+- Pause or resume with the button below the scene. Click or drag the
+  timeline to pause at a moment. The **Watch** tab also has speed, loop
+  and restart controls.
+- Close with **×**. **Show window** in **Watch** resumes the same recording.
+
+The window draws the recorded player's floor and nearby actors and scenery.
+It limits how much it draws in busy areas. For editing, more camera options
+and sharing, **Open Studio** opens [embertide.gg/studio](https://embertide.gg/studio/).
+
+### Watch in your house
+
+1. With a recording open, change **Floating window** to **In my house** in
+   **Watch**. Choose **Miniature** for a diorama or **Life size** to stand
+   among the recorded figures. Switch back to **Floating window** at any
+   time to remove the projection and keep watching.
 2. Go into your house, ideally an open garden or an empty room.
 3. Press **Place here**, or hold Shift or Ctrl, right-click a floor tile and
    choose **Place Embertide replay**. Then play, pause, scrub, change the speed or rotate it.
@@ -97,14 +112,9 @@ where you walked, or no floor at all, the panel says which.
 
 ## What the plugin shows in game
 
-While you play, the plugin draws only its recording light. It shows nothing
-about other players or NPCs: no prayers, health or anything else it records.
-A recording is for watching back afterwards, in Studio in your browser or the
-Embertide app, outside the game.
-
-In your house, the Watch tab shows a recording's figures, scenery and ground,
-nothing more. It never shows the prayers, hits, health bars, interfaces, chat
-or clicks a recording holds.
+Both views play saved recordings. They show the recorded figures, scenery
+and ground. They leave out prayers, hits, health bars, interfaces, chat and
+clicks. The plugin adds no information about live players or NPCs.
 
 ## What is recorded
 

@@ -181,6 +181,24 @@ final class Terrain implements GroundRows.Sink
 		int rotation() { return paint() ? 0 : entry[1]; }
 		int faces() { return paint() ? 2 : (entry.length - 2) / 4; }
 
+		int texture(int face) { return paint() ? entry[5] : entry[5 + face * 4]; }
+
+		/** Paint colours follow SW, SE, NE, NW. Shaped tiles store the three values per face. */
+		int[] colours(int face, TileGeometry.Face geometry)
+		{
+			int at = 2 + face * 4;
+			int[] values = new int[3];
+			for (int i = 0; i < 3; i++)
+			{
+				values[i] = entry[paint() ? 1 + geometry.vertices[i].cornerA : at + i];
+				if ((paint() || i == 0) && values[i] == GroundRows.HIDDEN)
+				{
+					return null;
+				}
+			}
+			return values;
+		}
+
 		double height(double x, double y)
 		{ return (heights[0] * (1 - x) + heights[1] * x) * (1 - y) + (heights[3] * (1 - x) + heights[2] * x) * y; }
 	}
