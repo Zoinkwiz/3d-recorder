@@ -12,6 +12,8 @@ final class ReplayFloor
 	final List<Triangle> triangles = new ArrayList<>();
 	final Set<Integer> textures = new HashSet<>();
 
+	ReplayFloor() {}
+
 	ReplayFloor(Terrain terrain, int startX, int startY, int plane)
 	{
 		for (int x = startX; x < startX + SIZE; x++)
@@ -23,25 +25,30 @@ final class ReplayFloor
 				{
 					continue;
 				}
-				List<TileGeometry.Face> faces = TileGeometry.faces(tile.shape(), tile.rotation());
-				if (faces.size() != tile.faces())
+				add(tile);
+			}
+		}
+	}
+
+	void add(Terrain.Tile tile)
+	{
+		List<TileGeometry.Face> faces = TileGeometry.faces(tile.shape(), tile.rotation());
+		if (faces.size() != tile.faces())
+		{
+			return;
+		}
+		for (int i = 0; i < faces.size(); i++)
+		{
+			TileGeometry.Face face = faces.get(i);
+			int[] hsl = tile.colours(i, face);
+			if (hsl != null)
+			{
+				int texture = tile.texture(i);
+				if (texture >= 0)
 				{
-					continue;
+					textures.add(texture);
 				}
-				for (int i = 0; i < faces.size(); i++)
-				{
-					TileGeometry.Face face = faces.get(i);
-					int[] hsl = tile.colours(i, face);
-					if (hsl != null)
-					{
-						int texture = tile.texture(i);
-						if (texture >= 0)
-						{
-							textures.add(texture);
-						}
-						triangles.add(new Triangle(tile, face, hsl, texture));
-					}
-				}
+				triangles.add(new Triangle(tile, face, hsl, texture));
 			}
 		}
 	}

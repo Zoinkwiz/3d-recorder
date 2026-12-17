@@ -195,6 +195,66 @@ public class FloatingSceneTest
 	}
 
 	@Test
+	public void recessedEmblemWinsOnItsOwnCapeButStaysBehindOtherGeometry()
+	{
+		// The Fishing cape's cloth is priority 5. The icon is priority 6 and two units inside it.
+		Model model = triangle();
+		when(model.getVerticesCount()).thenReturn(6);
+		when(model.getVerticesX()).thenReturn(new float[]{-65, 0, 65, -65, 0, 65});
+		when(model.getVerticesY()).thenReturn(new float[]{0, -210, 0, 0, -210, 0});
+		when(model.getVerticesZ()).thenReturn(new float[]{0, 0, 0, 2, 2, 2});
+		when(model.getFaceCount()).thenReturn(2);
+		when(model.getFaceIndices1()).thenReturn(new int[]{3, 0});
+		when(model.getFaceIndices2()).thenReturn(new int[]{5, 2});
+		when(model.getFaceIndices3()).thenReturn(new int[]{4, 1});
+		when(model.getFaceColors1()).thenReturn(new int[]{42000, 960});
+		when(model.getFaceColors2()).thenReturn(new int[]{42000, 960});
+		when(model.getFaceColors3()).thenReturn(new int[]{42000, 960});
+		byte[] priorities = {6, 5};
+		when(model.getFaceRenderPriorities()).thenReturn(priorities);
+		ReplayMesh cape = new ReplayMesh(model, 128, 128);
+		priorities[0] = 5;
+		ReplayMesh plain = new ReplayMesh(model, 128, 128);
+		assertEquals(6, cape.priority(0));
+		assertEquals(5, cape.lowestPriority);
+		FloatingFrame frame = new FloatingFrame(0, 0, 0, ReplayCamera.HOME, Collections.emptyMap(), .8);
+		int centre = ReplayRaster.WIDTH * (ReplayRaster.HEIGHT / 2) + ReplayRaster.WIDTH / 2;
+		frame.actors.add(new FloatingFrame.Instance(plain, 0, 0, 0, 0));
+		int cloth = pixels(frame)[centre];
+		frame.actors.set(0, new FloatingFrame.Instance(cape, 0, 0, 0, 0));
+		assertNotEquals(cloth, pixels(frame)[centre]);
+		when(model.getFaceColors1()).thenReturn(new int[]{42000, 42000});
+		when(model.getFaceColors2()).thenReturn(new int[]{42000, 42000});
+		when(model.getFaceColors3()).thenReturn(new int[]{42000, 42000});
+		frame.actors.set(0, new FloatingFrame.Instance(new ReplayMesh(model, 128, 128), 0, 0, 0, 0));
+		int icon = pixels(frame)[centre];
+		frame.actors.set(0, new FloatingFrame.Instance(cape, 0, 0, 0, 0));
+		assertEquals(icon, pixels(frame)[centre]);
+		frame.actors.add(new FloatingFrame.Instance(plain, 0, -.001, 0, 0));
+		assertEquals(cloth, pixels(frame)[centre]);
+		Collections.reverse(frame.actors);
+		assertEquals(cloth, pixels(frame)[centre]);
+	}
+
+	@Test
+	public void coplanarDecorationsAndNativeFaceBiasWinWithoutMovingTheModel()
+	{
+		Model rug = triangle();
+		when(rug.getFaceColors1()).thenReturn(new int[]{42000});
+		when(rug.getFaceColors2()).thenReturn(new int[]{42000});
+		when(rug.getFaceColors3()).thenReturn(new int[]{42000});
+		FloatingFrame frame = new FloatingFrame(0, 0, 0, ReplayCamera.HOME, Collections.emptyMap(), .8);
+		frame.actors.add(new FloatingFrame.Instance(new ReplayMesh(triangle(), 128, 128), 0, 0, 0, 0));
+		int[] ground = pixels(frame);
+		frame.scenery.add(new FloatingFrame.Instance(new ReplayMesh(rug, 128, 128), 0, 0, 0, 0, true, false));
+		int[] lifted = pixels(frame);
+		assertFalse(Arrays.equals(ground, lifted));
+		when(rug.getFaceBias()).thenReturn(new byte[]{3});
+		frame.scenery.set(0, new FloatingFrame.Instance(new ReplayMesh(rug, 128, 128), 0, 0, 0, 0));
+		assertArrayEquals(lifted, pixels(frame));
+	}
+
+	@Test
 	public void slowFramesNeverAccumulateInTheWorkerQueue() throws Exception
 	{
 		AtomicReference<Runnable> task = new AtomicReference<>();

@@ -196,9 +196,21 @@ public final class GroundRows
 	/** Reads one row back, absolute values out, refusing anything the writer cannot produce. */
 	public static void read(JsonObject row, Sink sink) throws IOException
 	{
-		int baseX = number(row, "base_x"), baseY = number(row, "base_y"), plane = number(row, "plane"), x0 = number(row, "x");
+		read(row, sink, number(row, "base_x"), number(row, "base_y"), SIZE, SIZE);
+	}
+
+	/** A boat has its own, smaller scene. Its cache region is unrelated to its position at sea. */
+	public static void readDeck(JsonObject row, Sink sink, int width, int height) throws IOException
+	{
+		read(row, sink, 0, 0, width, height);
+	}
+
+	private static void read(JsonObject row, Sink sink, int baseX, int baseY, int width, int length) throws IOException
+	{
+		int plane = number(row, "plane"), x0 = number(row, "x");
 		JsonArray tiles = array(row, "tiles"), heights = array(row, "heights"), bridges = array(row, "bridges");
-		if (baseX < 0 || baseY < 0 || baseX > 20_000 || baseY > 20_000 || plane < 0 || plane > 3 || x0 < 0 || x0 + tiles.size() > SIZE
+		if (width < 1 || width > SIZE || length < 1 || length > SIZE
+			|| baseX < 0 || baseY < 0 || baseX > 20_000 || baseY > 20_000 || plane < 0 || plane > 3 || x0 < 0 || x0 + tiles.size() > width
 			|| heights.size() > tiles.size() + 1 || bridges.size() % 2 != 0 || bridges.size() > 2 * SIZE * SIZE)
 		{
 			throw new IOException("Invalid ground row");
@@ -206,8 +218,8 @@ public final class GroundRows
 		for (int c = 0; c < tiles.size(); c++)
 		{
 			JsonArray column = tiles.get(c).getAsJsonArray();
-			if (column.size() != SIZE) { throw new IOException("Invalid ground column"); }
-			for (int y = 0; y < SIZE; y++)
+			if (column.size() != length) { throw new IOException("Invalid ground column"); }
+			for (int y = 0; y < length; y++)
 			{
 				JsonElement e = column.get(y);
 				if (!e.isJsonArray() && e.getAsInt() != 0) { throw new IOException("Invalid ground tile"); }
@@ -217,7 +229,7 @@ public final class GroundRows
 		for (int c = 0; c < heights.size(); c++)
 		{
 			JsonArray column = heights.get(c).getAsJsonArray();
-			if (column.size() > SIZE + 1) { throw new IOException("Invalid ground heights"); }
+			if (column.size() > length + 1) { throw new IOException("Invalid ground heights"); }
 			int height = 0;
 			for (int y = 0; y < column.size(); y++)
 			{
@@ -229,7 +241,7 @@ public final class GroundRows
 		for (int i = 0; i < bridges.size(); i += 2)
 		{
 			int x = value(bridges, i, SIZE), y = value(bridges, i + 1, SIZE);
-			if (x < 0 || y < 0 || x >= SIZE || y >= SIZE) { throw new IOException("Invalid bridge tile"); }
+			if (x < 0 || y < 0 || x >= width || y >= length) { throw new IOException("Invalid bridge tile"); }
 			sink.bridge(baseX + x, baseY + y);
 		}
 	}

@@ -35,7 +35,7 @@ import net.runelite.api.Model;
 /** Immutable geometry. RuneLite reuses the result of applyTransformations on the next call. */
 final class ReplayMesh
 {
-	private static final int FACE_FIELDS = 8;
+	private static final int FACE_FIELDS = 9;
 	private static final int[] PALETTE = new int[65536];
 	static
 	{
@@ -49,6 +49,8 @@ final class ReplayMesh
 	final long bytes;
 	private final int[] materials;
 	private final byte[] opacity;
+	final int lowestPriority;
+	final boolean layered;
 
 	static final class Texture
 	{
@@ -151,6 +153,8 @@ final class ReplayMesh
 			opacity = previous.opacity;
 			textureCoordinates = previous.textureCoordinates;
 			materials = previous.materials;
+			lowestPriority = previous.lowestPriority;
+			layered = previous.layered;
 			bytes = previous.bytes;
 			return;
 		}
@@ -158,6 +162,15 @@ final class ReplayMesh
 		int[] a = model.getFaceIndices1(), b = model.getFaceIndices2(), c = model.getFaceIndices3();
 		int[] ca = model.getFaceColors1(), cb = model.getFaceColors2(), cc = model.getFaceColors3();
 		byte[] mapping = model.getTextureFaces();
+		byte[] priorities = model.getFaceRenderPriorities(), bias = model.getFaceBias();
+		int lowest = 11, highest = 0;
+		for (int i = 0; i < count; i++)
+		{
+			lowest = Math.min(lowest, priority(priorities, i));
+			highest = Math.max(highest, priority(priorities, i));
+		}
+		lowestPriority = lowest;
+		layered = highest > lowest;
 		short[] textures = model.getFaceTextures();
 		int[] ta = model.getTexIndices1(), tb = model.getTexIndices2(), tc = model.getTexIndices3();
 		int[] visible = new int[count * FACE_FIELDS];
@@ -185,11 +198,20 @@ final class ReplayMesh
 			visible[length++] = first;
 			visible[length++] = cc[i] < 0 ? first : color(cb[i], material);
 			visible[length++] = cc[i] < 0 ? first : color(cc[i], material);
+			// Priority is relative to the merged body. A uniform priority must not pull
+			// a whole figure through a wall. Keep the client's explicit bias as well.
+			int nativeBias = bias == null || i >= bias.length ? 0 : bias[i] & 255;
+			visible[length++] = (nativeBias << 8) | priority(priorities, i);
 		}
 		faces = length == visible.length ? visible : Arrays.copyOf(visible, length);
 		textureCoordinates = uv;
 		materials = materials(textured);
 		bytes = 256L + count + vertices.length * 4L + faces.length * 4L + (uv == null ? 0 : uv.length * 8L + textured * 128L);
+	}
+
+	private static int priority(byte[] values, int index)
+	{
+		return values == null || index >= values.length ? 0 : Math.max(0, Math.min(11, values[index]));
 	}
 
 	private boolean sameOpacity(byte[] alpha, int count)
@@ -226,6 +248,8 @@ final class ReplayMesh
 	int c(int face) { return faces[face * FACE_FIELDS + 2]; }
 	int material(int face) { return faces[face * FACE_FIELDS + 3]; }
 	int transparency(int face) { return faces[face * FACE_FIELDS + 4]; }
+	int priority(int face) { return faces[face * FACE_FIELDS + 8] & 255; }
+	int bias(int face) { return faces[face * FACE_FIELDS + 8] >>> 8; }
 	void colors(int face, int[] out) { System.arraycopy(faces, face * FACE_FIELDS + 5, out, 0, 3); }
 	float[][] uv(int face) { return textureCoordinates == null ? null : textureCoordinates[face]; }
 
