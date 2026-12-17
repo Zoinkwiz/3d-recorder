@@ -42,10 +42,18 @@ final class ReplayRaster
 	static final float FOCAL = 840;
 	static final double DEFAULT_BRIGHTNESS = .8;
 	private static final float NEAR = 48;
+	private static final float PRIORITY_STEP = .6f;
+	// RuneLite adds bias/128 to clip-space Z, whose numerator is twice the 50-unit near plane.
+	private static final float CLIENT_BIAS = 1f / (128 * 100);
 	private static final int MAX_TRANSLUCENT_FACES = 16_384;
 	private static final float[][] NO_PROJECTED_VERTICES = new float[0][];
 	private int[] rgb;
 	private final float[] depth = new float[WIDTH * HEIGHT];
+	private final ReplayFaceOrder order = new ReplayFaceOrder();
+	private final float[] actorDepth = new float[WIDTH * HEIGHT];
+	private final int[] touched = new int[WIDTH * HEIGHT];
+	private int touchedCount;
+	private boolean paintingActor;
 	private final int[] palette = new int[256];
 	private final int[] faceColors = new int[3];
 	private final float[] a = new float[6], b = new float[6], c = new float[6];
@@ -63,9 +71,10 @@ final class ReplayRaster
 		ReplayMesh.Texture texture;
 		float[][] uv;
 		int transparency;
+		float lift, bias;
 
 		void set(float[] a, float[] b, float[] c, int[] colors, ReplayMesh.Texture texture,
-				float[][] uv, int transparency)
+				float[][] uv, int transparency, float lift, float bias)
 		{
 			System.arraycopy(a, 0, this.a, 0, 3);
 			System.arraycopy(b, 0, this.b, 0, 3);
@@ -74,9 +83,11 @@ final class ReplayRaster
 			this.texture = texture;
 			this.uv = uv;
 			this.transparency = transparency;
+			this.lift = lift;
+			this.bias = bias;
 		}
 
-		double reciprocalDepth() { return a[2] + b[2] + c[2]; }
+		double reciprocalDepth() { return adjustedDepth((a[2] + b[2] + c[2]) / 3, lift, bias); }
 	}
 
 	ReplayRaster() { setBrightness(DEFAULT_BRIGHTNESS); }
@@ -153,13 +164,33 @@ final class ReplayRaster
 			project(p[1][0], p[1][1], p[1][2], b);
 			project(p[2][0], p[2][1], p[2][2], c);
 			ReplayMesh.Texture texture = tile.texture < 0 ? null : textures.get(tile.texture);
-			face(a, b, c, tile.color, texture, tile.uv, 0);
+			face(a, b, c, tile.color, texture, tile.uv, 0, 0, 0);
 		}
 	}
 
-	void mesh(ReplayMesh mesh, Map<Integer, ReplayMesh.Texture> textures, float x, float y, float h,
-			float yaw, float[][] subject)
+	void deck(ReplayBoat.Placement deck, Map<Integer, ReplayMesh.Texture> textures)
 	{
+		for (ReplayFloor.Triangle tile : deck.floor().triangles)
+		{
+			projectDeck(deck, tile.points[0], a);
+			projectDeck(deck, tile.points[1], b);
+			projectDeck(deck, tile.points[2], c);
+			ReplayMesh.Texture texture = tile.texture < 0 ? null : textures.get(tile.texture);
+			face(a, b, c, tile.color, texture, tile.uv, 0, 0, 0);
+		}
+	}
+
+	private void projectDeck(ReplayBoat.Placement deck, float[] point, float[] out)
+	{
+		double x = point[0] / 128, y = point[1] / 128;
+		project((float) (deck.x(x, y) * 128), (float) (deck.y(x, y) * 128), (float) (deck.base + point[2]), out);
+	}
+
+	void mesh(FloatingFrame.Instance instance, Map<Integer, ReplayMesh.Texture> textures, float[][] subject, boolean actor)
+	{
+		ReplayMesh mesh = instance.mesh;
+		float x = instance.x, y = instance.y, h = instance.height, yaw = instance.yaw;
+		float floorLift = instance.decoration ? 2 : 0;
 		project(x * 128, y * 128, h, a);
 		float margin = 2 * mesh.radius * FOCAL * a[2];
 		if (a[2] > 0 && (a[0] < -margin || a[0] > WIDTH + margin || a[1] < -margin || a[1] > HEIGHT + margin)) return;
@@ -173,13 +204,27 @@ final class ReplayRaster
 			project(x * 128 + vx * cos + vz * sin, y * 128 + vz * cos - vx * sin, h - vy, projected[i]);
 		}
 		if (subject != null && obscuresSubject(mesh, textures, subject)) return;
-		for (int i = 0; i < mesh.faceCount(); i++)
+		// A cape emblem can sit several units inside the cloth. Paint a layered body
+		// in client order against the scene, then commit its nearest actual surface.
+		paintingActor = actor && mesh.layered && !translucentPass;
+		int count = paintingActor ? order.prepare(mesh, projected) : mesh.faceCount();
+		for (int index = 0; index < count; index++)
 		{
+			int i = paintingActor ? order.face(index) : index;
 			int alpha = mesh.transparency(i), material = mesh.material(i);
 			if ((translucentPass && alpha == 0) || (overflow && alpha != 0)) continue;
 			ReplayMesh.Texture texture = material < 0 ? null : textures.get(material);
 			mesh.colors(i, faceColors);
-			face(projected[mesh.a(i)], projected[mesh.b(i)], projected[mesh.c(i)], faceColors, texture, mesh.uv(i), alpha);
+			float lift = paintingActor && alpha == 0 ? 0 : floorLift + PRIORITY_STEP * (mesh.priority(i) - mesh.lowestPriority);
+			face(projected[mesh.a(i)], projected[mesh.b(i)], projected[mesh.c(i)], faceColors, texture, mesh.uv(i),
+				alpha, lift, paintingActor && alpha == 0 ? 0 : CLIENT_BIAS * mesh.bias(i));
+		}
+		paintingActor = false;
+		while (touchedCount > 0)
+		{
+			int pixel = touched[--touchedCount];
+			depth[pixel] = actorDepth[pixel];
+			actorDepth[pixel] = 0;
 		}
 	}
 
@@ -222,20 +267,20 @@ final class ReplayRaster
 	}
 
 	private void face(float[] a, float[] b, float[] c, int[] colors, ReplayMesh.Texture texture,
-			float[][] uv, int transparency)
+			float[][] uv, int transparency, float lift, float bias)
 	{
 		if (a[2] > 0 && b[2] > 0 && c[2] > 0)
 		{
-			submit(a, b, c, colors, texture, uv, transparency);
+			submit(a, b, c, colors, texture, uv, transparency, lift, bias);
 		}
 		else if (a[2] > 0 || b[2] > 0 || c[2] > 0)
 		{
-			clipFace(a, b, c, colors, texture, uv, transparency);
+			clipFace(a, b, c, colors, texture, uv, transparency, lift, bias);
 		}
 	}
 
 	private void clipFace(float[] a, float[] b, float[] c, int[] colors, ReplayMesh.Texture texture,
-			float[][] uv, int transparency)
+			float[][] uv, int transparency, float lift, float bias)
 	{
 		float[][] vertices = {a, b, c}, clipped = new float[4][];
 		int[] shades = new int[4];
@@ -271,16 +316,17 @@ final class ReplayRaster
 		{
 			int[] triangleColors = {shades[0], shades[i], shades[i + 1]};
 			float[][] triangleUv = coordinates == null ? null : new float[][] {coordinates[0], coordinates[i], coordinates[i + 1]};
-			submit(clipped[0], clipped[i], clipped[i + 1], triangleColors, texture, triangleUv, transparency);
+			submit(clipped[0], clipped[i], clipped[i + 1], triangleColors, texture, triangleUv, transparency, lift, bias);
 		}
 	}
 
 	private void submit(float[] a, float[] b, float[] c, int[] colors, ReplayMesh.Texture texture,
-			float[][] uv, int transparency)
+			float[][] uv, int transparency, float lift, float bias)
 	{
+		if (paintingActor && determinant(a, b, c) >= 0) return;
 		if (transparency == 0)
 		{
-			triangle(a, b, c, colors, texture, uv, 0);
+			triangle(a, b, c, colors, texture, uv, 0, lift, bias);
 			return;
 		}
 		if (overflow || Math.abs(determinant(a, b, c)) < .01f
@@ -296,7 +342,7 @@ final class ReplayRaster
 			drawTranslucentFaces();
 		}
 		if (translucent[faceCount] == null) translucent[faceCount] = new TranslucentFace();
-		translucent[faceCount++].set(a, b, c, colors, texture, uv, transparency);
+		translucent[faceCount++].set(a, b, c, colors, texture, uv, transparency, lift, bias);
 	}
 
 	private void clearFaces()
@@ -326,18 +372,25 @@ final class ReplayRaster
 		for (int i = 0; i < faceCount; i++)
 		{
 			TranslucentFace face = translucent[i];
-			triangle(face.a, face.b, face.c, face.colors, face.texture, face.uv, face.transparency);
+			triangle(face.a, face.b, face.c, face.colors, face.texture, face.uv, face.transparency, face.lift, face.bias);
 		}
 		clearFaces();
 	}
 
-	private static float determinant(float[] a, float[] b, float[] c)
+	static float determinant(float[] a, float[] b, float[] c)
 	{
 		return (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
 	}
 
+	// Apply the stronger of the native face bias and Studio's priority lift, once.
+	// Preserve geometric depth for texture coordinates and the geometry's screen position.
+	private static float adjustedDepth(float z, float lift, float bias)
+	{
+		return lift == 0 ? z * (1 + bias) : Math.max(z * (1 + bias), z / (1 - lift * z));
+	}
+
 	private void triangle(float[] a, float[] b, float[] c, int[] colors, ReplayMesh.Texture texture,
-			float[][] uv, int transparency)
+			float[][] uv, int transparency, float lift, float bias)
 	{
 		float det = determinant(a, b, c);
 		if (Math.abs(det) < .01f) return;
@@ -365,7 +418,8 @@ final class ReplayRaster
 				if (u < -.0001f || v < -.0001f || w < -.0001f) continue;
 				if ((!ownsU && u <= .0001f) || (!ownsV && v <= .0001f) || (!ownsW && w <= .0001f)) continue;
 				float ua = a[2] * u, vb = b[2] * v, wc = c[2] * w, z = ua + vb + wc;
-				if (z <= depth[i]) continue;
+				float test = adjustedDepth(z, lift, bias);
+				if (test <= depth[i]) continue;
 				int color;
 				if (texture != null)
 				{
@@ -385,7 +439,15 @@ final class ReplayRaster
 				int lit = texture == null ? shade(color) : color;
 				if (transparency == 0)
 				{
-					depth[i] = z;
+					if (paintingActor)
+					{
+						if (actorDepth[i] == 0) touched[touchedCount++] = i;
+						actorDepth[i] = Math.max(actorDepth[i], test);
+					}
+					else
+					{
+						depth[i] = test;
+					}
 					rgb[i] = lit;
 				}
 				else

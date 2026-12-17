@@ -33,6 +33,7 @@ final class CacheModels
 	private final Map<String, Long> retryAfter = lru(2048);
 	private final Map<String, Boolean> emptyModels = lru(ReplayRenderer.MAX_OBJECT_LIMIT);
 	private int buildsRemaining;
+	private boolean deferred;
 	private String lastProblem = "";
 
 	CacheModels(Client client)
@@ -48,7 +49,8 @@ final class CacheModels
 	}
 
 	void beginTick() { beginTick(8); }
-	void beginTick(int limit) { buildsRemaining = limit; }
+	void beginTick(int limit) { buildsRemaining = limit; deferred = false; }
+	boolean deferred() { return deferred; }
 	String lastProblem() { return lastProblem; }
 	int emptyModelCount() { return emptyModels.size(); }
 	int mismatchedGround() { return terrainModels.mismatched(); }
@@ -207,6 +209,19 @@ final class CacheModels
 	{
 		NpcDef d = npcs.get(id);
 		return d == null ? 128 : d.widthScale;
+	}
+
+	int npcSize(int id)
+	{
+		try
+		{
+			NpcDef def = definition(npcs, Definitions.NPC, id, Definitions::npc);
+			return def == null ? 1 : def.size;
+		}
+		catch (RuntimeException unavailable)
+		{
+			return 1;
+		}
 	}
 
 	int npcHeight(int id)
@@ -382,8 +397,13 @@ final class CacheModels
 			return known;
 		}
 		long now = System.nanoTime();
-		if (buildsRemaining <= 0 || retryAfter.getOrDefault(key, 0L) > now)
+		if (retryAfter.getOrDefault(key, 0L) > now)
 		{
+			return null;
+		}
+		if (buildsRemaining <= 0)
+		{
+			deferred = true;
 			return null;
 		}
 		buildsRemaining--;

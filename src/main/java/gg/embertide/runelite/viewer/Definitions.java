@@ -55,7 +55,7 @@ final class Definitions
 	{
 		int[] models;
 		short[] recolorFrom, recolorTo, retextureFrom, retextureTo;
-		int fullRecolor = -1, ambient, contrast, widthScale = 128, heightScale = 128;
+		int fullRecolor = -1, ambient, contrast, widthScale = 128, heightScale = 128, size = 1;
 	}
 
 	static final class ItemDef
@@ -197,7 +197,7 @@ final class Definitions
 			if (op == 1 || op == 61) { int n = in.u8(); d.models = new int[n]; for (int i = 0; i < n; i++) { d.models[i] = op == 1 ? in.u16() : in.i32(); } }
 			else if (op == 60 || op == 62) { int n = in.u8(); for (int i = 0; i < n; i++) { if (op == 60) { in.u16(); } else { in.i32(); } } }
 			else if (op == 2) { in.string(); }
-			else if (op == 12) { in.u8(); }
+			else if (op == 12) { d.size = Math.max(1, in.u8()); }
 			else if (op == 13 || op == 14 || op == 15 || op == 16 || op == 18 || (op >= 74 && op <= 79) || op == 95 || op == 103
 				|| op == 114 || op == 116 || op == 124 || op == 126 || op == 146) { in.u16(); }
 			else if (op == 17 || op == 115 || op == 117) { in.u16(); in.u16(); in.u16(); in.u16(); }

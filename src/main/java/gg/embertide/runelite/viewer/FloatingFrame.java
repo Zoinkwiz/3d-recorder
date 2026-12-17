@@ -11,6 +11,7 @@ final class FloatingFrame
 	private final float x, y, height;
 	private final ReplayCamera camera;
 	final List<ReplayFloor> floor = new ArrayList<>();
+	final List<ReplayBoat.Placement> decks = new ArrayList<>();
 	final List<Instance> actors = new ArrayList<>(), scenery = new ArrayList<>();
 	private final Map<Integer, ReplayMesh.Texture> textures;
 	private final double brightness;
@@ -36,6 +37,10 @@ final class FloatingFrame
 		{
 			raster.ground(patch, textures);
 		}
+		for (ReplayBoat.Placement deck : decks)
+		{
+			raster.deck(deck, textures);
+		}
 		for (Instance actor : actors)
 		{
 			raster.contactShadow(actor.x, actor.y, actor.height);
@@ -44,11 +49,11 @@ final class FloatingFrame
 		{
 			for (Instance actor : actors)
 			{
-				raster.mesh(actor.mesh, textures, actor.x, actor.y, actor.height, actor.yaw, null);
+				raster.mesh(actor, textures, null, true);
 			}
 			for (Instance object : scenery)
 			{
-				raster.mesh(object.mesh, textures, object.x, object.y, object.height, 0, subject);
+				raster.mesh(object, textures, object.onBoat ? null : subject, false);
 			}
 		}
 		while (raster.repeatForTransparency());
@@ -60,9 +65,17 @@ final class FloatingFrame
 		final ReplayMesh mesh;
 		final float x, y, height;
 		final int yaw;
+		final boolean decoration, onBoat;
 
 		Instance(ReplayMesh mesh, double x, double y, double height, int yaw)
 		{
+			this(mesh, x, y, height, yaw, false, false);
+		}
+
+		Instance(ReplayMesh mesh, double x, double y, double height, int yaw, boolean decoration, boolean onBoat)
+		{
+			this.decoration = decoration;
+			this.onBoat = onBoat;
 			this.mesh = mesh;
 			this.x = (float) x;
 			this.y = (float) y;

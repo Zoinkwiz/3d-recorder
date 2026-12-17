@@ -79,8 +79,13 @@ recorded player. Moving that camera leaves your game camera alone.
   and restart controls.
 - Close with **×**. **Show window** in **Watch** resumes the same recording.
 
-The window draws the recorded player's floor and nearby actors and scenery.
-It limits how much it draws in busy areas. For editing, more camera options
+The window draws the recorded player's floor, nearby actors and scenery,
+and Sailing boats when the recording includes their deck and motion data.
+When several people or NPCs stop on a tile, the window shows the one with
+the lowest recorded client slot. It uses the nearest to the camera when a
+slot is missing. Walkers and the recorded player stay visible.
+
+The window limits how much it draws in busy areas. For editing, more camera options
 and sharing, **Open Studio** opens [embertide.gg/studio](https://embertide.gg/studio/).
 
 ### Watch in your house

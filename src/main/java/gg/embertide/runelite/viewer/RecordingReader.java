@@ -10,17 +10,19 @@ import gg.embertide.runelite.MccrSession;
 import gg.embertide.runelite.RowTypes;
 import gg.embertide.runelite.SceneMapper;
 import java.io.BufferedReader;
-import java.io.IOException;
 import java.io.FilterInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PushbackInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.GZIPInputStream;
 import net.runelite.client.util.Filepath;
 import static gg.embertide.runelite.viewer.Recording.*;
@@ -36,6 +38,10 @@ final class RecordingReader
 	private long groundValues;
 	private boolean deltaMotion;
 	private final Map<String, long[]> motionCoordinates = new HashMap<>();
+	private final Map<String, ReplayBoat> loaded = new HashMap<>();
+	private final Set<Actor> crowd = new HashSet<>();
+	private int boatRows, boatCorners, boatSamples;
+	private long boatCells;
 
 	/** A file in the plugin's own folder; Filepath cannot name one outside it. */
 	Recording read(Filepath file) throws IOException
@@ -52,6 +58,10 @@ final class RecordingReader
 		samples = cells = objects = actors = appearances = terrainValues = 0;
 		groundValues = 0;
 		motionCoordinates.clear();
+		boatRows = boatCorners = boatSamples = 0;
+		boatCells = 0;
+		loaded.clear();
+		crowd.clear();
 		deltaMotion = false;
 		Recording recording = new Recording();
 		try (PushbackInputStream peek = new PushbackInputStream(source, 2))
@@ -120,9 +130,11 @@ final class RecordingReader
 								throw new IOException("Too many scene changes.");
 							}
 							scene = new Scene(t, str(p, "dimension", scene.dimension));
+							loaded.clear();
+							crowd.clear();
 							recording.scenes.add(scene);
 						}
-						// The house replay draws figures, scenery and ground only; prayers, hits, interfaces and the rest stay out.
+						// Both viewers leave out prayers, hits, interfaces and chat.
 						else if (!RowTypes.NOT_SHOWN_IN_GAME.contains(type))
 						{
 							parse(recording, scene, type, str(row, "user_id", "player"), t, p);
@@ -139,8 +151,18 @@ final class RecordingReader
 		{
 			throw new IOException("The recording has no actor positions to replay.");
 		}
+		int deckFaces = 0;
 		for (Scene scene : recording.scenes)
 		{
+			for (List<ReplayBoat> track : scene.boats.values())
+			{
+				for (ReplayBoat boat : track)
+				{
+					boat.finish();
+					deckFaces += boat.floor.triangles.size();
+					if (deckFaces > 100_000) throw new IOException("Too many deck faces.");
+				}
+			}
 			for (List<Scenery> track : scene.objects.values())
 			{
 				track.sort(Comparator.comparingDouble(Scenery::time));
@@ -214,7 +236,18 @@ final class RecordingReader
 				s.terrain.instanceHeights[plane(integer(p, "plane", 0))] = grid(array(p, "heights"), 105, 105, -32768, 32768);
 				break;
 			case RowTypes.PRESENCE:
-				actor(s, user).npcId = integer(p, "npc_id", -1);
+				Actor entered = actor(s, user);
+				entered.npcId = integer(p, "npc_id", -1);
+				if (present(p, "shown_npc_id"))
+				{
+					entered.variants.add(new Variant(t, integer(p, "shown_npc_id", -1)));
+				}
+				break;
+			case "osrs.npc_variant":
+				if (present(p, "shown_npc_id"))
+				{
+					actor(s, user).variants.add(new Variant(t, integer(p, "shown_npc_id", -1)));
+				}
 				break;
 			case RowTypes.LIFECYCLE:
 				actor(s, str(p, "actor_id", user)).presence.add(new Presence(t, !"left".equals(str(p, "state", ""))));
@@ -231,6 +264,7 @@ final class RecordingReader
 				position(s, user, t, p);
 				break;
 			case RowTypes.POSES:
+				Set<Actor> here = new HashSet<>();
 				for (JsonElement e : array(p, "poses"))
 				{
 					JsonArray a = e.getAsJsonArray();
@@ -239,14 +273,34 @@ final class RecordingReader
 						throw new IllegalArgumentException("Short pose");
 					}
 					Actor target = actor(s, a.get(0).getAsString());
-					add(target, target.poses, new Sample(t, num(a, 1) + .5, num(a, 2) + .5, plane((int) num(a, 3)),
-						(int) num(a, 5), (int) num(a, 6), (int) num(a, 8), (int) num(a, 7), (int) num(a, 10)));
+					if (!target.id.equals("player") && here.add(target) && !crowd.contains(target))
+					{
+						target.presence.add(new Presence(t, true));
+					}
+					Sample sample = new Sample(t, num(a, 1) + .5, num(a, 2) + .5, plane((int) num(a, 3)),
+						(int) num(a, 5), (int) num(a, 6), (int) num(a, 8), (int) num(a, 7), (int) num(a, 10));
+					if (a.size() > 12 && !a.get(12).isJsonNull()) sample.slot = (int) num(a, 12);
+					add(target, target.poses, sample);
 				}
+				// The crowd batch is a snapshot. A departed actor must not cover its replacement.
+				for (Actor previous : crowd)
+				{
+					if (!here.contains(previous)) previous.presence.add(new Presence(t, false));
+				}
+				crowd.clear();
+				crowd.addAll(here);
+				break;
+			case RowTypes.BOAT:
+				boat(s, t, p);
 				break;
 			case RowTypes.MOTION:
 				for (JsonElement e : array(p, "samples"))
 				{
 					motion(s, t, e.getAsJsonArray());
+				}
+				for (JsonElement e : array(p, "boats"))
+				{
+					boatPose(t, e.getAsJsonArray());
 				}
 				break;
 			case RowTypes.SNAPSHOT:
@@ -265,6 +319,93 @@ final class RecordingReader
 			default:
 				break;
 		}
+	}
+
+	private void boat(Scene scene, double t, JsonObject row) throws IOException
+	{
+		String id = str(row, "boat", "");
+		if (id.isEmpty() || id.length() > 64 || ++boatRows > 20_000)
+		{
+			throw new IOException("Invalid boat identifier or too many boat rows.");
+		}
+		if (t < .05) t = scene.start;
+		ReplayBoat boat = loaded.get(id);
+		switch (str(row, "scope", ""))
+		{
+			case "gone":
+				if (boat != null)
+				{
+					boat.until = t;
+					loaded.remove(id);
+				}
+				break;
+			case "scene":
+				int width = integer(row, "size_x", 0), length = integer(row, "size_y", 0);
+				if (width < 1 || width > GroundRows.SIZE || length < 1 || length > GroundRows.SIZE)
+				{
+					throw new IOException("Invalid boat dimensions.");
+				}
+				if (boat == null || width != boat.width || length != boat.length)
+				{
+					if (boat != null) boat.until = t;
+					if ((boat == null && loaded.size() >= 64) || (boatCorners += (width + 1) * (length + 1) * 4) > 2_000_000)
+					{
+						throw new IOException("Too many boat scenes.");
+					}
+					boat = new ReplayBoat(t, width, length);
+					loaded.put(id, boat);
+					scene.boats.computeIfAbsent(id, ignored -> new ArrayList<>()).add(boat);
+				}
+				boatLook(boat, t, array(row, "objects"));
+				break;
+			case "ground":
+				if (boat != null)
+				{
+					if ((boatCells += array(row, "tiles").size() * (long) boat.length) > 500_000)
+					{
+						throw new IOException("Too many boat tiles.");
+					}
+					GroundRows.readDeck(row, boat, boat.width, boat.length);
+				}
+				break;
+			default:
+				break;
+		}
+	}
+
+	private void boatLook(ReplayBoat boat, double t, JsonArray entries) throws IOException
+	{
+		if (entries.size() > 1024 || (objects += entries.size()) > MAX_OBJECTS)
+		{
+			throw new IOException("Too many deck objects.");
+		}
+		Map<String, Scenery> previous = new HashMap<>();
+		if (!boat.looks.isEmpty())
+		{
+			for (Scenery object : boat.looks.get(boat.looks.size() - 1).objects) previous.put(object.key(), object);
+		}
+		ReplayBoat.Look look = new ReplayBoat.Look(t);
+		for (JsonElement entry : entries)
+		{
+			JsonObject j = entry.getAsJsonObject();
+			Scenery object = scenery(j, t, true);
+			if (object.id < 0 || object.x < 0 || object.x >= boat.width || object.y < 0 || object.y >= boat.length) continue;
+			Scenery old = previous.get(object.key());
+			// Firing one cannon must not restart every other animation on deck.
+			look.add(old != null && old.animation == object.animation ? old : object);
+		}
+		boat.looks.add(look);
+	}
+
+	private void boatPose(double t, JsonArray a) throws IOException
+	{
+		if (a.size() < 6) return;
+		ReplayBoat boat = loaded.get(a.get(0).getAsString());
+		if (boat == null) return;
+		double x = num(a, 1), y = num(a, 2), dx = num(a, 4), dy = num(a, 5);
+		if (Math.abs(x) > 100_000 || Math.abs(y) > 100_000 || Math.hypot(dx, dy) < .5) return;
+		if (++boatSamples > 1_000_000) throw new IOException("Too many boat motion samples.");
+		boat.poses.add(new ReplayBoat.Pose(t, x, y, plane((int) num(a, 3)), Math.atan2(dy, dx)));
 	}
 
 	private void position(Scene s, String user, double t, JsonObject p) throws IOException
@@ -343,16 +484,24 @@ final class RecordingReader
 			throw new IOException("Too many scene objects.");
 		}
 		boolean baseline = "baseline".equals(scope);
-		Scenery object = new Scenery(baseline ? s.start : t,
-			integer(j, "anchor_x", integer(j, "x", 0)), integer(j, "anchor_y", integer(j, "y", 0)),
-			plane(integer(j, "plane", 0)), integer(j, "impostor_id", integer(j, "id", -1)),
-			integer(j, "type", 10), integer(j, "orientation", 0) & 3, integer(j, "kind", 0), !"despawned".equals(scope));
+		Scenery object = scenery(j, baseline ? s.start : t, !"despawned".equals(scope));
 		// Impostors may change between spawn and despawn; identity is the original object.
 		List<Scenery> track = s.objects.computeIfAbsent(object.key(integer(j, "id", object.id)), ignored -> new ArrayList<>());
 		if (!baseline || track.stream().noneMatch(v -> v.t == s.start))
 		{
 			track.add(object);
 		}
+	}
+
+	private Scenery scenery(JsonObject j, double t, boolean present)
+	{
+		Scenery object = new Scenery(t,
+			integer(j, "anchor_x", integer(j, "x", 0)), integer(j, "anchor_y", integer(j, "y", 0)),
+			plane(integer(j, "plane", 0)), integer(j, "impostor_id", integer(j, "id", -1)),
+			integer(j, "type", 10), integer(j, "orientation", 0) & 3, integer(j, "kind", 0), present);
+		int animation = integer(j, "animation", -1);
+		if (animation >= 0 && animation <= 65535) object.animation = animation;
+		return object;
 	}
 
 	private Actor actor(Scene scene, String id) throws IOException

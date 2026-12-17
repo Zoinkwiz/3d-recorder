@@ -58,6 +58,7 @@ final class Recording
 		final double start;
 		final String dimension;
 		final Map<String, Actor> actors = new LinkedHashMap<>();
+		final Map<String, List<ReplayBoat>> boats = new LinkedHashMap<>();
 		final Map<String, Ground> ground = new LinkedHashMap<>();
 		final Map<String, List<Scenery>> objects = new LinkedHashMap<>();
 		// Indexed once on the reader thread so following the player never scans a whole region per frame.
@@ -142,6 +143,7 @@ final class Recording
 		final List<Sample> poses = new ArrayList<>();
 		final List<Sample> motion = new ArrayList<>();
 		final List<Presence> presence = new ArrayList<>();
+		final List<Variant> variants = new ArrayList<>();
 		Sample lastAnimationSample;
 		Actor(String id) { this.id = id; }
 
@@ -149,7 +151,9 @@ final class Recording
 		{
 			Sample coarse = at(poses, time);
 			Presence state = at(presence, time);
-			if (state != null && !state.present)
+			Variant shown = at(variants, time);
+			if ((state != null && (!state.present || coarse == null || coarse.t < state.t))
+				|| (shown != null && shown.id < 0))
 			{
 				return null;
 			}
@@ -160,12 +164,11 @@ final class Recording
 			int index = floor(motion, time);
 			Sample fine = index < 0 ? null : motion.get(index);
 			// A rejoin/plane change invalidates a previously held motion position.
-			if (fine == null || fine.plane != coarse.plane || (state != null && fine.t < state.t))
-			{
-				return interpolate(poses, floor(poses, time), time);
-			}
-			Sample result = interpolate(motion, index, time);
-			result.npcId = coarse.npcId;
+			boolean precise = fine != null && fine.plane == coarse.plane && (state == null || fine.t >= state.t);
+			Sample result = precise ? interpolate(motion, index, time) : interpolate(poses, floor(poses, time), time);
+			result.npcId = shown == null ? coarse.npcId : shown.id;
+			result.slot = coarse.slot;
+			result.precise = precise;
 			return result;
 		}
 
@@ -201,7 +204,8 @@ final class Recording
 		double poseStart, frameStart;
 		double x, y;
 		final int plane, animation, frame, pose;
-		int orientation, npcId;
+		int orientation, npcId, slot = -1;
+		boolean precise;
 		Sample(double t, double x, double y, int plane, int orientation, int animation, int frame, int pose, int npcId)
 		{
 			this.t = t;
@@ -223,8 +227,24 @@ final class Recording
 			Sample copy = new Sample(t, x, y, plane, orientation, animation, frame, pose, npcId);
 			copy.poseStart = poseStart;
 			copy.frameStart = frameStart;
+			copy.slot = slot;
+			copy.precise = precise;
 			return copy;
 		}
+	}
+
+	static final class Variant implements Timed
+	{
+		final double t;
+		final int id;
+
+		Variant(double t, int id)
+		{
+			this.t = t;
+			this.id = id;
+		}
+
+		public double time() { return t; }
 	}
 
 	static final class Presence implements Timed
@@ -264,6 +284,7 @@ final class Recording
 	{
 		final double t;
 		double animationStart;
+		int animation = -1;
 		final int x, y, plane, id, type, orientation, kind;
 		final boolean present;
 		Scenery(double t, int x, int y, int plane, int id, int type, int orientation, int kind, boolean present)

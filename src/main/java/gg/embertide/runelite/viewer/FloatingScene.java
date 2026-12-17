@@ -23,6 +23,7 @@ final class FloatingScene
 	private final Map<Integer, ReplayMesh.Texture> textures = new HashMap<>();
 	private final Map<Integer, Long> retry = new HashMap<>();
 	private final List<List<Recording.Scenery>> nearby = new ArrayList<>();
+	private final List<ReplayBoat.Placement> boats = new ArrayList<>();
 	private Recording.Scene scene;
 	private int blockX, blockY, plane = -1;
 	private long bytes, deadline;
@@ -83,8 +84,25 @@ final class FloatingScene
 		}
 		// Copy the texture table after populating it. Texture pixels are private and never mutated.
 		Map<Integer, ReplayMesh.Texture> table = new HashMap<>();
-		FloatingFrame frame = new FloatingFrame(origin.x, origin.y, scene.height(origin.x, origin.y, plane), camera, table, brightness);
-		actors(recording, time, origin, frame);
+		placeBoats(origin, time);
+		FloatingFrame frame = new FloatingFrame(origin.x, origin.y, standingHeight(origin.x, origin.y), camera, table, brightness);
+		actors(recording, time, origin, camera, frame);
+		if (models.deferred()) pending++;
+		if (!boats.isEmpty())
+		{
+			beginGroup(4);
+			for (ReplayBoat.Placement boat : boats)
+			{
+				frame.decks.add(boat);
+				boat.floor().textures.forEach(this::texture);
+				for (Recording.Scenery object : boat.look.objects)
+				{
+					if (frame.scenery.size() >= MAX_OBJECTS || faces > 225_000) break;
+					placeObject(object, boat, time, frame);
+				}
+			}
+			if (models.deferred()) pending++;
+		}
 		// Warm the centre of the view before its edges.
 		for (int ring = 0; ring <= 2; ring++)
 		{
@@ -101,6 +119,7 @@ final class FloatingScene
 		}
 		beginGroup(4);
 		scenery(time, frame);
+		if (models.deferred()) pending++;
 		table.putAll(textures);
 		status = frame.actors.size() + (frame.actors.size() == 1 ? " actor · " : " actors · ")
 			+ frame.scenery.size() + (frame.scenery.size() == 1 ? " object" : " objects")
@@ -152,34 +171,46 @@ final class FloatingScene
 		frame.floor.add(patch);
 	}
 
-	private void actors(Recording recording, double time, Recording.Sample origin, FloatingFrame frame)
+	private void placeBoats(Recording.Sample origin, double time)
 	{
-		List<ActorAt> visible = new ArrayList<>();
-		for (Recording.Actor actor : scene.actors.values())
+		boats.clear();
+		for (List<ReplayBoat> track : scene.boats.values())
 		{
-			Recording.Sample sample = actor.sample(time);
-			if (sample == null || sample.plane != plane)
+			ReplayBoat boat = Recording.at(track, time);
+			ReplayBoat.Pose pose = boat == null ? null : boat.pose(time);
+			if (pose == null || pose.plane != plane || Math.abs(pose.x - origin.x) > 32 || Math.abs(pose.y - origin.y) > 32) continue;
+			ReplayBoat.Look look = Recording.at(boat.looks, time);
+			if (look != null)
 			{
-				continue;
-			}
-			double dx = sample.x - origin.x, dy = sample.y - origin.y;
-			if (Math.abs(dx) <= 24 && Math.abs(dy) <= 24)
-			{
-				visible.add(new ActorAt(actor, sample, actor.id.equals("player") ? -1 : dx * dx + dy * dy));
+				boats.add(boat.new Placement(look, pose, scene.height(pose.x, pose.y, pose.plane)));
 			}
 		}
-		visible.sort(Comparator.comparingDouble(at -> at.distance));
+		boats.sort(Comparator.comparingDouble(boat -> Math.hypot(boat.pose.x - origin.x, boat.pose.y - origin.y)));
+	}
+
+	private double standingHeight(double x, double y)
+	{
+		for (ReplayBoat.Placement boat : boats)
+		{
+			double deck = boat.deckHeight(x, y);
+			if (Double.isFinite(deck)) return deck;
+		}
+		return scene.height(x, y, plane);
+	}
+
+	private void actors(Recording recording, double time, Recording.Sample origin, ReplayCamera camera, FloatingFrame frame)
+	{
+		List<ReplayActors.Figure> visible = ReplayActors.visible(recording, scene, origin, time, camera, models);
 		int count = Math.min(MAX_ACTORS, visible.size());
 		// Always prioritise the player. Rotate through the surrounding actors so slower
 		// machines still advance every animation within the client-thread time budget.
-		for (int i = 0; i < count && faces < 100_000; i++)
+		for (int i = 0; i < count; i++)
 		{
-			ActorAt at = visible.get(i == 0 ? 0 : 1 + (cursor + i - 1) % (count - 1));
+			ReplayActors.Figure at = visible.get(i == 0 ? 0 : 1 + (cursor + i - 1) % (count - 1));
 			Recording.Sample sample = at.sample;
-			Recording.Appearance appearance = recording.appearance(at.actor.id, time);
-			int npc = models.npcId(at.actor, sample, appearance);
+			int npc = at.npc;
 			Animation action = ReplayObject.load(client, sample.animation);
-			Model base = models.actor(appearance, npc, action);
+			Model base = models.actor(at.appearance, npc, action);
 			if (base == null)
 			{
 				continue;
@@ -190,8 +221,18 @@ final class FloatingScene
 				npc < 0 ? 128 : models.npcWidth(npc), npc < 0 ? 128 : models.npcHeight(npc));
 			if (mesh != null)
 			{
-				frame.actors.add(new FloatingFrame.Instance(mesh, sample.x, sample.y,
-					scene.height(sample.x, sample.y, plane), sample.orientation));
+				at.instance = new FloatingFrame.Instance(mesh, sample.x, sample.y,
+					standingHeight(sample.x, sample.y), sample.orientation);
+			}
+		}
+		// Rotate the animation work only. Exact depth ties must stay stable when paused.
+		for (int i = 0; i < count && faces < 100_000; i++)
+		{
+			FloatingFrame.Instance instance = visible.get(i).instance;
+			if (instance != null)
+			{
+				frame.actors.add(instance);
+				faces += instance.mesh.faceCount();
 			}
 		}
 		cursor = count <= 1 ? 0 : (cursor + 1) % (count - 1);
@@ -210,20 +251,25 @@ final class FloatingScene
 			{
 				continue;
 			}
-			Model base = models.scenery(object);
-			if (base == null)
-			{
-				continue;
-			}
-			Definitions.ObjectDef def = models.definition(object.id);
-			Animation animation = def == null ? null : ReplayObject.load(client, def.animation);
-			ReplayMesh mesh = mesh(animation == null ? base : object, base, animation, ReplayObject.frameAt(animation, 0, time - object.animationStart), null, 0, 128, 128);
-			if (mesh != null)
-			{
-				double x = object.centreX(def), y = object.centreY(def);
-				frame.scenery.add(new FloatingFrame.Instance(mesh, x, y, scene.height(x, y, plane), 0));
-			}
+			placeObject(object, null, time, frame);
 		}
+	}
+
+	private void placeObject(Recording.Scenery object, ReplayBoat.Placement boat, double time, FloatingFrame frame)
+	{
+		Model base = models.scenery(object);
+		if (base == null) return;
+		Definitions.ObjectDef def = models.definition(object.id);
+		int id = object.animation >= 0 ? object.animation : def == null ? -1 : def.animation;
+		Animation animation = ReplayObject.load(client, id);
+		ReplayMesh mesh = mesh(animation == null ? base : object, base, animation,
+			ReplayObject.frameAt(animation, 0, time - object.animationStart), null, 0, 128, 128);
+		if (mesh == null) return;
+		faces += mesh.faceCount();
+		double x = object.centreX(def), y = object.centreY(def);
+		double height = boat == null ? scene.height(x, y, plane) : boat.elevation(x, y, object.plane);
+		frame.scenery.add(new FloatingFrame.Instance(mesh, boat == null ? x : boat.x(x, y),
+			boat == null ? y : boat.y(x, y), height, boat == null ? 0 : boat.yaw, object.type == 22, boat != null));
 	}
 
 	private ReplayMesh mesh(Object key, Model base, Animation action, int frame, Animation movement, int step, int width, int height)
@@ -269,7 +315,6 @@ final class FloatingScene
 			return null;
 		}
 		cached.mesh.textures(this::texture);
-		faces += cached.mesh.faceCount();
 		return cached.mesh;
 	}
 
@@ -305,20 +350,6 @@ final class FloatingScene
 		else
 		{
 			retry.put(id, System.nanoTime() + 1_000_000_000L);
-		}
-	}
-
-	private static final class ActorAt
-	{
-		final Recording.Actor actor;
-		final Recording.Sample sample;
-		final double distance;
-
-		ActorAt(Recording.Actor actor, Recording.Sample sample, double distance)
-		{
-			this.actor = actor;
-			this.sample = sample;
-			this.distance = distance;
 		}
 	}
 
