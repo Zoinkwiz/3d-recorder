@@ -365,7 +365,7 @@ public interface EmbertideConfig extends Config
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipChatMessage", name = "Tell me in chat", description = "Say in the game's chat when a clip is saved, and what its file is called.", position = 9, section = CLIPS)
+	@ConfigItem(keyName = "clipChatMessage", name = "Tell me in chat", description = "Show a local chat message when you save a clip, copy a link or receive a party replay invitation.", position = 9, section = CLIPS)
 	default boolean clipChatMessage()
 	{
 		return true;

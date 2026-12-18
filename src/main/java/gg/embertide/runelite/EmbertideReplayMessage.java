@@ -5,8 +5,10 @@ import net.runelite.client.party.messages.PartyMemberMessage;
 /** RuneLite supplies the sender id. The party transport broadcasts every packet. */
 public final class EmbertideReplayMessage extends PartyMemberMessage
 {
-	static final int INVITE = 1, REQUEST = 2, GRANT = 3, SYNC = 4, END = 5, REFUSED = 6;
-	int version = 1;
+	// Both sides must understand explicit following. Older guests expect an unconditional clock.
+	static final int VERSION = 2;
+	static final int INVITE = 1, REQUEST = 2, GRANT = 3, SYNC = 4, END = 5, REFUSED = 6, FOLLOW = 7, UNFOLLOW = 8;
+	int version = VERSION;
 	int op;
 	String session;
 	long to;

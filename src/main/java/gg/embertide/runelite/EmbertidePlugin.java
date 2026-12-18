@@ -306,7 +306,7 @@ public class EmbertidePlugin extends Plugin
 			return thread;
 		});
 		partyReplay = new PartyReplay(partyService, viewer, new PartyMedia(new ClipShare(this::send, gson), okHttpClient),
-			partyWorker, clientThread::invokeLater, text -> toast.show(text, ClipToast.AMBER), System::currentTimeMillis);
+			partyWorker, clientThread::invokeLater, text -> toast.show(text, ClipToast.AMBER), this::clipNotice, System::currentTimeMillis);
 		partySocket.registerMessage(EmbertideReplayMessage.class);
 		keyManager.registerKeyListener(hotkey);
 		keyManager.registerKeyListener(clipKey);
@@ -1042,14 +1042,7 @@ public class EmbertidePlugin extends Plugin
 		String name = fileName(file, title);
 		savedClips.add(new SavedFile(name, seconds, title));
 		if (config.clipShareEvery()) { shareClip(name, title, true); }
-		if (!config.clipChatMessage() || chatMessageManager == null) { return; }
-		chatMessageManager.queue(QueuedMessage.builder()
-			.type(ChatMessageType.CONSOLE)
-			.runeLiteFormattedMessage(new ChatMessageBuilder()
-				.append(ChatColorType.HIGHLIGHT).append("Clip saved: " + title)
-				.append(ChatColorType.NORMAL).append(" (" + name + ")")
-				.build())
-			.build());
+		clipNotice("Clip saved: " + title, " (" + name + ")");
 	}
 
 
@@ -1394,7 +1387,7 @@ public class EmbertidePlugin extends Plugin
 	{
 		java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(url), null);
 		toast.show("Link copied", ClipToast.GREEN);
-		if (config.clipChatMessage()) { say("Link copied: " + title, " (paste it to share the clip)"); }
+		clipNotice("Link copied: " + title, " (paste it to share the clip)");
 	}
 
 	private double secondsOf(String name)
@@ -1461,6 +1454,11 @@ public class EmbertidePlugin extends Plugin
 			okhttp3.ResponseBody answer = response.body();
 			return new ClipShare.Answer(response.code(), answer == null ? "" : answer.string());
 		}
+	}
+
+	private void clipNotice(String highlighted, String rest)
+	{
+		if (config.clipChatMessage()) { say(highlighted, rest); }
 	}
 
 	private void say(String highlighted, String rest)

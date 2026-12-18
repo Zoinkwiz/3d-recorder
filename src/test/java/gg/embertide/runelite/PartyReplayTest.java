@@ -64,6 +64,7 @@ public class PartyReplayTest
 		final PartyService service = mock(PartyService.class);
 		final Viewer viewer = mock(Viewer.class);
 		final Queue<EmbertideReplayMessage> out = new ArrayDeque<>();
+		final List<String> chat = new ArrayList<>();
 		final PartyReplay replay;
 
 		Peer(long id, Executor network)
@@ -90,7 +91,8 @@ public class PartyReplayTest
 				out.add(packet);
 				return null;
 			}).when(service).send(any(EmbertideReplayMessage.class));
-			replay = new PartyReplay(service, viewer, media, network, Runnable::run, ignored -> { }, () -> now);
+			replay = new PartyReplay(service, viewer, media, network, Runnable::run, ignored -> { },
+				(highlight, rest) -> chat.add(highlight + rest), () -> now);
 		}
 
 		void share()
@@ -180,9 +182,65 @@ public class PartyReplayTest
 	private void join(boolean follow)
 	{
 		invite();
-		guest.accept(follow);
-		host.replay.receive(guest.out.remove());
-		guest.replay.receive(host.out.remove());
+		open(guest, follow);
+	}
+
+	private void open(Peer peer, boolean follow)
+	{
+		peer.accept(follow);
+		host.replay.receive(peer.out.remove());
+		peer.replay.receive(host.out.remove());
+	}
+
+	private void signal(Peer peer, int op)
+	{
+		EmbertideReplayMessage packet = peer.out.remove();
+		assertEquals(op, packet.op);
+		assertEquals(1L, packet.to);
+		host.replay.receive(packet);
+	}
+
+	private EmbertideReplayMessage clockAfter(long delay)
+	{
+		now += delay;
+		host.replay.tick();
+		EmbertideReplayMessage packet = host.out.remove();
+		assertEquals(SYNC, packet.op);
+		assertTrue(host.out.isEmpty());
+		return packet;
+	}
+
+	@Test
+	public void onlyTheGuestGetsOneChatNoticeForTheInvitation()
+	{
+		host.share();
+		EmbertideReplayMessage invitation = host.out.remove();
+		host.replay.receive(invitation);
+		guest.replay.receive(invitation);
+		guest.replay.receive(invitation);
+		now += 60000;
+		host.replay.tick();
+		guest.replay.tick();
+		assertEquals(INVITED, guest.replay.view().stage);
+		assertTrue(host.out.isEmpty());
+		guest.replay.receive(invitation);
+		assertTrue(host.chat.isEmpty());
+		assertEquals(List.of("User 1 shared a party replay. Open the Embertide panel to watch."), guest.chat);
+		assertTrue(guest.out.isEmpty());
+	}
+
+	@Test
+	public void chatIgnoresOutsidersAndUsesASafeDisplayName()
+	{
+		host.share();
+		EmbertideReplayMessage invitation = host.out.remove();
+		invitation.setMemberId(99L);
+		guest.replay.receive(invitation);
+		assertTrue(guest.chat.isEmpty());
+		when(members.get(0).getDisplayName()).thenReturn("<img=1>");
+		invitation.setMemberId(1L);
+		guest.replay.receive(invitation);
+		assertEquals(List.of("A party member shared a party replay. Open the Embertide panel to watch."), guest.chat);
 	}
 
 	@Test
@@ -190,6 +248,8 @@ public class PartyReplayTest
 	{
 		join(true);
 		assertEquals(FOLLOWING, guest.replay.view().stage);
+		signal(guest, FOLLOW);
+		guest.replay.receive(clockAfter(200));
 		assertEquals(1, downloads);
 		try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(archive)))
 		{
@@ -203,9 +263,7 @@ public class PartyReplayTest
 		when(host.viewer.playing()).thenReturn(true);
 		when(host.viewer.speed()).thenReturn(2.0);
 		when(host.viewer.looping()).thenReturn(true);
-		now += 120;
-		host.replay.tick();
-		EmbertideReplayMessage sync = host.out.remove();
+		EmbertideReplayMessage sync = clockAfter(200);
 		now += 100;
 		guest.replay.receive(sync);
 		verify(guest.viewer).follow(any(), eq(5.2), eq(2.0), eq(true), eq(true));
@@ -214,33 +272,221 @@ public class PartyReplayTest
 		when(guest.viewer.controls()).thenReturn(1L);
 		guest.replay.tick();
 		assertEquals(SOLO, guest.replay.view().stage);
+		signal(guest, UNFOLLOW);
 		guest.accept(true);
 		assertEquals(FOLLOWING, guest.replay.view().stage);
+		signal(guest, FOLLOW);
 		host.replay.stop(host.replay.view());
 		guest.replay.receive(host.out.remove());
+		assertTrue(guest.out.isEmpty());
 		assertEquals(1, removals);
 		assertEquals(NOTICE, guest.replay.view().stage);
 	}
 
 	@Test
-	public void independentPlaybackIgnoresClockAndOtherSenders()
+	public void independentPlaybackStaysQuietAndRejoinsAtTheCurrentPosition()
 	{
 		join(false);
-		assertEquals(SOLO, guest.replay.view().stage);
-		now += 2010;
+		when(host.viewer.seconds()).thenReturn(12.0);
+		when(host.viewer.controls()).thenReturn(1L);
+		now += 60000;
 		host.replay.tick();
-		EmbertideReplayMessage packet = host.out.remove();
+		guest.replay.tick();
+		assertEquals(SOLO, guest.replay.view().stage);
+		assertTrue(host.out.isEmpty());
+		assertTrue(guest.out.isEmpty());
+		guest.accept(true);
+		signal(guest, FOLLOW);
+		EmbertideReplayMessage packet = clockAfter(100);
+		packet.setMemberId(3L);
 		guest.replay.receive(packet);
 		verify(guest.viewer, never()).follow(any(), anyDouble(), anyDouble(), anyBoolean(), anyBoolean());
+		packet.setMemberId(1L);
+		guest.replay.receive(packet);
+		verify(guest.viewer).follow(any(), eq(12.0), eq(1.0), eq(false), eq(false));
 		packet.setMemberId(3L);
 		packet.op = END;
 		guest.replay.receive(packet);
-		assertEquals(SOLO, guest.replay.view().stage);
-		guest.accept(true);
-		verify(guest.viewer).follow(any(), anyDouble(), anyDouble(), anyBoolean(), anyBoolean());
+		assertEquals(FOLLOWING, guest.replay.view().stage);
 		now += 16000;
 		guest.replay.tick();
 		assertEquals(NOTICE, guest.replay.view().stage);
+	}
+
+	@Test
+	public void rapidScrubbingSendsFiveClocksPerSecondAndIncludesTheFinalPosition()
+	{
+		join(true);
+		signal(guest, FOLLOW);
+		guest.replay.receive(clockAfter(200));
+		for (int i = 1; i <= 11; ++i)
+		{
+			when(host.viewer.controls()).thenReturn((long) i);
+			when(host.viewer.seconds()).thenReturn(i / 2.0);
+			now += 100;
+			host.replay.tick();
+			assertEquals(i / 2, host.out.size());
+		}
+		for (int i = 1; i <= 5; ++i)
+		{
+			EmbertideReplayMessage clock = host.out.remove();
+			assertEquals(SYNC, clock.op);
+			assertEquals(i, clock.seconds, 0.0);
+		}
+		guest.replay.receive(clockAfter(100));
+		verify(guest.viewer).follow(any(), eq(5.5), eq(1.0), eq(false), eq(false));
+	}
+
+	@Test
+	public void pausedFollowersGetTenClocksPerMinuteAndPlayingFollowersGetThirty()
+	{
+		join(true);
+		signal(guest, FOLLOW);
+		guest.replay.receive(clockAfter(200));
+		for (boolean playing : List.of(false, true))
+		{
+			if (playing)
+			{
+				when(host.viewer.playing()).thenReturn(true);
+				EmbertideReplayMessage resumed = clockAfter(200);
+				assertTrue(resumed.playing);
+				guest.replay.receive(resumed);
+			}
+			int clocks = 0;
+			for (int i = 1; i <= 60; i++)
+			{
+				now += 1000;
+				host.replay.tick();
+				while (!host.out.isEmpty())
+				{
+					EmbertideReplayMessage packet = host.out.remove();
+					assertEquals(SYNC, packet.op);
+					assertEquals(playing, packet.playing);
+					guest.replay.receive(packet);
+					clocks++;
+				}
+				guest.replay.tick();
+				assertEquals(FOLLOWING, guest.replay.view().stage);
+				if (!guest.out.isEmpty()) signal(guest, FOLLOW);
+			}
+			assertEquals(playing ? 30 : 10, clocks);
+		}
+		when(host.viewer.playing()).thenReturn(false);
+		assertFalse(clockAfter(200).playing);
+	}
+
+	@Test
+	public void oneClockServesBothFollowersUntilTheLastOneLeaves()
+	{
+		Peer other = new Peer(3, Runnable::run);
+		host.share();
+		EmbertideReplayMessage invitation = host.out.remove();
+		guest.replay.receive(invitation);
+		other.replay.receive(invitation);
+		open(guest, true);
+		open(other, true);
+		signal(guest, FOLLOW);
+		signal(other, FOLLOW);
+		EmbertideReplayMessage clock = clockAfter(200);
+		guest.replay.receive(clock);
+		other.replay.receive(clock);
+		guest.accept(false);
+		signal(guest, UNFOLLOW);
+		clock = clockAfter(6000);
+		guest.replay.receive(clock);
+		other.replay.receive(clock);
+		verify(guest.viewer).follow(any(), anyDouble(), anyDouble(), anyBoolean(), anyBoolean());
+		verify(other.viewer, times(2)).follow(any(), anyDouble(), anyDouble(), anyBoolean(), anyBoolean());
+		other.replay.stop(other.replay.view());
+		signal(other, UNFOLLOW);
+		when(host.viewer.controls()).thenReturn(1L);
+		now += 6000;
+		host.replay.tick();
+		assertTrue(host.out.isEmpty());
+		assertEquals(HOST, host.replay.view().stage);
+	}
+
+	@Test
+	public void lastFollowerLeavingThePartySilencesSyncButKeepsSoloViewingAvailable()
+	{
+		Peer other = new Peer(3, Runnable::run);
+		host.share();
+		EmbertideReplayMessage invitation = host.out.remove();
+		guest.replay.receive(invitation);
+		other.replay.receive(invitation);
+		open(guest, true);
+		open(other, false);
+		signal(guest, FOLLOW);
+		EmbertideReplayMessage first = clockAfter(200);
+		other.replay.receive(first);
+		members.remove(guest.service.getLocalMember());
+		when(host.viewer.playing()).thenReturn(true);
+		when(host.viewer.seconds()).thenReturn(9.0);
+		now += 20000;
+		host.replay.tick();
+		other.replay.tick();
+		assertEquals(HOST, host.replay.view().stage);
+		assertEquals(SOLO, other.replay.view().stage);
+		assertTrue(host.out.isEmpty());
+		assertEquals(0, removals);
+		other.accept(true);
+		signal(other, FOLLOW);
+		other.replay.receive(clockAfter(100));
+		verify(other.viewer).follow(any(), eq(9.0), eq(1.0), eq(true), eq(false));
+	}
+
+	@Test
+	public void aLostUnfollowDoesNotKeepTheHostBroadcasting()
+	{
+		join(true);
+		signal(guest, FOLLOW);
+		guest.replay.receive(clockAfter(200));
+		when(guest.viewer.showing(any())).thenReturn(false);
+		guest.replay.tick();
+		assertEquals(UNFOLLOW, guest.out.remove().op);
+		now += 90000;
+		host.replay.tick();
+		assertTrue(host.out.isEmpty());
+	}
+
+	@Test
+	public void slowDownloadsDoNotStartSyncOrTimeOutWhileTheHostIsSilent()
+	{
+		Queue<Runnable> tasks = new ArrayDeque<>();
+		Peer other = new Peer(3, tasks::add);
+		host.share();
+		other.replay.receive(host.out.remove());
+		other.accept(true);
+		tasks.remove().run();
+		host.replay.receive(other.out.remove());
+		other.replay.receive(host.out.remove());
+		now += 20000;
+		host.replay.tick();
+		other.replay.tick();
+		assertEquals(WAITING, other.replay.view().stage);
+		assertTrue(host.out.isEmpty());
+		assertTrue(other.out.isEmpty());
+		tasks.remove().run();
+		signal(other, FOLLOW);
+		other.replay.receive(clockAfter(100));
+		assertEquals(FOLLOWING, other.replay.view().stage);
+	}
+
+	@Test
+	public void unapprovedGuestsCannotStartTheClock()
+	{
+		host.share();
+		EmbertideReplayMessage invitation = host.out.remove();
+		EmbertideReplayMessage fake = new EmbertideReplayMessage(FOLLOW, invitation.session);
+		fake.to = 1;
+		fake.setMemberId(2L);
+		host.replay.receive(fake);
+		members.add(member(3L));
+		fake.setMemberId(3L);
+		host.replay.receive(fake);
+		now += 6000;
+		host.replay.tick();
+		assertTrue(host.out.isEmpty());
 	}
 
 	@Test
@@ -298,6 +544,7 @@ public class PartyReplayTest
 		guest.replay.receive(host.out.remove());
 		assertEquals(SOLO, guest.replay.view().stage);
 		assertEquals(2, grants);
+		assertEquals(1, guest.chat.size());
 	}
 
 	@Test

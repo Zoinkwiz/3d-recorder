@@ -90,17 +90,24 @@ and sharing, **Open Studio** opens [embertide.gg/studio](https://embertide.gg/st
 
 ### Watch with your RuneLite party
 
-1. Join the same RuneLite party. Everyone who wants to watch needs a version
-   of the recorder with party replays.
+1. Join the same RuneLite party. Use matching recorder builds so the host
+   and guests can tell when someone starts or stops following.
 2. In **Record**, choose **Share with party** under a saved clip or a
    finished recording part. For longer sessions share one part at a time. Check the
    number of other party members and press **Send invitation**. The host's
    floating window opens paused at the start. Keep it open while sharing.
-3. In the Embertide panel, guests choose **Watch replay** to scrub through
-   the clip themselves or **Watch together** to follow the host's play,
-   pause, seek, speed and loop controls. Everyone can pan, rotate and zoom
+3. Guests get an on-screen alert and, with **Tell me in chat** on, a local
+   chat message naming the host. In the Embertide panel, guests choose
+   **Watch replay** to scrub through the clip on their own or
+   **Watch together** to follow the host's play, pause, seek, speed and
+   loop controls. Everyone can pan, rotate and zoom
    independently. Using a playback control breaks away from the host.
-   **Follow host** brings you back.
+   **Follow host** brings you back to the host's current position.
+
+The host sends playback updates only while someone follows. One update
+serves the whole party every two seconds during playback or every six
+seconds while paused. Scrubbing sends up to five updates per second,
+including the final position.
 
 Invitations cover the whole party at the time you confirm. Only members
 still present can request the clip. To include someone who joined later,

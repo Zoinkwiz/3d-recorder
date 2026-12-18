@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import net.runelite.client.party.PartyMember;
@@ -20,6 +21,11 @@ import static gg.embertide.runelite.EmbertideReplayMessage.*;
 /** One opt-in replay per client. State transitions run on the client thread, never the websocket thread. */
 final class PartyReplay
 {
+	private static final long MIN_SYNC_MS = 200, PLAYING_SYNC_MS = 2_000, PAUSED_SYNC_MS = 6_000;
+	private static final long HOST_TIMEOUT_MS = 15_000;
+	// Stop a missed UNFOLLOW from keeping the host broadcasting indefinitely.
+	private static final long RENEW_FOLLOW_MS = 40_000, FOLLOW_TIMEOUT_MS = 90_000;
+
 	enum Stage { IDLE, UPLOADING, HOST, INVITED, WAITING, SOLO, FOLLOWING, NOTICE }
 
 	static final class View
@@ -48,20 +54,24 @@ final class PartyReplay
 		}
 	}
 
+	private static final class Guest
+	{
+		long nextRequest, followUntil;
+		boolean granted;
+	}
+
 	private static final class Session
 	{
 		final String id;
 		final long party, local, host;
-		final Set<Long> allowed;
-		final Map<Long, Long> requests = new HashMap<>();
+		final Map<Long, Guest> guests = new HashMap<>();
 		long selection, controls, sequence, lastSent, lastHeard, requested;
-		boolean follow, downloading;
+		boolean follow, downloading, syncRequested, lastPlaying;
 		PartyGrant request;
 		volatile boolean cancelled;
 		volatile PartyMedia.Upload upload;
 		final AtomicBoolean removing = new AtomicBoolean();
 		PartyClip clip;
-		EmbertideReplayMessage latest;
 
 		Session(Audience audience, String id, long host, long selection)
 		{
@@ -70,7 +80,10 @@ final class PartyReplay
 			this.selection = selection;
 			party = audience.party;
 			local = audience.local;
-			allowed = new HashSet<>(audience.peers);
+			if (hosting())
+			{
+				for (long peer : audience.peers) guests.put(peer, new Guest());
+			}
 		}
 
 		boolean hosting() { return host == local; }
@@ -82,6 +95,7 @@ final class PartyReplay
 	private final PartyMedia media;
 	private final Executor network, client;
 	private final Consumer<String> toast;
+	private final BiConsumer<String, String> chat;
 	private final LongSupplier millis;
 	private Session current;
 	private long nextTick, nextInvite;
@@ -90,7 +104,7 @@ final class PartyReplay
 	private volatile Audience audience;
 
 	PartyReplay(PartyService party, Viewer viewer, PartyMedia media, Executor network, Executor client,
-		Consumer<String> toast, LongSupplier millis)
+		Consumer<String> toast, BiConsumer<String, String> chat, LongSupplier millis)
 	{
 		this.party = party;
 		this.viewer = viewer;
@@ -98,6 +112,7 @@ final class PartyReplay
 		this.network = network;
 		this.client = client;
 		this.toast = toast;
+		this.chat = chat;
 		this.millis = millis;
 	}
 
@@ -167,7 +182,7 @@ final class PartyReplay
 		if (s != current) return;
 		PartyMedia.Upload upload = s.upload;
 		Audience now = members();
-		if (!present(s) || now == null || !now.peers.equals(s.allowed) || !viewer.openParty(upload.clip, s.selection, true))
+		if (!present(s) || now == null || !now.peers.equals(s.guests.keySet()) || !viewer.openParty(upload.clip, s.selection, true))
 		{
 			finish("Party or replay changed. No invitation sent.");
 			return;
@@ -185,7 +200,7 @@ final class PartyReplay
 		if (view != expected || s == null || !present(s) || s.hosting()) return;
 		if (s.clip != null)
 		{
-			if (viewer.showing(s.clip)) mode(s, follow);
+			if (s.follow != follow && viewer.showing(s.clip)) mode(s, follow);
 			return;
 		}
 		if (view.stage != Stage.INVITED) return;
@@ -222,7 +237,7 @@ final class PartyReplay
 
 	void receive(EmbertideReplayMessage m)
 	{
-		if (closed || m.version != 1 || m.session == null || m.session.length() != 36) return;
+		if (closed || m.version != VERSION || m.session == null || m.session.length() != 36) return;
 		long sender = m.getMemberId();
 		long now = millis.getAsLong();
 		if (m.op == INVITE)
@@ -238,37 +253,46 @@ final class PartyReplay
 			nextInvite = now + 3000;
 			show(Stage.INVITED, name + " shared a replay. Watch alone or follow their timeline. Watching downloads the scene from media.embertide.gg, a service outside RuneLite that receives your IP address.");
 			toast.accept("Party replay available in Embertide");
+			chat.accept(name + " shared a party replay.", " Open the Embertide panel to watch.");
 		}
 		Session s = current;
 		if (s == null || !s.id.equals(m.session) || !present(s) || sender == s.local) return;
 		if (s.hosting())
 		{
-			if (m.op == REQUEST && m.to == s.local && s.clip != null && viewer.showing(s.clip) && m.key != null && m.key.length() <= 80
-				&& s.allowed.contains(sender) && party.getMemberById(sender) != null)
+			Guest guest = s.guests.get(sender);
+			if (m.to != s.local || guest == null || party.getMemberById(sender) == null
+				|| s.clip == null || !viewer.showing(s.clip)) return;
+			if (m.op == REQUEST && m.key != null && m.key.length() <= 80)
 			{
-				if (now < s.requests.getOrDefault(sender, 0L))
+				if (now < guest.nextRequest)
 				{
 					EmbertideReplayMessage wait = new EmbertideReplayMessage(REFUSED, s.id);
 					wait.to = sender;
 					send(wait);
 					return;
 				}
-				s.requests.put(sender, now + 5000);
+				guest.nextRequest = now + 5000;
 				grant(s, sender, m.key);
 			}
+			else if (guest.granted && m.op == FOLLOW)
+			{
+				if (guest.followUntil <= now) s.syncRequested = true;
+				guest.followUntil = now + FOLLOW_TIMEOUT_MS;
+			}
+			else if (m.op == UNFOLLOW) guest.followUntil = 0;
 			return;
 		}
 		if (sender != s.host) return;
 		if (m.op == END)
 		{
+			s.follow = false;
 			finish("The host stopped sharing.");
 		}
 		else if ((m.op == INVITE || m.op == SYNC) && m.validClock() && m.sequence > s.sequence)
 		{
 			s.sequence = m.sequence;
 			s.lastHeard = now;
-			s.latest = m;
-			if (s.follow && s.clip != null) synchronise(s);
+			if (s.follow && s.clip != null) synchronise(s, m, now);
 		}
 		else if (m.to == s.local && view.stage == Stage.WAITING && s.request != null && !s.downloading)
 		{
@@ -295,8 +319,10 @@ final class PartyReplay
 			}
 			catch (Exception e) { reply.op = REFUSED; }
 			client.execute(() -> {
-				if (present(s) && s.allowed.contains(sender) && party.getMemberById(sender) != null
-					&& viewer.showing(s.clip) && !send(reply)) finish("Lost the party connection. Sharing stopped.");
+				Guest guest = s.guests.get(sender);
+				if (!present(s) || guest == null || party.getMemberById(sender) == null || !viewer.showing(s.clip)) return;
+				if (!send(reply)) finish("Lost the party connection. Sharing stopped.");
+				else if (reply.op == GRANT) guest.granted = true;
 			});
 		});
 	}
@@ -332,24 +358,41 @@ final class PartyReplay
 
 	private void mode(Session s, boolean follow)
 	{
+		if (follow)
+		{
+			// The host may have been silent for minutes. Wait for a fresh clock instead of replaying the invitation.
+			if (!signal(s, FOLLOW))
+			{
+				s.follow = false;
+				finish("Could not reach the host.");
+				return;
+			}
+			s.lastHeard = s.lastSent;
+		}
+		else if (s.follow) signal(s, UNFOLLOW);
 		s.follow = follow;
 		s.controls = viewer.controls();
 		show(follow ? Stage.FOLLOWING : Stage.SOLO, follow
 			? "Following the host. Scrub or pause to take control." : "Watching independently. Your camera stays yours.");
-		if (follow) synchronise(s);
 	}
 
-	private void synchronise(Session s)
+	private boolean signal(Session s, int op)
+	{
+		EmbertideReplayMessage message = new EmbertideReplayMessage(op, s.id);
+		message.to = s.host;
+		s.lastSent = millis.getAsLong();
+		return send(message);
+	}
+
+	private void synchronise(Session s, EmbertideReplayMessage m, long now)
 	{
 		if (s.controls != viewer.controls())
 		{
 			mode(s, false);
 			return;
 		}
-		EmbertideReplayMessage m = s.latest;
-		long now = millis.getAsLong();
-		long transit = s.lastHeard - m.sent;
-		double advance = Math.max(0, now - s.lastHeard + (transit >= 0 && transit < 1500 ? transit : 0)) / 1000.0;
+		long transit = now - m.sent;
+		double advance = transit >= 0 && transit < 1500 ? transit / 1000.0 : 0;
 		viewer.follow(s.clip, m.seconds + (m.playing ? advance * m.rate : 0), m.rate, m.playing, m.loop);
 	}
 
@@ -376,8 +419,25 @@ final class PartyReplay
 		m.seconds = viewer.seconds();
 		m.rate = viewer.speed();
 		m.loop = viewer.looping();
-		m.playing = viewer.playing();
+		m.playing = s.lastPlaying = viewer.playing();
+		s.syncRequested = false;
 		return send(m);
+	}
+
+	private void syncFollowers(Session s, long now)
+	{
+		long elapsed = now - s.lastSent;
+		if (elapsed < MIN_SYNC_MS) return;
+		boolean playing = viewer.playing();
+		if (!s.syncRequested && s.controls == viewer.controls() && s.lastPlaying == playing
+			&& elapsed < (playing ? PLAYING_SYNC_MS : PAUSED_SYNC_MS)) return;
+		// One broadcast covers the whole party. Sample the latest controls only when sending.
+		for (Guest guest : s.guests.values())
+		{
+			if (guest.followUntil <= now) continue;
+			if (!sendClock(s, SYNC)) finish("Lost the party connection. Sharing stopped.");
+			return;
+		}
 	}
 
 	void tick()
@@ -395,20 +455,21 @@ final class PartyReplay
 		}
 		if (s.hosting())
 		{
-			s.allowed.retainAll(audience.peers);
-			if (s.allowed.isEmpty() || (s.clip == null && !s.allowed.equals(audience.peers)))
+			s.guests.keySet().retainAll(audience.peers);
+			if (s.guests.isEmpty() || (s.clip == null && !s.guests.keySet().equals(audience.peers)))
 			{
 				finish("The party changed. Sharing stopped.");
 				return;
 			}
-			if (s.clip != null && (s.controls != viewer.controls() || now - s.lastSent >= 2000) && !sendClock(s, SYNC))
-			{
-				finish("Lost the party connection. Sharing stopped.");
-			}
+			if (s.clip != null) syncFollowers(s, now);
 		}
-		else if (now - s.lastHeard > 15000) finish("Lost contact with the host.");
 		else if (view.stage == Stage.WAITING && now - s.requested > 60000) retry(s);
-		else if (s.clip != null && s.follow && s.controls != viewer.controls()) mode(s, false);
+		else if (s.clip != null && s.follow)
+		{
+			if (s.controls != viewer.controls()) mode(s, false);
+			else if (now - s.lastHeard > HOST_TIMEOUT_MS) finish("Lost contact with the host.");
+			else if (now - s.lastSent >= RENEW_FOLLOW_MS && !signal(s, FOLLOW)) finish("Could not reach the host.");
+		}
 	}
 
 	void stop(View expected)
@@ -426,6 +487,7 @@ final class PartyReplay
 	{
 		Session s = current;
 		if (s != null) s.cancelled = true;
+		if (s != null && !s.hosting() && s.clip != null && s.follow && present(s)) signal(s, UNFOLLOW);
 		if (s != null && s.hosting() && s.upload != null)
 		{
 			network.execute(() -> remove(s));
