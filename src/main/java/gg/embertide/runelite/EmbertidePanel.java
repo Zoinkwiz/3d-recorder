@@ -31,6 +31,10 @@ public final class EmbertidePanel extends PluginPanel
 	private final JLabel headline = new JLabel("Not recording");
 	private final JTextArea status = text("");
 	private final JPanel files = new JPanel();
+	private final JPanel partyCard = new JPanel();
+	private PartyReplay.View partyView;
+	private String confirming;
+	private PartyReplay.Audience confirmed;
 	/** The Embertide account clips upload to: connected or not, and the one thing to do about it. */
 	private final JLabel accountText = new JLabel();
 	private final JLabel accountAction = link("", () -> { });
@@ -173,7 +177,15 @@ public final class EmbertidePanel extends PluginPanel
 		tabs.addTab(recordTab);
 		tabs.addTab(watchTab);
 		tabs.select(recordTab);
-		add(tabs, BorderLayout.NORTH);
+		JPanel header = new JPanel(new BorderLayout(0, 6));
+		header.setOpaque(false);
+		header.add(tabs, BorderLayout.NORTH);
+		partyCard.setLayout(new BoxLayout(partyCard, BoxLayout.Y_AXIS));
+		partyCard.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		partyCard.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+		partyCard.setVisible(false);
+		header.add(partyCard, BorderLayout.CENTER);
+		add(header, BorderLayout.NORTH);
 		add(display, BorderLayout.CENTER);
 		JLabel discord = link("Join the Embertide Discord", () -> LinkBrowser.browse(DISCORD_URL));
 		discord.setToolTipText("Opens our Discord invite in your browser: questions, bugs and what you made.");
@@ -186,6 +198,7 @@ public final class EmbertidePanel extends PluginPanel
 
 	private void render()
 	{
+		drawParty();
 		EmbertidePlugin.PanelState state = plugin.panelState();
 		boolean live = state.headline.startsWith("Recording");
 		String shown = (live ? "● " : "") + state.headline;
@@ -218,6 +231,62 @@ public final class EmbertidePanel extends PluginPanel
 		drawFiles(state.current, state.saved, state.clips);
 	}
 
+	private void drawParty()
+	{
+		PartyReplay replay = plugin.partyReplay();
+		PartyReplay.View state = replay == null ? null : replay.view();
+		if (state == partyView) return;
+		partyView = state;
+		confirming = null;
+		partyCard.removeAll();
+		boolean visible = state != null && state.stage != PartyReplay.Stage.IDLE;
+		partyCard.setVisible(visible);
+		if (visible)
+		{
+			partyCard.add(heading("Party replay"));
+			partyCard.add(words(state.text, ColorScheme.LIGHT_GRAY_COLOR));
+			partyCard.add(Box.createVerticalStrut(6));
+			String stop = "Dismiss";
+			switch (state.stage)
+			{
+				case INVITED:
+					partyButton("Watch replay", () -> plugin.partyAction(state, false));
+					partyButton("Watch together", () -> plugin.partyAction(state, true));
+					break;
+				case UPLOADING:
+				case WAITING:
+					stop = "Cancel";
+					break;
+				case HOST:
+					stop = "Stop sharing";
+					tabs.select(watchTab);
+					break;
+				case FOLLOWING:
+				case SOLO:
+					boolean following = state.stage == PartyReplay.Stage.FOLLOWING;
+					partyButton(following ? "Watch independently" : "Follow host", () -> plugin.partyAction(state, !following));
+					stop = "Leave session";
+					tabs.select(watchTab);
+					break;
+				default:
+					break;
+			}
+			partyCard.add(link(stop, () -> plugin.partyAction(state, null)));
+		}
+		partyCard.revalidate();
+		partyCard.repaint();
+	}
+
+	private void partyButton(String label, Runnable action)
+	{
+		JButton button = new JButton(label);
+		button.setAlignmentX(LEFT_ALIGNMENT);
+		button.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 26));
+		button.addActionListener(e -> action.run());
+		partyCard.add(button);
+		partyCard.add(Box.createVerticalStrut(4));
+	}
+
 	private void drawFiles(String current, List<EmbertidePlugin.SavedFile> saved, List<EmbertidePlugin.SavedFile> clips)
 	{
 		StringBuilder key = new StringBuilder(current).append('|').append(allParts);
@@ -225,6 +294,13 @@ public final class EmbertidePanel extends PluginPanel
 		long now = System.currentTimeMillis();
 		for (EmbertidePlugin.SavedFile file : clips) { key.append("|c").append(file.name).append(':').append(linkWords(plugin.linkState(file.name), now)); }
 		key.append("|d").append(deleting);
+		key.append("|party").append(partyView == null ? "" : partyView.stage).append(confirming);
+		PartyReplay party = plugin.partyReplay();
+		if (party != null && confirming != null && party.audience() != confirmed)
+		{
+			confirming = null;
+			key.append("|changed");
+		}
 		if (key.toString().equals(drawn))
 		{
 			return;
@@ -253,6 +329,7 @@ public final class EmbertidePanel extends PluginPanel
 			{
 				EmbertidePlugin.SavedFile file = saved.get(i);
 				files.add(row(partName(file.name, "Part"), clock(file.seconds), () -> watch(file.name), null));
+				partyActions(files, file);
 			}
 			int hidden = saved.size() - shown;
 			if (hidden > 0)
@@ -302,7 +379,7 @@ public final class EmbertidePanel extends PluginPanel
 		if (state.connected)
 		{
 			accountText.setText("Connected to Embertide · " + gigabytes(state.usedBytes) + " of " + gigabytes(state.quotaBytes) + " GB");
-			accountText.setToolTipText("Your clips are kept in your Embertide account, and their links last 30 days and can be turned off there.");
+			accountText.setToolTipText("Clips shared by link are kept in your Embertide account. Their links last 30 days and can be turned off there.");
 			accountAction.setText("<html><u>Disconnect</u></html>");
 			accountAction.setToolTipText("New links from this game then last a week. Also remove the game from Connected games on embertide.gg.");
 		}
@@ -337,6 +414,47 @@ public final class EmbertidePanel extends PluginPanel
 			case EXPIRED: return "Link expired";
 			case FAILED: return "Didn't upload";
 			default: return "";
+		}
+	}
+
+	private void partyActions(JPanel card, EmbertidePlugin.SavedFile file)
+	{
+		if (partyView != null && partyView.stage == PartyReplay.Stage.IDLE)
+		{
+			if (file.name.equals(confirming))
+			{
+				PartyReplay.Audience audience = confirmed;
+				if (audience == null || audience.peers.isEmpty())
+				{
+					card.add(words("Join a RuneLite party with another player first. Both of you need this plugin.", ColorScheme.LIGHT_GRAY_COLOR));
+				}
+				else
+				{
+					int count = audience.peers.size();
+					card.add(words("Invite " + count + (count == 1 ? " other member?" : " other members?")
+						+ " Upload the scene without interface or chat to embertide.gg. This service is separate from RuneLite and receives your IP."
+						+ " When you stop, we ask Embertide to delete the copy. It expires in 7 days. Viewers can keep copies.", ColorScheme.BRAND_ORANGE));
+					JButton send = new JButton("Send invitation");
+					send.setAlignmentX(LEFT_ALIGNMENT);
+					send.addActionListener(e -> {
+						confirming = null;
+						plugin.shareParty(audience, file.name);
+						render();
+					});
+					card.add(send);
+				}
+				card.add(link("Cancel", () -> { confirming = null; render(); }));
+			}
+			else
+			{
+				card.add(link("Share with party", () -> {
+					PartyReplay replay = plugin.partyReplay();
+					if (replay == null) return;
+					confirming = file.name;
+					confirmed = replay.audience();
+					render();
+				}));
+			}
 		}
 	}
 
@@ -407,6 +525,7 @@ public final class EmbertidePanel extends PluginPanel
 		line.add(actions, BorderLayout.EAST);
 		fitHeight(line);
 		card.add(line);
+		partyActions(card, file);
 		if (state.kind == ClipLinks.Kind.ASKING) { card.add(question(file, state)); }
 		// A link made without an account: only its uploader can save it to an account or take it down.
 		ClipLinks.Kept kept = state.kind == ClipLinks.Kind.READY ? plugin.keptLink(file.name) : null;

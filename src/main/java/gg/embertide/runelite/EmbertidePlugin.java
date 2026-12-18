@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -79,6 +80,8 @@ import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.input.KeyManager;
+import net.runelite.client.party.PartyService;
+import net.runelite.client.party.WSClient;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.loottracker.LootReceived;
@@ -97,7 +100,7 @@ import net.runelite.http.api.loottracker.LootRecordType;
 	name = "3D Replay Recorder",
 	internalName = "3d-recorder",
 	legacyDataDirectory = "embertide",
-	description = "Records your session as a 3D replay you can fly a camera through and cut into clips at embertide.gg, or watch in RuneLite. Nothing leaves your computer unless you make a link. Other players appear as unnamed figures.",
+	description = "Record and watch 3D replays in RuneLite. Share a clip by link or watch it with your RuneLite party. Other players appear as unnamed figures.",
 	tags = {"3d", "replay", "recorder", "recording", "clips", "video", "camera", "embertide", "viewer", "poh"}
 )
 public class EmbertidePlugin extends Plugin
@@ -162,6 +165,10 @@ public class EmbertidePlugin extends Plugin
 	private EventBus eventBus;
 	@Inject
 	private Viewer viewer;
+	@Inject private PartyService partyService;
+	@Inject private WSClient partySocket;
+	private volatile PartyReplay partyReplay;
+	private ExecutorService partyWorker;
 	@Inject
 	private EmbertideConfig config;
 	@Inject
@@ -293,6 +300,14 @@ public class EmbertidePlugin extends Plugin
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
 		viewer.startUp();
 		eventBus.register(viewer);
+		partyWorker = Executors.newSingleThreadExecutor(task -> {
+			Thread thread = new Thread(task, "Embertide party clips");
+			thread.setDaemon(true);
+			return thread;
+		});
+		partyReplay = new PartyReplay(partyService, viewer, new PartyMedia(new ClipShare(this::send, gson), okHttpClient),
+			partyWorker, clientThread::invokeLater, text -> toast.show(text, ClipToast.AMBER), System::currentTimeMillis);
+		partySocket.registerMessage(EmbertideReplayMessage.class);
 		keyManager.registerKeyListener(hotkey);
 		keyManager.registerKeyListener(clipKey);
 		keyManager.registerKeyListener(shareKey);
@@ -341,6 +356,14 @@ public class EmbertidePlugin extends Plugin
 			clips.stop("plugin stopped");
 			endCapture("plugin stopped", false);
 		});
+		PartyReplay ending = partyReplay;
+		partyReplay = null;
+		ExecutorService worker = partyWorker;
+		clientThread.invoke(() -> {
+			ending.close();
+			worker.shutdown();
+		});
+		partySocket.unregisterMessage(EmbertideReplayMessage.class);
 		eventBus.unregister(viewer);
 		viewer.shutDown();
 		ScheduledExecutorService closing = network;
@@ -367,6 +390,43 @@ public class EmbertidePlugin extends Plugin
 	Viewer viewer()
 	{
 		return viewer;
+	}
+
+	PartyReplay partyReplay() { return partyReplay; }
+
+	void shareParty(PartyReplay.Audience confirmed, String name)
+	{
+		PartyReplay replay = partyReplay;
+		Filepath from = folder;
+		if (replay == null || from == null) return;
+		clientThread.invokeLater(() -> {
+			if (replay == partyReplay && (savedClips.stream().anyMatch(clip -> clip.name.equals(name))
+				|| saved.stream().anyMatch(part -> part.name.equals(name))))
+			{
+				replay.share(confirmed, from.joinSegment(name));
+			}
+		});
+	}
+
+	void partyAction(PartyReplay.View view, Boolean follow)
+	{
+		PartyReplay replay = partyReplay;
+		if (replay == null) return;
+		clientThread.invokeLater(() -> {
+			if (replay != partyReplay) return;
+			if (follow == null) replay.stop(view);
+			else replay.watch(view, follow);
+		});
+	}
+
+	@Subscribe
+	public void onEmbertideReplayMessage(EmbertideReplayMessage message)
+	{
+		PartyReplay replay = partyReplay;
+		if (replay == null) return;
+		clientThread.invokeLater(() -> {
+			if (replay == partyReplay) replay.receive(message);
+		});
 	}
 
 	@Subscribe
@@ -488,6 +548,8 @@ public class EmbertidePlugin extends Plugin
 	@Subscribe
 	public void onClientTick(ClientTick event)
 	{
+		PartyReplay replay = partyReplay;
+		if (replay != null) replay.tick();
 		OsrsCapture current = capture;
 		if (current != null && current.recording() && !rediscover && client.getGameState() == GameState.LOGGED_IN)
 		{
@@ -993,7 +1055,7 @@ public class EmbertidePlugin extends Plugin
 
 	/**
 	 * Upload a saved clip and copy its link, off the client thread. Called when the player presses Get link beside
-	 * a clip, and for every clip while "Make a link for every clip" is on. Nothing else in the plugin sends anything.
+	 * a clip, and for every clip while "Make a link for every clip" is on. Party invitations are always manual.
 	 */
 	void shareClip(String name, String title)
 	{

@@ -107,6 +107,41 @@ public class ViewerTest
 	}
 
 	@Test
+	public void partyPlaybackKeepsTheLocalCameraAndYieldsToLocalInput() throws Exception
+	{
+		watch(GameState.LOGGED_IN);
+		String data = "{\"type\":\"mccr.header\",\"format\":\"mccr/0.1\",\"game\":\"osrs\"}\n"
+			+ "{\"type\":\"osrs.poses\",\"payload\":{\"poses\":[[\"player\",10,10,0,0,0,-1,-1,0,0,7]]}}\n"
+			+ "{\"type\":\"mccr.capture_end\",\"elapsed_s\":30}\n";
+		PartyClip clip = new PartyClip(data.getBytes(StandardCharsets.UTF_8));
+		long selection = viewer.selection();
+		assertTrue(viewer.openParty(clip, selection, true));
+		assertFalse(viewer.playing());
+		assertTrue(visible());
+		ReplayCamera camera = window.camera();
+		long controls = viewer.controls();
+		viewer.follow(clip, 12.5, .5, false, false);
+		assertEquals(12.5, viewer.seconds(), 0);
+		assertEquals(.5, viewer.speed(), 0);
+		assertFalse(viewer.looping());
+		viewer.follow(clip, 32, 2, true, true);
+		assertEquals(2, viewer.seconds(), .01);
+		assertTrue(viewer.playing());
+		assertSame(camera, window.camera());
+		assertEquals(controls, viewer.controls());
+		viewer.scrub(9);
+		next();
+		assertTrue(viewer.controls() > controls);
+		assertFalse(viewer.playing());
+		assertFalse(viewer.openParty(clip, selection, true));
+		assertEquals(9, viewer.seconds(), 0);
+		load();
+		assertFalse(viewer.showing(clip));
+		viewer.follow(clip, 15, 4, false, true);
+		assertTrue(viewer.playing());
+	}
+
+	@Test
 	public void watchOpensOutsideTheHouseAndCanSwitchBackAndForth() throws Exception
 	{
 		watch(GameState.LOGGED_IN);

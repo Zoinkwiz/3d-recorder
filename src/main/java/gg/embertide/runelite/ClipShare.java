@@ -22,9 +22,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Uploads one clip to embertide.gg and answers a link that opens it. Nothing is sent until the player asks for a
- * link: this class is only ever called from that press (or from "Make a link for every clip", which the player
- * turns on). What is sent is the clip's file as it is on disk, its title and its file name; no account is needed.
+ * Uploads a clip at the player's request. Party sessions use a separate guest device and
+ * never publish their preview credential or touch the player's saved links.
  */
 final class ClipShare
 {
@@ -245,12 +244,62 @@ final class ClipShare
 			long expires = shared.has("expires_at") ? shared.get("expires_at").getAsLong() * 1000 : started + SHARE_MILLIS;
 			return new Link(SITE + "/watch/?share=" + text(shared, "token"), expires, recording, null);
 		}
+		Guest guest = guest(target, file, progress);
+		return new Link(SITE + "/replay/" + guest.id + "#claim=" + guest.preview, started + LINK_MILLIS, guest.id, guest.owner);
+	}
+
+	static final class Guest
+	{
+		final String id, preview, owner;
+
+		Guest(String id, String preview, String owner)
+		{
+			this.id = id;
+			this.preview = preview;
+			this.owner = owner;
+		}
+	}
+
+	synchronized Guest party(byte[] file) throws IOException
+	{
+		if (devices != null || connected) throw new IOException("Party sharing requires a separate guest device.");
+		JsonObject card = new JsonObject();
+		card.addProperty("title", "Party replay");
+		card.addProperty("game", "osrs");
+		card.addProperty("source", "runelite-clip");
+		card.addProperty("filename", "party.e4d");
+		JsonObject target = new JsonObject();
+		byte[] id = new byte[16];
+		random.nextBytes(id);
+		target.addProperty("client_id", "clip-" + hex(id));
+		target.add("card", card);
+		return guest(target, file, ignored -> { });
+	}
+
+	private Guest guest(JsonObject target, byte[] file, Progress progress) throws IOException
+	{
 		String preview = token(), owner = token();
 		target.addProperty("preview_token_hash", hex(sha256(preview.getBytes(StandardCharsets.UTF_8))));
 		target.addProperty("owner_key_hash", hex(sha256(owner.getBytes(StandardCharsets.UTF_8))));
 		String recording = send("archive", target, file, hex(sha256(file)), progress);
 		progress.at(100);
-		return new Link(SITE + "/replay/" + recording + "#claim=" + preview, started + LINK_MILLIS, recording, owner);
+		return new Guest(recording, preview, owner);
+	}
+
+	/** Only the host can exchange the private preview credential for a short read grant. */
+	synchronized String partyRead(Guest guest) throws IOException
+	{
+		JsonObject body = new JsonObject();
+		body.addProperty("recording_id", guest.id);
+		body.addProperty("part", "archive");
+		body.addProperty("preview_token", guest.preview);
+		JsonObject answer = read(http.send("POST", API + "/media/guest/read", JSON, bytes(body)));
+		if (!guest.id.equals(text(answer, "recording_id")) || !"archive".equals(text(answer, "part"))
+			|| !answer.has("expires_in") || answer.get("expires_in").getAsInt() > 60)
+		{
+			throw new IOException("Unexpected party read grant.");
+		}
+		return text(answer, "url");
 	}
 
 	/** How long an account's share link lasts unless the service says. */

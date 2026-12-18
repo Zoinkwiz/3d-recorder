@@ -64,6 +64,8 @@ final class PlaybackClock
 	}
 
 	void loop(boolean value) { loop = value; }
+	boolean looping() { return loop; }
+	double speed() { return speed; }
 	double time() { return time; }
 	double duration() { return duration; }
 	boolean playing() { return playing; }

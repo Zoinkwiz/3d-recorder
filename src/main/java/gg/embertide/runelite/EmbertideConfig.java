@@ -371,7 +371,7 @@ public interface EmbertideConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "clipShareEvery", name = "Make a link for every clip", description = "Upload each clip to embertide.gg as it is saved and copy a link that opens it. When off, a clip is uploaded only when you press Get link in the side panel.", position = 10, section = CLIPS,
+	@ConfigItem(keyName = "clipShareEvery", name = "Make a link for every clip", description = "Upload each clip to embertide.gg as it is saved and copy a link that opens it. Party invitations are separate and always need your confirmation.", position = 10, section = CLIPS,
 		warning = EmbertideConfig.UPLOAD_WARNING + " Upload every clip you save?")
 	default boolean clipShareEvery()
 	{

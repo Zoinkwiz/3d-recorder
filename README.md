@@ -88,6 +88,25 @@ slot is missing. Walkers and the recorded player stay visible.
 The window limits how much it draws in busy areas. For editing, more camera options
 and sharing, **Open Studio** opens [embertide.gg/studio](https://embertide.gg/studio/).
 
+### Watch with your RuneLite party
+
+1. Join the same RuneLite party. Everyone who wants to watch needs a version
+   of the recorder with party replays.
+2. In **Record**, choose **Share with party** under a saved clip or a
+   finished recording part. For longer sessions share one part at a time. Check the
+   number of other party members and press **Send invitation**. The host's
+   floating window opens paused at the start. Keep it open while sharing.
+3. In the Embertide panel, guests choose **Watch replay** to scrub through
+   the clip themselves or **Watch together** to follow the host's play,
+   pause, seek, speed and loop controls. Everyone can pan, rotate and zoom
+   independently. Using a playback control breaks away from the host.
+   **Follow host** brings you back.
+
+Invitations cover the whole party at the time you confirm. Only members
+still present can request the clip. To include someone who joined later,
+**Stop sharing** and invite the party again. Leaving the party or closing
+the host's window also ends sharing. The size limit is 32 MiB per file.
+
 ### Watch in your house
 
 1. With a recording open, change **Floating window** to **In my house** in
@@ -207,17 +226,30 @@ milestones the plugin records, so they need **Record drops and milestones** on.
 
 ## Privacy
 
-The plugin connects to nothing unless you ask it for a link to a clip
-(below). It writes your recording to a `.partial` file in its folder as you
-play, and renames the file when each part is saved. To watch, it reads only the
-recordings in that same folder, and the game's own models, which the client
-already has. It reads no other files. Your recordings stay on your computer
-unless you choose to share them.
+Recording and local playback work without an Embertide connection. The plugin
+writes your recording to a `.partial` file in its folder as you play, and
+renames the file when each part is saved. Your recordings stay on your
+computer unless you choose to share them.
+
+**Share with party** always asks before uploading a temporary scene to
+Embertide. It leaves out the game interface, chatbox, inventory and clicks.
+The scene includes the recorded actors, their appearance and where they
+moved. No account is needed. This upload is separate from your saved links
+and account, even if **Make a link for every clip** is on.
+
+RuneLite Party carries the invitation and playback controls. Guests only
+contact Embertide when they choose to watch. Embertide receives the scene
+and sees the IP addresses of clients uploading or downloading it. The host
+encrypts a short-lived download link for each guest who accepts. Guests
+watch from memory. Ending a session stops new requests and asks Embertide
+to remove the temporary copy. If cleanup fails the upload expires after
+seven days. Links already issued can work for up to a minute, and stopping
+sharing cannot recall copies already downloaded.
 
 **Get link**, beside a clip in the side panel, uploads that one clip to
-embertide.gg and copies a link that opens it. Nothing is uploaded until you
-press it, press your **Link to last clip hotkey**, or turn on **Make a link for
-every clip**. Before the first upload, the side panel says what it sends and
+embertide.gg and copies a link that opens it. You can also press your
+**Link to last clip hotkey** or turn on **Make a link for every clip**.
+Before the first link upload, the side panel says what it sends and
 waits for your yes: embertide.gg is a website not run by RuneLite, and it
 receives your IP address and everything in the clip. Turning on **Make a link
 for every clip** shows the same warning. If the clip holds your game interface,
@@ -235,7 +267,7 @@ the key that does both, and the link itself only plays the clip.
 **Connect to Embertide**, at the bottom of the **Record** tab, connects this game
 to your Embertide account: it opens embertide.gg, where you sign in and confirm,
 and lasts 90 days. If you have not agreed to an upload yet, it first shows the
-same warning. While connected, clips you share are kept in your account
+same warning. While connected, clips you share by link are kept in your account
 (1 GB in all, shown in the panel), and their links last 30 days and can be
 turned off from your account. **Disconnect** goes back to links that last a
 week. The game's key for this is kept in `embertide-device.key` in the plugin's
@@ -248,7 +280,8 @@ are kept in `clip-links.json` in the plugin's folder, so a clip keeps its link
 after the client closes. That file stays on your computer.
 
 With **Record the game interface** on, a recording also holds your bank and
-every interface you open, so anyone you share it with sees them. Other
+every interface you open. Anyone receiving a file or link that includes the
+interface can see them. Other
 players' names, what you type and the bank PIN are never in it.
 
 Studio runs in your browser and keeps the recording on your computer unless

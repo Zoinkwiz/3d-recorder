@@ -35,6 +35,9 @@ final class WatchPanel extends JPanel
 	private final JButton place = new JButton("Place here");
 	private final JButton clear = new JButton("Clear");
 	private final JSlider seek = new JSlider(0, 10000, 0);
+	private static final double[] RATES = {.25, .5, 1, 2, 4};
+	private final JComboBox<String> speed = new JComboBox<>(new String[]{"0.25×", "0.5×", "1×", "2×", "4×"});
+	private final JCheckBox loop = new JCheckBox("Loop", true);
 	private final JLabel time = new JLabel("0:00 / 0:00");
 	private boolean updating;
 	private double duration;
@@ -45,9 +48,8 @@ final class WatchPanel extends JPanel
 		setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 		JButton load = new JButton("Open recording…"), rotate = new JButton("Rotate 90°");
 		JComboBox<String> mode = new JComboBox<>(new String[]{"Miniature", "Life size"});
-		JComboBox<String> speed = new JComboBox<>(new String[]{"0.25×", "0.5×", "1×", "2×", "4×"});
 		speed.setSelectedIndex(2);
-		JCheckBox loop = new JCheckBox("Loop", true), isolate = new JCheckBox("Hide surroundings", true);
+		JCheckBox isolate = new JCheckBox("Hide surroundings", true);
 		isolate.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
 		isolate.setToolTipText("Hides your house's floor and objects while the replay is placed, so the replay is clear. House walls still block you. Clear puts them back.");
 		houseOptions.setOpaque(false);
@@ -104,7 +106,7 @@ final class WatchPanel extends JPanel
 				viewer.seek(duration * seek.getValue() / 10000.0);
 			}
 		});
-		speed.addActionListener(e -> viewer.speed(new double[]{.25, .5, 1, 2, 4}[speed.getSelectedIndex()]));
+		speed.addActionListener(e -> { if (!updating) viewer.speed(RATES[speed.getSelectedIndex()]); });
 		loop.addActionListener(e -> viewer.loop(loop.isSelected()));
 		mode.addActionListener(e -> viewer.miniature(mode.getSelectedIndex() == 0));
 		isolate.addActionListener(e -> viewer.hideSurroundings(isolate.isSelected()));
@@ -112,6 +114,17 @@ final class WatchPanel extends JPanel
 		play.setEnabled(false);
 		clear.setEnabled(false);
 		seek.setEnabled(false);
+	}
+
+	void playback(double rate, boolean looping)
+	{
+		updating = true;
+		for (int i = 0; i < RATES.length; i++)
+		{
+			if (rate == RATES[i] && speed.getSelectedIndex() != i) speed.setSelectedIndex(i);
+		}
+		loop.setSelected(looping);
+		updating = false;
 	}
 
 	void update(String filename, String message, String detail, double elapsed, double total,

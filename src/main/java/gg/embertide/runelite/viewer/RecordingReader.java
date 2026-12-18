@@ -580,7 +580,7 @@ final class RecordingReader
 		track.add(sample);
 	}
 
-	private static final class LimitedInput extends FilterInputStream
+	static final class LimitedInput extends FilterInputStream
 	{
 		private long count;
 
@@ -617,7 +617,7 @@ final class RecordingReader
 		}
 	}
 
-	private static String line(BufferedReader in) throws IOException
+	static String line(BufferedReader in) throws IOException
 	{
 		StringBuilder out = new StringBuilder();
 		int c;
@@ -632,7 +632,7 @@ final class RecordingReader
 		return c == -1 && out.length() == 0 ? null : out.toString();
 	}
 
-	private static void depth(String line)
+	static void depth(String line)
 	{
 		int depth = 0;
 		boolean string = false, escaped = false;

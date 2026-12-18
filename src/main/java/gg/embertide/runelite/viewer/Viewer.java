@@ -62,6 +62,7 @@ public class Viewer
 	private final AtomicLong generation = new AtomicLong();
 	private final AtomicLong lifecycle = new AtomicLong();
 	private final PlaybackClock clock = new PlaybackClock();
+	private long controls;
 	private ReplayRenderer renderer;
 	private HouseIsolation isolation;
 	private Recording recording;
@@ -258,6 +259,7 @@ public class Viewer
 		}
 		onClient(() ->
 		{
+			if (token != generation.get()) return;
 			loading = true;
 			clock.play(false, System.nanoTime());
 			message = "Reading recording…";
@@ -274,16 +276,7 @@ public class Viewer
 					{
 						return;
 					}
-					clearProjection("Recording replaced.");
-					renderer.close();
-					recording = result;
-					clock.load(result.duration, System.nanoTime());
-					filename = name;
-					loading = false;
-					house = HouseGate.containsHouse(client.getTopLevelWorldView());
-					houseMode = false;
-					openWindow();
-					publish();
+					install(name, result);
 				});
 			}
 			catch (Exception e)
@@ -301,12 +294,68 @@ public class Viewer
 		});
 	}
 
+	private void install(String name, Recording result)
+	{
+		clearProjection("Recording replaced.");
+		renderer.close();
+		recording = result;
+		clock.load(result.duration, System.nanoTime());
+		filename = name;
+		loading = false;
+		house = HouseGate.containsHouse(client.getTopLevelWorldView());
+		houseMode = false;
+		openWindow();
+		publish();
+	}
+
+	/** Party control is client-thread only. A later local file choice always supersedes an outstanding invitation. */
+	public long selection() { return generation.get(); }
+
+	public boolean openParty(PartyClip clip, long selection, boolean pause)
+	{
+		if (!enabled || client.getGameState() != GameState.LOGGED_IN || !generation.compareAndSet(selection, selection + 1)) return false;
+		if (loadTask != null) loadTask.cancel(true);
+		install("Party replay", clip.recording);
+		clock.seek(0, System.nanoTime());
+		clock.play(!pause, System.nanoTime());
+		publish();
+		return true;
+	}
+
+	public boolean showing(PartyClip clip)
+	{
+		return enabled && !loading && floating != null && recording == clip.recording;
+	}
+
+	public long controls() { return controls; }
+	public double seconds() { return clock.time(); }
+	public double speed() { return clock.speed(); }
+	public boolean playing() { return clock.playing(); }
+	public boolean looping() { return clock.looping(); }
+
+	/** Apply playback only. Every viewer owns their camera, panel size and placement. */
+	public void follow(PartyClip clip, double seconds, double speed, boolean play, boolean loop)
+	{
+		if (!showing(clip)) return;
+		long now = System.nanoTime();
+		clock.loop(loop);
+		clock.speed(speed, now);
+		if (loop && clock.duration() > 0 && play) seconds %= clock.duration();
+		if (play != clock.playing() || !play || Math.abs(clock.time() - seconds) > .12)
+		{
+			clock.seek(seconds, now);
+			clock.play(play && seconds < clock.duration(), now);
+		}
+		publish();
+	}
+
 	void toggle()
 	{
 		onClient(() ->
 		{
 			if ((floating != null || renderer.placed()) && !loading)
 			{
+				controls++;
 				clock.play(!clock.playing(), System.nanoTime());
 				publish();
 			}
@@ -329,6 +378,7 @@ public class Viewer
 			{
 				clock.play(false, now);
 			}
+			controls++;
 			clock.seek(time, now);
 			draw();
 			publish();
@@ -380,8 +430,8 @@ public class Viewer
 		draw();
 	}
 
-	void speed(double speed) { onClient(() -> clock.speed(speed, System.nanoTime())); }
-	void loop(boolean loop) { onClient(() -> clock.loop(loop)); }
+	void speed(double speed) { onClient(() -> { controls++; clock.speed(speed, System.nanoTime()); }); }
+	void loop(boolean loop) { onClient(() -> { controls++; clock.loop(loop); }); }
 
 	void clear()
 	{
@@ -748,7 +798,8 @@ public class Viewer
 		String detail = recording == null ? "" : recording.scenes.size() + " recorded scene(s)"
 			+ (recording.revision != client.getRevision() ? " · recorded cache " + recording.revision + ", current " + client.getRevision() : "")
 			+ (renderer.placed() ? "\n" + renderer.status() : floating != null ? "\n" + floating.status() : "");
-		double elapsed = clock.time(), total = clock.duration();
+		double elapsed = clock.time(), total = clock.duration(), rate = clock.speed();
+		boolean looping = clock.looping();
 		WatchPanel.View state = houseMode ? (renderer.placed() ? WatchPanel.View.PLACED : WatchPanel.View.HOUSE)
 			: floating != null ? WatchPanel.View.WINDOW : waitingForLogin ? WatchPanel.View.WAITING : WatchPanel.View.CLOSED;
 		boolean playing = clock.playing(), ready = recording != null, inHouse = house, busy = loading;
@@ -756,6 +807,7 @@ public class Viewer
 		{
 			if (enabled && current == panel)
 			{
+				current.playback(rate, looping);
 				current.update(file, notice, detail, elapsed, total, playing, ready, inHouse, busy, state);
 			}
 		});
