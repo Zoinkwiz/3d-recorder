@@ -34,7 +34,6 @@ import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.callback.ClientThread;
-import net.runelite.client.config.ConfigManager;
 import net.runelite.client.util.Filepath;
 import org.junit.Before;
 import org.junit.Test;
@@ -51,7 +50,6 @@ public class WorldHopTest
 	@Mock private Client client;
 	@Mock private ClientThread clientThread;
 	@Mock private EmbertideConfig config;
-	@Mock private ConfigManager configManager;
 	@Mock private ScheduledExecutorService executor;
 	@Mock private Filepath folder;
 	@Mock private Player player;
@@ -76,7 +74,7 @@ public class WorldHopTest
 		when(config.clipDeaths()).thenReturn(true);
 		when(config.clipBefore()).thenReturn(20);
 		when(config.clipAfter()).thenReturn(5);
-		when(configManager.getConfiguration(EmbertideConfig.GROUP, AccountKey.SALT_KEY)).thenReturn("test");
+		when(config.accountSalt()).thenReturn("test");
 		WorldView view = mock(WorldView.class);
 		IndexedObjectSet<?> empty = mock(IndexedObjectSet.class);
 		when(empty.iterator()).thenAnswer(call -> Collections.emptyIterator());
@@ -133,6 +131,22 @@ public class WorldHopTest
 	{
 		return rows.stream().filter(row -> type.equals(row.get("type").getAsString()))
 			.map(row -> row.getAsJsonObject("payload")).collect(Collectors.toList());
+	}
+
+	@Test
+	public void uploadHotkeyWaitsForConfirmationOnAnAlreadySavedClip() throws IOException
+	{
+		plugin.clipThat();
+		tick(1);
+		tick(8);
+		EmbertidePlugin.SavedFile clip = plugin.panelState().clips.get(0);
+		when(folder.openInputStream()).thenReturn(new ByteArrayInputStream(file.toByteArray()));
+		when(config.clipShareAgreed()).thenReturn(true);
+		when(config.clipShareAlwaysAsk()).thenReturn(true);
+		plugin.shareLastClip();
+		assertEquals(ClipLinks.Kind.ASKING, plugin.linkState(clip.name).kind);
+		plugin.answerLink(clip.name, clip.title, null, false);
+		assertEquals(ClipLinks.Kind.NONE, plugin.linkState(clip.name).kind);
 	}
 
 	@Test

@@ -1,16 +1,14 @@
 package gg.embertide.runelite;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.annotations.SerializedName;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.util.Set;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.GZIPOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -20,10 +18,14 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import lombok.AllArgsConstructor;
 
 /**
- * Uploads a clip at the player's request. Party sessions use a separate guest device and
- * never publish their preview credential or touch the player's saved links.
+ * Uploads a clip to embertide.gg when the player requests it or turns on "Upload every clip".
+ * Party sessions use a separate guest device and never publish their preview credential or touch saved links.
  */
 final class ClipShare
 {
@@ -37,6 +39,21 @@ final class ClipShare
 	static final Set<String> SCREEN_ROWS = Set.of("osrs.inventory", "osrs.equipment", "osrs.spellbook", "osrs.interface",
 		"osrs.widgets", "osrs.chatbox", "osrs.click");
 
+	private static final class Row
+	{
+		String type;
+	}
+
+	private static boolean screenRow(String line, Gson gson)
+	{
+		try
+		{
+			Row row = gson.fromJson(line, Row.class);
+			return row != null && row.type != null && SCREEN_ROWS.contains(row.type);
+		}
+		catch (JsonParseException e) { return false; }
+	}
+
 	/**
 	 * The same clip without the player's own screen, for a link that shows the scene and not what was open in it.
 	 * A clip file is gzipped lines, one row each; a line that is not a row is kept as it is.
@@ -49,14 +66,7 @@ final class ClipShare
 		{
 			for (String line; (line = in.readLine()) != null; )
 			{
-				String type = "";
-				try
-				{
-					JsonObject row = gson.fromJson(line, JsonObject.class);
-					type = row == null ? "" : text(row, "type");
-				}
-				catch (RuntimeException e) { /* Kept as it is. */ }
-				if (SCREEN_ROWS.contains(type)) { continue; }
+				if (screenRow(line, gson)) { continue; }
 				zip.write(line.getBytes(StandardCharsets.UTF_8));
 				zip.write('\n');
 			}
@@ -64,20 +74,14 @@ final class ClipShare
 		return out.toByteArray();
 	}
 
-	/** Whether a clip holds any of the player's own screen, so asking what a link shows has an answer to give. */
-	static boolean holdsScreen(byte[] file, Gson gson) throws IOException
+	/** Stop at the first interface row. No need to keep whole files in memory while waiting for confirmation. */
+	static boolean holdsScreen(InputStream file, Gson gson) throws IOException
 	{
-		try (BufferedReader in = new BufferedReader(new InputStreamReader(new GZIPInputStream(new ByteArrayInputStream(file)), StandardCharsets.UTF_8)))
+		try (BufferedReader in = new BufferedReader(new InputStreamReader(new GZIPInputStream(file), StandardCharsets.UTF_8)))
 		{
 			for (String line; (line = in.readLine()) != null; )
 			{
-				if (!line.contains("\"type\"")) { continue; }
-				try
-				{
-					JsonObject row = gson.fromJson(line, JsonObject.class);
-					if (row != null && SCREEN_ROWS.contains(text(row, "type"))) { return true; }
-				}
-				catch (RuntimeException e) { /* Not a row. */ }
+				if (screenRow(line, gson)) { return true; }
 			}
 		}
 		return false;
@@ -165,20 +169,13 @@ final class ClipShare
 	 * A link and when it stops working, in milliseconds since 1970. A guest link carries the uploader's key, which
 	 * stays on this computer; a link made while connected has none, the account holds the clip.
 	 */
+	@AllArgsConstructor
 	static final class Link
 	{
 		final String url;
 		final long expiresAt;
 		final String recordingId;
 		final String ownerKey;
-
-		Link(String url, long expiresAt, String recordingId, String ownerKey)
-		{
-			this.url = url;
-			this.expiresAt = expiresAt;
-			this.recordingId = recordingId;
-			this.ownerKey = ownerKey;
-		}
 
 		/** The link the uploader opens: it also offers to save the clip to their account. */
 		String ownLink()
@@ -201,6 +198,52 @@ final class ClipShare
 		void at(int percent);
 	}
 
+	@AllArgsConstructor
+	private static final class Card
+	{
+		final String title;
+		final String game = "osrs";
+		final String source = "runelite-clip";
+		final String filename;
+	}
+
+	private interface UploadTarget {}
+
+	@AllArgsConstructor
+	private static class Archive implements UploadTarget
+	{
+		@SerializedName("client_id") final String clientId;
+		final Card card;
+	}
+
+	private static final class GuestArchive extends Archive
+	{
+		@SerializedName("preview_token_hash") final String previewTokenHash;
+		@SerializedName("owner_key_hash") final String ownerKeyHash;
+
+		GuestArchive(String clientId, Card card, String preview, String owner)
+		{
+			super(clientId, card);
+			previewTokenHash = hex(sha256(preview.getBytes(StandardCharsets.UTF_8)));
+			ownerKeyHash = hex(sha256(owner.getBytes(StandardCharsets.UTF_8)));
+		}
+	}
+
+	private static final class ShareResponse
+	{
+		@SerializedName("recording_id") String recordingId;
+		String generation;
+		String token;
+		@SerializedName("expires_at") Long expiresAt;
+	}
+
+	@AllArgsConstructor
+	private static final class ShareCopy implements UploadTarget
+	{
+		@SerializedName("recording_id") final String recordingId;
+		final String generation;
+	}
+
 	/** Upload the clip and answer its link. Blocks; call it off the client thread. */
 	synchronized String share(byte[] file, String title, String fileName) throws IOException
 	{
@@ -217,93 +260,87 @@ final class ClipShare
 	{
 		if (file.length == 0) { throw new IOException("The clip is empty."); }
 		long started = System.currentTimeMillis();
-		JsonObject card = new JsonObject();
-		card.addProperty("title", clip(title, 200));
-		card.addProperty("game", "osrs");
-		card.addProperty("source", "runelite-clip");
-		card.addProperty("filename", clip(fileName, 255));
-		// A fresh id each time: a second link for the same clip is a second upload, never the first one without its key.
-		byte[] id = new byte[16];
-		random.nextBytes(id);
-		String clientId = "clip-" + hex(id);
-		JsonObject target = new JsonObject();
-		target.addProperty("client_id", clientId);
-		target.add("card", card);
+		Card card = new Card(clip(title, 200), clip(fileName, 255));
 		if (connected)
 		{
+			Archive target = new Archive(clientId(), card);
 			String recording = send("archive", target, file, hex(sha256(file)), percent -> progress.at(percent / 2));
-			JsonObject share = new JsonObject();
-			share.addProperty("client_id", clientId);
-			share.add("card", card);
-			JsonObject shared = asDevice("/media/guest/shares", share);
-			JsonObject copy = new JsonObject();
-			copy.addProperty("recording_id", text(shared, "recording_id"));
-			copy.addProperty("generation", text(shared, "generation"));
+			ShareResponse shared = asDevice("/media/guest/shares", target, ShareResponse.class);
+			if (empty(shared.recordingId) || empty(shared.generation) || empty(shared.token))
+			{
+				throw new IOException("The service gave no share link.");
+			}
+			ShareCopy copy = new ShareCopy(shared.recordingId, shared.generation);
 			send("share_copy", copy, file, null, percent -> progress.at(50 + percent / 2));
 			progress.at(100);
-			long expires = shared.has("expires_at") ? shared.get("expires_at").getAsLong() * 1000 : started + SHARE_MILLIS;
-			return new Link(SITE + "/watch/?share=" + text(shared, "token"), expires, recording, null);
+			long expires = shared.expiresAt == null ? started + SHARE_MILLIS : shared.expiresAt * 1000;
+			return new Link(SITE + "/watch/?share=" + shared.token, expires, recording, null);
 		}
-		Guest guest = guest(target, file, progress);
+		Guest guest = guest(card, file, progress);
 		return new Link(SITE + "/replay/" + guest.id + "#claim=" + guest.preview, started + LINK_MILLIS, guest.id, guest.owner);
 	}
 
+	@AllArgsConstructor
 	static final class Guest
 	{
 		final String id, preview, owner;
-
-		Guest(String id, String preview, String owner)
-		{
-			this.id = id;
-			this.preview = preview;
-			this.owner = owner;
-		}
 	}
 
 	synchronized Guest party(byte[] file) throws IOException
 	{
-		if (devices != null || connected) throw new IOException("Party sharing requires a separate guest device.");
-		JsonObject card = new JsonObject();
-		card.addProperty("title", "Party replay");
-		card.addProperty("game", "osrs");
-		card.addProperty("source", "runelite-clip");
-		card.addProperty("filename", "party.e4d");
-		JsonObject target = new JsonObject();
-		byte[] id = new byte[16];
-		random.nextBytes(id);
-		target.addProperty("client_id", "clip-" + hex(id));
-		target.add("card", card);
-		return guest(target, file, ignored -> { });
+		if (devices != null || connected) { throw new IOException("Party sharing requires a separate guest device."); }
+		return guest(new Card("Party replay", "party.e4d"), file, ignored -> { });
 	}
 
-	private Guest guest(JsonObject target, byte[] file, Progress progress) throws IOException
+	private Guest guest(Card card, byte[] file, Progress progress) throws IOException
 	{
 		String preview = token(), owner = token();
-		target.addProperty("preview_token_hash", hex(sha256(preview.getBytes(StandardCharsets.UTF_8))));
-		target.addProperty("owner_key_hash", hex(sha256(owner.getBytes(StandardCharsets.UTF_8))));
+		GuestArchive target = new GuestArchive(clientId(), card, preview, owner);
 		String recording = send("archive", target, file, hex(sha256(file)), progress);
 		progress.at(100);
 		return new Guest(recording, preview, owner);
 	}
 
+	@AllArgsConstructor
+	private static final class PartyReadRequest
+	{
+		@SerializedName("recording_id") final String recordingId;
+		final String part = "archive";
+		@SerializedName("preview_token") final String previewToken;
+	}
+
+	private static final class PartyReadResponse
+	{
+		@SerializedName("recording_id") String recordingId;
+		String part;
+		@SerializedName("expires_in") Integer expiresIn;
+		String url;
+	}
+
 	/** Only the host can exchange the private preview credential for a short read grant. */
 	synchronized String partyRead(Guest guest) throws IOException
 	{
-		JsonObject body = new JsonObject();
-		body.addProperty("recording_id", guest.id);
-		body.addProperty("part", "archive");
-		body.addProperty("preview_token", guest.preview);
-		JsonObject answer = read(http.send("POST", API + "/media/guest/read", JSON, bytes(body)));
-		if (!guest.id.equals(text(answer, "recording_id")) || !"archive".equals(text(answer, "part"))
-			|| !answer.has("expires_in") || answer.get("expires_in").getAsInt() > 60)
+		PartyReadRequest request = new PartyReadRequest(guest.id, guest.preview);
+		Answer answer = http.send("POST", API + "/media/guest/read", JSON, bytes(request));
+		PartyReadResponse grant = read(answer, PartyReadResponse.class);
+		if (!guest.id.equals(grant.recordingId) || !"archive".equals(grant.part)
+			|| grant.expiresIn == null || grant.expiresIn < 1 || grant.expiresIn > 60 || empty(grant.url))
 		{
 			throw new IOException("Unexpected party read grant.");
 		}
-		return text(answer, "url");
+		return grant.url;
 	}
 
 	/** How long an account's share link lasts unless the service says. */
 	static final long SHARE_MILLIS = 30L * 24 * 60 * 60 * 1000;
+
+	/** Each new link needs a fresh upload, even for the same clip, so its owner keeps the matching key. */
+	private String clientId()
+	{
+		byte[] id = new byte[16];
+		random.nextBytes(id);
+		return "clip-" + hex(id);
+	}
 
 	private String token()
 	{
@@ -312,90 +349,123 @@ final class ClipShare
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 	}
 
-	/** One file up: begin, each part straight to storage, complete. Answers the recording it belongs to. */
-	private String send(String kind, JsonObject target, byte[] file, String contentSha256, Progress progress) throws IOException
+	@AllArgsConstructor
+	private static final class BeginUpload
 	{
-		JsonObject begin = new JsonObject();
-		begin.addProperty("kind", kind);
-		begin.addProperty("bytes", file.length);
-		if (contentSha256 == null) { begin.add("content_sha256", com.google.gson.JsonNull.INSTANCE); }
-		else { begin.addProperty("content_sha256", contentSha256); }
-		begin.add("target", target);
-		JsonObject begun = asDevice("/media/guest/uploads", begin);
-		String recording = text(begun, "recording_id");
-		if ("already_uploaded".equals(text(begun, "status"))) { throw new IOException("This clip already has a link."); }
-		String upload = text(begun, "upload_id");
-		if (recording.isEmpty() || upload.isEmpty()) { throw new IOException("The upload did not start."); }
+		final String kind;
+		final int bytes;
+		@SerializedName("content_sha256") final String contentSha256;
+		final UploadTarget target;
+	}
+
+	private static final class UploadResponse
+	{
+		String status;
+		@SerializedName("recording_id") String recordingId;
+		@SerializedName("upload_id") String uploadId;
+	}
+
+	@AllArgsConstructor
+	private static final class PartRequest
+	{
+		@SerializedName("part_number") final int partNumber;
+		final String sha256;
+	}
+
+	private static final class SignedPart
+	{
+		String url;
+		Map<String, String> headers;
+	}
+
+	/** An empty request, or a successful response where only the HTTP status matters. */
+	private static final class Empty {}
+
+	/** One file up: begin, each part straight to storage, complete. Answers the recording it belongs to. */
+	private String send(String kind, UploadTarget target, byte[] file, String contentSha256, Progress progress) throws IOException
+	{
+		BeginUpload begin = new BeginUpload(kind, file.length, contentSha256, target);
+		UploadResponse begun = asDevice("/media/guest/uploads", begin, UploadResponse.class);
+		if ("already_uploaded".equals(begun.status)) { throw new IOException("This clip already has a link."); }
+		if (empty(begun.recordingId) || empty(begun.uploadId)) { throw new IOException("The upload did not start."); }
+		String path = "/media/guest/uploads/" + begun.uploadId;
 		progress.at(0);
 		for (int number = 1, at = 0; at < file.length; number++, at += PART)
 		{
 			byte[] part = Arrays.copyOfRange(file, at, Math.min(file.length, at + PART));
-			JsonObject ask = new JsonObject();
-			ask.addProperty("part_number", number);
-			ask.addProperty("sha256", Base64.getEncoder().encodeToString(sha256(part)));
-			JsonObject signed = asDevice("/media/guest/uploads/" + upload + "/parts", ask);
-			Map<String, String> headers = new LinkedHashMap<>();
-			JsonElement wanted = signed.get("headers");
-			if (wanted != null && wanted.isJsonObject())
-			{
-				for (Map.Entry<String, JsonElement> header : wanted.getAsJsonObject().entrySet()) { headers.put(header.getKey(), header.getValue().getAsString()); }
-			}
-			Answer stored = http.send("PUT", text(signed, "url"), headers, part);
+			PartRequest ask = new PartRequest(number, Base64.getEncoder().encodeToString(sha256(part)));
+			SignedPart signed = asDevice(path + "/parts", ask, SignedPart.class);
+			if (empty(signed.url)) { throw new IOException("The service gave no upload address."); }
+			Map<String, String> headers = signed.headers == null ? Collections.emptyMap() : signed.headers;
+			Answer stored = http.send("PUT", signed.url, headers, part);
 			if (stored.status != 200) { throw new IOException("The clip could not be stored (" + stored.status + ")."); }
 			progress.at((int) Math.min(99, 100L * Math.min(file.length, at + PART) / file.length));
 		}
 		completionAsked = false;
-		try { asDevice("/media/guest/uploads/" + upload + "/complete", new JsonObject()); }
-		catch (IOException e)
+		try { asDevice(path + "/complete", new Empty(), Empty.class); }
+		catch (Refusal e)
 		{
-			if (!completionAsked || !e.getMessage().contains("upload_not_found")) { throw e; }
+			if (!completionAsked || !"upload_not_found".equals(e.code)) { throw e; }
 		}
-		return recording;
+		return begun.recordingId;
+	}
+
+	@AllArgsConstructor
+	private static final class RemoveRequest
+	{
+		@SerializedName("owner_key") final String ownerKey;
 	}
 
 	/** Take a guest link's clip down now, with the uploader's key. */
 	synchronized void remove(String recordingId, String ownerKey) throws IOException
 	{
-		JsonObject body = new JsonObject();
-		body.addProperty("owner_key", ownerKey);
+		RemoveRequest body = new RemoveRequest(ownerKey);
 		Answer answer = http.send("POST", API + "/media/guest/recordings/" + recordingId + "/remove", JSON, bytes(body));
 		// Gone already (expired, or removed before) is what was asked for.
 		if (answer.status == 404) { return; }
-		read(answer);
+		read(answer, Empty.class);
 	}
 
 	/** Whether this game is connected to an Embertide account, until when, and how full the account is. */
+	@AllArgsConstructor
 	static final class Status
 	{
 		final boolean connected;
 		final long usedBytes;
 		final long quotaBytes;
 		final long expiresAt;
+	}
 
-		Status(boolean connected, long usedBytes, long quotaBytes, long expiresAt)
-		{
-			this.connected = connected;
-			this.usedBytes = usedBytes;
-			this.quotaBytes = quotaBytes;
-			this.expiresAt = expiresAt;
-		}
+	private static final class StatusResponse
+	{
+		boolean connected;
+		@SerializedName("used_bytes") Long usedBytes;
+		@SerializedName("quota_bytes") Long quotaBytes;
+		@SerializedName("expires_at") long expiresAt;
 	}
 
 	/** Ask the service whether this game is connected; links follow the answer. */
 	synchronized Status status() throws IOException
 	{
-		JsonObject answer = asDevice("/media/guest/devices/status", new JsonObject());
-		boolean yes = answer.has("connected") && answer.get("connected").getAsBoolean();
-		connected = yes;
-		long expires = answer.has("expires_at") ? answer.get("expires_at").getAsLong() * 1000 : 0;
-		return new Status(yes, yes ? answer.get("used_bytes").getAsLong() : 0, yes ? answer.get("quota_bytes").getAsLong() : 0, expires);
+		StatusResponse status = asDevice("/media/guest/devices/status", new Empty(), StatusResponse.class);
+		if (status.connected && (status.usedBytes == null || status.quotaBytes == null))
+		{
+			throw new IOException("The service gave no account storage details.");
+		}
+		connected = status.connected;
+		return new Status(connected, connected ? status.usedBytes : 0, connected ? status.quotaBytes : 0, status.expiresAt * 1000);
+	}
+
+	private static final class ConnectResponse
+	{
+		String code;
 	}
 
 	/** A one-time code for embertide.gg/connect, where the player connects this game to their account. */
 	synchronized String connectCode() throws IOException
 	{
-		String code = text(asDevice("/media/guest/devices/connect", new JsonObject()), "code");
-		if (code.isEmpty()) { throw new IOException("The service gave no code."); }
+		String code = asDevice("/media/guest/devices/connect", new Empty(), ConnectResponse.class).code;
+		if (empty(code)) { throw new IOException("The service gave no code."); }
 		return code;
 	}
 
@@ -412,46 +482,73 @@ final class ClipShare
 		return connected;
 	}
 
+	private static final class DeviceRequest
+	{
+		final String game = "osrs";
+	}
+
+	private static final class DeviceResponse
+	{
+		@SerializedName("device_token") String deviceToken;
+	}
+
 	/** A call as this client's device. A device the service no longer knows is asked for again, once. */
-	private JsonObject asDevice(String path, JsonObject body) throws IOException
+	private <T> T asDevice(String path, Object body, Class<T> responseType) throws IOException
 	{
 		for (int attempt = 0; ; attempt++)
 		{
 			if (device == null)
 			{
-				JsonObject game = new JsonObject();
-				game.addProperty("game", "osrs");
-				device = text(read(http.send("POST", API + "/media/guest/devices", JSON, bytes(game))), "device_token");
-				if (device.isEmpty()) { device = null; throw new IOException("The service gave this client no key."); }
+				Answer created = http.send("POST", API + "/media/guest/devices", JSON, bytes(new DeviceRequest()));
+				DeviceResponse registration = read(created, DeviceResponse.class);
+				if (empty(registration.deviceToken)) { throw new IOException("The service gave this client no key."); }
+				device = registration.deviceToken;
 				connected = false;
 				if (devices != null) { devices.save(device); }
 			}
 			Map<String, String> headers = new LinkedHashMap<>(JSON);
 			headers.put("x-device-token", device);
 			Answer answer = http.send("POST", API + path, headers, bytes(body));
-			// Only a device the service no longer knows is replaced; a connected game refused something keeps its device.
-			if (answer.status == 403 && attempt == 0 && answer.body.contains("device_not_valid"))
+			try { return read(answer, responseType); }
+			catch (Refusal e)
 			{
-				device = null;
-				connected = false;
-				if (devices != null) { devices.save(null); }
-				continue;
+				// A refusal for any other reason must leave the player's device connected.
+				if (answer.status != 403 || attempt != 0 || !"device_not_valid".equals(e.code)) { throw e; }
+				disconnect();
 			}
-			return read(answer);
 		}
 	}
 
-	private JsonObject read(Answer answer) throws IOException
+	private static final class ErrorResponse
 	{
-		JsonObject body;
-		try { body = gson.fromJson(answer.body, JsonObject.class); }
-		catch (RuntimeException e) { body = null; }
-		if (answer.status != 200 || body == null)
+		String error;
+	}
+
+	private static final class Refusal extends IOException
+	{
+		final String code;
+
+		Refusal(String code, int status)
 		{
-			String code = body == null ? "" : text(body, "error");
-			throw new IOException(refusal(code, answer.status));
+			super(refusal(code, status));
+			this.code = code;
 		}
-		return body;
+	}
+
+	private <T> T read(Answer answer, Class<T> responseType) throws IOException
+	{
+		try
+		{
+			if (answer.status != 200)
+			{
+				ErrorResponse failure = gson.fromJson(answer.body, ErrorResponse.class);
+				throw new Refusal(failure == null || failure.error == null ? "" : failure.error, answer.status);
+			}
+			T response = gson.fromJson(answer.body, responseType);
+			if (response != null) { return response; }
+		}
+		catch (JsonParseException e) { /* Report only the HTTP status for an unreadable response. */ }
+		throw new Refusal("", answer.status);
 	}
 
 	/** Why not, in words a player can act on. */
@@ -467,7 +564,7 @@ final class ClipShare
 			case "file_too_large":
 				return "This clip is too big to share.";
 			case "quota_exceeded":
-				return "Your Embertide account is full. Remove recordings from it, or disconnect to make a link that lasts a week.";
+				return "Your Embertide account is full. Remove recordings from it or disconnect to upload as a guest.";
 			case "not_a_recording":
 				return "This file is not a recording.";
 			case "device_already_connected":
@@ -477,7 +574,7 @@ final class ClipShare
 		}
 	}
 
-	private byte[] bytes(JsonObject object)
+	private byte[] bytes(Object object)
 	{
 		return gson.toJson(object).getBytes(StandardCharsets.UTF_8);
 	}
@@ -488,10 +585,9 @@ final class ClipShare
 		return value.length() <= most ? value : value.substring(0, most);
 	}
 
-	private static String text(JsonObject object, String key)
+	private static boolean empty(String value)
 	{
-		JsonElement value = object.get(key);
-		return value != null && value.isJsonPrimitive() ? value.getAsString() : "";
+		return value == null || value.isEmpty();
 	}
 
 	static byte[] sha256(byte[] bytes)

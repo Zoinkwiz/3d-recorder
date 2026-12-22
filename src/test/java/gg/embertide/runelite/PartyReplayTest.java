@@ -652,6 +652,7 @@ public class PartyReplayTest
 			assertNotNull(action);
 			action.dispatchEvent(new MouseEvent(action, MouseEvent.MOUSE_CLICKED, 0, 0, 2, 2, 1, false));
 			verify(plugin, never()).shareParty(any(), anyString());
+			assertNotNull(find(panel, "What does my party see?"));
 			JButton send = (JButton) find(panel, "Send invitation");
 			assertNotNull(send);
 			send.doClick();

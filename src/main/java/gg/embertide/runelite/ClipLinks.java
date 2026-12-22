@@ -1,13 +1,14 @@
 package gg.embertide.runelite;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.annotations.SerializedName;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.AllArgsConstructor;
 
 /**
  * Where each clip's link is: none yet, uploading, ready to copy, expired, or failed. Links made are kept in a small
@@ -20,9 +21,12 @@ final class ClipLinks
 	/** Links kept at most; the oldest go first. */
 	static final int KEPT = 50;
 
-	/** ASKING: waiting for the player, in the side panel, to agree to the upload or say whether it shows their interface. */
-	enum Kind { NONE, ASKING, UPLOADING, READY, EXPIRED, FAILED }
+	enum Kind { NONE, CHECKING, ASKING, UPLOADING, READY, EXPIRED, FAILED }
 
+	/** The upload prompt either offers a choice or states exactly what the player is confirming. */
+	enum Screen { ASK, INCLUDE, OMIT }
+
+	@AllArgsConstructor
 	static final class State
 	{
 		static final State NONE = new State(Kind.NONE, 0, null, 0, null);
@@ -32,61 +36,38 @@ final class ClipLinks
 		final long expiresAt;
 		/** Why the upload failed, in a player's words. */
 		final String reason;
-		/** While asking: whether the question includes showing the player's interface. */
-		final boolean screen;
+		final Screen screen;
 
 		State(Kind kind, int percent, String url, long expiresAt, String reason)
 		{
-			this(kind, percent, url, expiresAt, reason, false);
+			this(kind, percent, url, expiresAt, reason, null);
 		}
 
-		State(Kind kind, int percent, String url, long expiresAt, String reason, boolean screen)
-		{
-			this.screen = screen;
-			this.kind = kind;
-			this.percent = percent;
-			this.url = url;
-			this.expiresAt = expiresAt;
-			this.reason = reason;
-		}
-
-		/** "6 days left", "5 hours left", "less than an hour left". */
+		/** Round to the nearest day so a newly uploaded guest clip starts at seven. */
 		String left(long now)
 		{
 			long hours = Math.max(0, (expiresAt - now) / 3_600_000L);
-			if (hours >= 48) { return (hours / 24) + " days left"; }
+			if (hours >= 48) { return Math.round(hours / 24.0) + " days left"; }
 			if (hours >= 1) { return hours + (hours == 1 ? " hour left" : " hours left"); }
 			return "less than an hour left";
 		}
 	}
 
 	/** A clip with a link: what the panel lists for it after a restart, and the link. */
+	@AllArgsConstructor
 	static final class Kept
 	{
 		final String name;
 		final String title;
 		final double seconds;
 		final String url;
+		@SerializedName("expires_at")
 		final long expiresAt;
 		/** The upload's id on the service, and for a guest link the uploader's key; both null for older links. */
+		@SerializedName("recording_id")
 		final String recordingId;
+		@SerializedName("owner_key")
 		final String ownerKey;
-
-		Kept(String name, String title, double seconds, String url, long expiresAt)
-		{
-			this(name, title, seconds, url, expiresAt, null, null);
-		}
-
-		Kept(String name, String title, double seconds, String url, long expiresAt, String recordingId, String ownerKey)
-		{
-			this.name = name;
-			this.title = title;
-			this.seconds = seconds;
-			this.url = url;
-			this.expiresAt = expiresAt;
-			this.recordingId = recordingId;
-			this.ownerKey = ownerKey;
-		}
 
 		/** The link the uploader opens: it also offers to save the clip to their account. */
 		String ownLink()
@@ -107,7 +88,19 @@ final class ClipLinks
 		return new State(link.expiresAt > now ? Kind.READY : Kind.EXPIRED, 100, link.url, link.expiresAt, null);
 	}
 
-	synchronized void asking(String name, boolean screen)
+	/** Return an existing link or pending action, otherwise reserve this clip for a single local check. */
+	synchronized State existingOrBegin(String name, long now)
+	{
+		State current = state(name, now);
+		if (current.kind == Kind.NONE || current.kind == Kind.EXPIRED || current.kind == Kind.FAILED)
+		{
+			working.put(name, new State(Kind.CHECKING, 0, null, 0, null));
+			return null;
+		}
+		return current;
+	}
+
+	synchronized void asking(String name, Screen screen)
 	{
 		working.put(name, new State(Kind.ASKING, 0, null, 0, null, screen));
 	}
@@ -160,45 +153,35 @@ final class ClipLinks
 
 	synchronized String toJson(Gson gson)
 	{
-		JsonArray links = new JsonArray();
-		for (Kept link : kept.values())
-		{
-			JsonObject row = new JsonObject();
-			row.addProperty("name", link.name);
-			row.addProperty("title", link.title);
-			row.addProperty("seconds", link.seconds);
-			row.addProperty("url", link.url);
-			row.addProperty("expires_at", link.expiresAt);
-			if (link.recordingId != null) { row.addProperty("recording_id", link.recordingId); }
-			if (link.ownerKey != null) { row.addProperty("owner_key", link.ownerKey); }
-			links.add(row);
-		}
-		JsonObject out = new JsonObject();
-		out.add("links", links);
-		return gson.toJson(out);
+		return gson.toJson(Map.of("links", kept.values()));
+	}
+
+	/** Decode each row separately so a damaged entry cannot hide the links after it. */
+	private static final class SavedLinks
+	{
+		JsonElement[] links;
 	}
 
 	/** Read the kept links; anything unreadable is left out rather than stopping the rest. */
 	synchronized void read(String json, Gson gson)
 	{
 		kept.clear();
-		JsonObject root;
-		try { root = gson.fromJson(json, JsonObject.class); }
+		SavedLinks saved;
+		try { saved = gson.fromJson(json, SavedLinks.class); }
 		catch (RuntimeException e) { return; }
-		JsonElement links = root == null ? null : root.get("links");
-		if (links == null || !links.isJsonArray()) { return; }
-		for (JsonElement element : links.getAsJsonArray())
+		if (saved == null || saved.links == null) { return; }
+		for (JsonElement element : saved.links)
 		{
 			if (!element.isJsonObject()) { continue; }
 			JsonObject row = element.getAsJsonObject();
+			// Missing numbers would otherwise be read as zero, which is a valid clip length.
+			if (!row.has("seconds") || row.get("seconds").isJsonNull()
+				|| !row.has("expires_at") || row.get("expires_at").isJsonNull()) { continue; }
 			try
 			{
-				String name = row.get("name").getAsString(), url = row.get("url").getAsString();
-				if (!url.startsWith("https://")) { continue; }
-				String title = row.has("title") && !row.get("title").isJsonNull() ? row.get("title").getAsString() : name;
-				String recording = row.has("recording_id") ? row.get("recording_id").getAsString() : null;
-				String key = row.has("owner_key") ? row.get("owner_key").getAsString() : null;
-				ready(new Kept(name, title, row.get("seconds").getAsDouble(), url, row.get("expires_at").getAsLong(), recording, key));
+				Kept link = gson.fromJson(row, Kept.class);
+				if (link.name == null || link.url == null || !link.url.startsWith("https://") || !Double.isFinite(link.seconds)) { continue; }
+				ready(link.title != null ? link : new Kept(link.name, link.name, link.seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey));
 			}
 			catch (RuntimeException e) { /* Left out. */ }
 		}

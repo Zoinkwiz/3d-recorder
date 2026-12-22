@@ -9,6 +9,7 @@ import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -30,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
+import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Actor;
 import net.runelite.api.ChatMessageType;
@@ -100,30 +103,26 @@ import net.runelite.http.api.loottracker.LootRecordType;
 	name = "3D Replay Recorder",
 	internalName = "3d-recorder",
 	legacyDataDirectory = "embertide",
-	description = "Record and watch 3D replays in RuneLite. Share a clip by link or watch it with your RuneLite party. Other players appear as unnamed figures.",
+	description = "Record and watch 3D replays in RuneLite. Upload a clip to share a link or watch it with your RuneLite party. Other players appear as unnamed figures.",
 	tags = {"3d", "replay", "recorder", "recording", "clips", "video", "camera", "embertide", "viewer", "poh"}
 )
 public class EmbertidePlugin extends Plugin
 {
+	@AllArgsConstructor
 	static final class SavedFile
 	{
 		final String name;
 		final double seconds;
 		/** A clip's title ("Died to Vorkath"); null for a part of a recording. */
 		final String title;
+
 		SavedFile(String name, double seconds)
 		{
 			this(name, seconds, null);
 		}
-
-		SavedFile(String name, double seconds, String title)
-		{
-			this.name = name;
-			this.seconds = seconds;
-			this.title = title;
-		}
 	}
 
+	@RequiredArgsConstructor
 	static final class PanelState
 	{
 		final String headline;
@@ -142,17 +141,6 @@ public class EmbertidePlugin extends Plugin
 		/** The Embertide account this game uploads to: connected, waiting for the browser, and how full it is. */
 		boolean connected, connecting;
 		long usedBytes, quotaBytes;
-		PanelState(String headline, String text, String current, List<SavedFile> saved, boolean recording, boolean canToggle,
-			boolean askLoginChoice)
-		{
-			this.headline = headline;
-			this.text = text;
-			this.current = current;
-			this.saved = saved;
-			this.recording = recording;
-			this.canToggle = canToggle;
-			this.askLoginChoice = askLoginChoice;
-		}
 	}
 
 	@Inject
@@ -173,8 +161,6 @@ public class EmbertidePlugin extends Plugin
 	private EmbertideConfig config;
 	@Inject
 	private Gson gson;
-	@Inject
-	private ConfigManager configManager;
 	@Inject
 	private ScheduledExecutorService executor;
 	/** The plugin's own thread for uploads and account calls; see onNetwork. */
@@ -1045,17 +1031,13 @@ public class EmbertidePlugin extends Plugin
 		clipNotice("Clip saved: " + title, " (" + name + ")");
 	}
 
-
-	/**
-	 * Upload a saved clip and copy its link, off the client thread. Called when the player presses Get link beside
-	 * a clip, and for every clip while "Make a link for every clip" is on. Party invitations are always manual.
-	 */
+	/** The side panel's Upload action, also used by the hotkey. */
 	void shareClip(String name, String title)
 	{
 		shareClip(name, title, false);
 	}
 
-	/** The newest clip's link, for the Link to last clip hotkey. */
+	/** Upload the newest clip, or copy its existing link. */
 	void shareLastClip()
 	{
 		List<SavedFile> clips = savedClips;
@@ -1068,71 +1050,84 @@ public class EmbertidePlugin extends Plugin
 		shareClip(last.name, last.title);
 	}
 
-	/**
-	 * Copy a clip's link, making it first if it has none that still works. Before the first upload the side panel says
-	 * what an upload sends and waits for a yes. `auto` is Make a link for every clip, which never asks what it shows;
-	 * otherwise a clip that holds the player's interface waits for the question in the side panel (never a
-	 * window over the game, which would stop play), unless the player said not to ask again.
-	 */
+	/** Inspect the saved clip off the game and Swing threads. Only an approved upload goes to onNetwork. */
 	void shareClip(String name, String title, boolean auto)
 	{
 		Filepath from = folder;
-		if (from == null || name == null) { return; }
-		ClipLinks.State now = links.state(name, System.currentTimeMillis());
-		if (now.kind == ClipLinks.Kind.READY) { copyLink(now.url, title); return; }
-		if (now.kind == ClipLinks.Kind.UPLOADING || now.kind == ClipLinks.Kind.ASKING) { return; }
-		links.uploading(name, 0);
-		toast.hold("Making a link…", ClipToast.AMBER);
-		onNetwork(() ->
+		if (!enabled || from == null || name == null) { return; }
+		ClipLinks.State existing = links.existingOrBegin(name, System.currentTimeMillis());
+		if (existing != null)
 		{
-			try
+			if (existing.kind == ClipLinks.Kind.READY) { copyLink(existing.url, title); }
+			return;
+		}
+		int generation = uiGeneration;
+		executor.execute(() ->
+		{
+			try (InputStream in = from.joinSegment(name).openInputStream())
 			{
-				byte[] file = readClip(from, name);
-				boolean screen = ClipShare.holdsScreen(file, gson);
-				boolean askScreen = screen && !auto && config.clipShareAsk();
-				if (askScreen || !config.clipShareAgreed())
+				boolean screen = ClipShare.holdsScreen(in, gson);
+				if (!enabled || generation != uiGeneration) { links.cancel(name); return; }
+				boolean confirm = !config.clipShareAgreed() || config.clipShareAlwaysAsk();
+				if (screen && (!auto || confirm) && config.clipShareAsk())
 				{
-					links.asking(name, askScreen);
-					toast.show(askScreen ? "Choose what the link shows, in the Embertide panel" : "Agree to the upload in the Embertide panel", ClipToast.AMBER);
-					NavigationButton button = navigationButton;
-					if (button != null) { SwingUtilities.invokeLater(() -> clientToolbar.openPanel(button)); }
+					askUpload(name, ClipLinks.Screen.ASK);
 					return;
 				}
-				uploadClip(from, name, title, file, screen && config.clipShareScreen());
+				boolean include = screen && config.clipShareScreen();
+				if (confirm) { askUpload(name, include ? ClipLinks.Screen.INCLUDE : ClipLinks.Screen.OMIT); }
+				else { queueUpload(from, name, title, include); }
 			}
-			catch (java.io.IOException | RuntimeException e)
+			catch (IOException | RuntimeException e)
 			{
 				failedLink(name, title, e);
 			}
 		});
 	}
 
-	/**
-	 * The panel's answer for a clip that was asking: true shows the interface, false the scene alone, null makes no
-	 * link. "Don't ask again" keeps the answer as the settings.
-	 */
+	private void askUpload(String name, ClipLinks.Screen screen)
+	{
+		links.asking(name, screen);
+		toast.show("Confirm the upload in the Embertide panel", ClipToast.AMBER);
+		SwingUtilities.invokeLater(() ->
+		{
+			if (enabled && navigationButton != null && linkState(name).kind == ClipLinks.Kind.ASKING)
+			{
+				clientToolbar.openPanel(navigationButton);
+				panel.showUploads();
+			}
+		});
+	}
+
+	/** A null answer cancels. Remembering the interface choice never disables upload confirmation. */
 	void answerLink(String name, String title, Boolean screen, boolean remember)
 	{
 		Filepath from = folder;
-		if (links.state(name, System.currentTimeMillis()).kind != ClipLinks.Kind.ASKING) { return; }
+		ClipLinks.State prompt = linkState(name);
+		if (prompt.kind != ClipLinks.Kind.ASKING) { return; }
 		if (screen == null || from == null)
 		{
 			links.cancel(name);
-			toast.show("No link made", ClipToast.AMBER);
+			toast.show("Upload cancelled", ClipToast.AMBER);
 			return;
 		}
-		if (remember)
+		if (remember && prompt.screen == ClipLinks.Screen.ASK)
 		{
-			configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAsk", false);
-			configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareScreen", screen);
+			config.setClipShareScreen(screen);
+			config.setClipShareAsk(false);
 		}
-		configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
+		agreeToUploads();
+		queueUpload(from, name, title, screen);
+	}
+
+	private void queueUpload(Filepath from, String name, String title, boolean screen)
+	{
 		links.uploading(name, 0);
-		toast.hold("Making a link…", ClipToast.AMBER);
+		toast.hold("Uploading clip…", ClipToast.AMBER);
 		onNetwork(() ->
 		{
 			try { uploadClip(from, name, title, readClip(from, name), screen); }
-			catch (java.io.IOException | RuntimeException e) { failedLink(name, title, e); }
+			catch (IOException | RuntimeException e) { failedLink(name, title, e); }
 		});
 	}
 
@@ -1143,35 +1138,16 @@ public class EmbertidePlugin extends Plugin
 
 	void agreeToUploads()
 	{
-		configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
+		config.setClipShareAgreed(true);
 	}
 
-	/** The panel's yes for a clip that asked only for the upload: what it shows follows the settings. */
-	void agreeLink(String name, String title)
-	{
-		Filepath from = folder;
-		if (links.state(name, System.currentTimeMillis()).kind != ClipLinks.Kind.ASKING || from == null) { return; }
-		configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
-		links.uploading(name, 0);
-		toast.hold("Making a link…", ClipToast.AMBER);
-		onNetwork(() ->
-		{
-			try
-			{
-				byte[] file = readClip(from, name);
-				uploadClip(from, name, title, file, ClipShare.holdsScreen(file, gson) && config.clipShareScreen());
-			}
-			catch (java.io.IOException | RuntimeException e) { failedLink(name, title, e); }
-		});
-	}
-
-	/** Turning on Make a link for every clip passes the same warning, so it counts as agreeing. */
+	/** Turning on Upload every clip shows the upload warning in RuneLite's settings. */
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
 		if (EmbertideConfig.GROUP.equals(event.getGroup()) && "clipShareEvery".equals(event.getKey()) && "true".equals(event.getNewValue()))
 		{
-			configManager.setConfiguration(EmbertideConfig.GROUP, "clipShareAgreed", true);
+			agreeToUploads();
 		}
 	}
 
@@ -1363,11 +1339,11 @@ public class EmbertidePlugin extends Plugin
 
 	private void failedLink(String name, String title, Exception e)
 	{
-		log.warn("Could not make a link for a clip", e);
+		log.warn("Could not upload a clip", e);
 		String why = e.getMessage() == null ? "something went wrong." : e.getMessage();
 		links.failed(name, why);
-		toast.show("No link: " + why, RecordingLight.RED);
-		say("No link for " + title + ": ", why);
+		toast.show("Upload failed: " + why, RecordingLight.RED);
+		say("Could not upload " + title + ": ", why);
 	}
 
 	/** Where a clip's link is, for its row in the panel. */
@@ -1381,6 +1357,14 @@ public class EmbertidePlugin extends Plugin
 	{
 		ClipLinks.State state = linkState(name);
 		if (state.kind == ClipLinks.Kind.READY) { LinkBrowser.browse(state.url); }
+	}
+
+	/** A stale Copy button must never start a fresh upload when its link expires. */
+	void copyExistingLink(String name, String title)
+	{
+		ClipLinks.State state = linkState(name);
+		if (state.kind == ClipLinks.Kind.READY) { copyLink(state.url, title); }
+		else { toast.show("Link unavailable", ClipToast.AMBER); }
 	}
 
 	private void copyLink(String url, String title)
@@ -1500,8 +1484,8 @@ public class EmbertidePlugin extends Plugin
 	/** The player's answer to the panel's question: record at every login, or only after Start. Asked once. */
 	void chooseRecordOnLogin(boolean onLogin)
 	{
-		configManager.setConfiguration(EmbertideConfig.GROUP, "recordOnLogin", onLogin);
-		configManager.setConfiguration(EmbertideConfig.GROUP, "loginChoiceMade", true);
+		config.setRecordOnLogin(onLogin);
+		config.setLoginChoiceMade(true);
 	}
 
 	static String clock(double seconds)
@@ -1656,11 +1640,11 @@ public class EmbertidePlugin extends Plugin
 	/** Opaque account key; the salt lives in plugin settings. */
 	private String accountKey()
 	{
-		String salt = configManager.getConfiguration(EmbertideConfig.GROUP, AccountKey.SALT_KEY);
+		String salt = config.accountSalt();
 		if (salt == null || salt.isEmpty())
 		{
 			salt = AccountKey.newSalt();
-			configManager.setConfiguration(EmbertideConfig.GROUP, AccountKey.SALT_KEY, salt);
+			config.setAccountSalt(salt);
 		}
 		return AccountKey.of(salt, client.getAccountHash());
 	}

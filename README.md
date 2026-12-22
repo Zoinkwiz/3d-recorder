@@ -239,10 +239,10 @@ renames the file when each part is saved. Your recordings stay on your
 computer unless you choose to share them.
 
 **Share with party** always asks before uploading a temporary scene to
-Embertide. It leaves out the game interface, chatbox, inventory and clicks.
+Embertide. It leaves out all chat, your interface, inventory and clicks.
 The scene includes the recorded actors, their appearance and where they
 moved. No account is needed. This upload is separate from your saved links
-and account, even if **Make a link for every clip** is on.
+and account, even if **Upload every clip** is on.
 
 RuneLite Party carries the invitation and playback controls. Guests only
 contact Embertide when they choose to watch. Embertide receives the scene
@@ -253,43 +253,53 @@ to remove the temporary copy. If cleanup fails the upload expires after
 seven days. Links already issued can work for up to a minute, and stopping
 sharing cannot recall copies already downloaded.
 
-**Get link**, beside a clip in the side panel, uploads that one clip to
-embertide.gg and copies a link that opens it. You can also press your
-**Link to last clip hotkey** or turn on **Make a link for every clip**.
-Before the first link upload, the side panel says what it sends and
-waits for your yes: embertide.gg is a website not run by RuneLite, and it
-receives your IP address and everything in the clip. Turning on **Make a link
-for every clip** shows the same warning. If the clip holds your game interface,
-it first asks, under the
-clip in the side panel, whether the link shows it (your inventory, what you had
-open, your chatbox and clicks) or the scene alone; play goes on
-while it asks. Tick **Don't ask again** to keep your answer, which **Links show
-my game interface** then holds. The clip's file, its title
-and its file name are sent; no account is needed. Anyone with the link can
-watch the clip for a week; after that the upload is removed unless you saved it.
-Only you can save it to your Embertide account (**Save to account** under the
-clip opens it as its maker) or take it down early (**Delete**): the plugin keeps
-the key that does both, and the link itself only plays the clip.
+Press **Upload** beside a clip or use **Upload last clip hotkey** to send one
+clip to embertide.gg and copy a link. **Copy** reuses a working link without
+uploading again. Anyone with the link can watch the clip from any angle and
+pass the link on.
 
-**Connect to Embertide**, at the bottom of the **Record** tab, connects this game
-to your Embertide account: it opens embertide.gg, where you sign in and confirm,
-and lasts 90 days. If you have not agreed to an upload yet, it first shows the
-same warning. While connected, clips you share by link are kept in your account
+Before the first upload, the side panel asks you to confirm unless you
+already agreed when connecting your account or enabling **Upload every clip**.
+Embertide receives your IP address, the clip, its title and its file name.
+RuneLite does not run embertide.gg.
+[See what gets shared](https://embertide.gg/what-the-plugin-records#sharing-clips).
+
+Under **Always clip** in the plugin settings, you can choose how uploads work.
+
+- **Always ask before uploading** waits for your approval in the side panel
+  every time, including when you use the hotkey or turn on **Upload every clip**.
+  Both settings are off by default.
+- **Ask about my interface** lets you choose what to include when a clip
+  contains interface data or clicks. **Upload the scene only** removes the
+  recorded inventory, equipment panel, spellbook, open windows (including
+  your bank), chatbox and clicks from the upload. Both choices keep your
+  character name and any public chat you recorded.
+- **Remember choice** saves your answer under **Include my interface** and
+  turns off the interface question. It leaves **Always ask before uploading**
+  alone. Automatic uploads use **Include my interface** when you skip
+  confirmation.
+
+You can upload without an account. Guest links expire 7 days after the
+upload starts. Opening the link again leaves the deadline unchanged.
+**Save to account** opens the option to keep the clip, and **Delete** takes
+the upload down early. The plugin keeps the key for these actions on your
+computer, separate from the link you copy.
+
+**Connect to Embertide**, at the bottom of the **Record** tab, opens
+embertide.gg, where you sign in and confirm. The connection lasts 90 days.
+If you have yet to agree to an upload, the plugin first explains what it
+sends. While connected, clips you upload by link are kept in your account
 (1 GB in all, shown in the panel), and their links last 30 days and can be
-turned off from your account. **Disconnect** goes back to links that last a
-week. The game's key for this is kept in `embertide-device.key` in the plugin's
-folder.
+turned off from your account. **Disconnect** switches back to guest uploads.
+The game's key for this is kept in `embertide-device.key` in the plugin's
+folder. After you upload or connect, the plugin uses that key to check
+your connection status when it starts.
 
 The panel shows where each clip's link is: uploading, ready to **Copy** or
 **View link** with the days it has left, expired, or **Retry** after a failed upload.
 A short line on the game screen says the same while a link is made. The links
 are kept in `clip-links.json` in the plugin's folder, so a clip keeps its link
 after the client closes. That file stays on your computer.
-
-With **Record the game interface** on, a recording also holds your bank and
-every interface you open. Anyone receiving a file or link that includes the
-interface can see them. Other
-players' names, what you type and the bank PIN are never in it.
 
 Studio runs in your browser and keeps the recording on your computer unless
 you make a share link. You don't need an account.

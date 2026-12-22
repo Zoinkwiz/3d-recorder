@@ -125,13 +125,26 @@ public interface EmbertideConfig extends Config
 		return false;
 	}
 
-	/** What a link sends, and to whom: said before the first upload and when Make a link for every clip is turned on. */
-	String UPLOAD_WARNING = "A link uploads the clip to embertide.gg, a website not run by RuneLite. "
-		+ "It receives your IP address and everything in the clip.";
+	@ConfigItem(keyName = "recordOnLogin", name = "", description = "")
+	void setRecordOnLogin(boolean onLogin);
+
+	@ConfigItem(keyName = AccountKey.SALT_KEY, name = "Account salt", description = "", hidden = true)
+	String accountSalt();
+
+	@ConfigItem(keyName = AccountKey.SALT_KEY, name = "", description = "")
+	void setAccountSalt(String salt);
+
+	String RECORDING_GUIDE = ClipShare.SITE + "/what-the-plugin-records";
+	String SHARING_GUIDE = RECORDING_GUIDE + "#sharing-clips";
+	String PARTY_GUIDE = RECORDING_GUIDE + "#sharing-with-party";
+	String UPLOAD_WARNING = "Uploading sends your clip, its title, filename and your IP address to embertide.gg. "
+		+ "RuneLite does not run this site. Anyone with the link can watch your gameplay and see your character name "
+		+ "and any public chat you recorded.";
 
 	/** Said before connecting, unless the player has already agreed to an upload. */
-	String CONNECT_WARNING = "Connecting signs this game in at embertide.gg, a website not run by RuneLite. "
-		+ "It receives your IP address and everything in the clips you upload.";
+	String CONNECT_WARNING = "Connecting sends your IP address to embertide.gg and links this game to your account. "
+		+ "RuneLite does not run this site. Clips you upload are saved to your account. Anyone with a clip link "
+		+ "can watch your gameplay and see your character name and any public chat you recorded.";
 
 	/** Set once the player has agreed to an upload or to connecting, after reading UPLOAD_WARNING or CONNECT_WARNING. */
 	@ConfigItem(keyName = "clipShareAgreed", name = "Upload agreed", description = "", hidden = true)
@@ -140,12 +153,18 @@ public interface EmbertideConfig extends Config
 		return false;
 	}
 
+	@ConfigItem(keyName = "clipShareAgreed", name = "", description = "")
+	void setClipShareAgreed(boolean agreed);
+
 	/** Set once the player has answered the side panel's question about recording on login. */
 	@ConfigItem(keyName = "loginChoiceMade", name = "Login choice made", description = "", hidden = true)
 	default boolean loginChoiceMade()
 	{
 		return false;
 	}
+
+	@ConfigItem(keyName = "loginChoiceMade", name = "", description = "")
+	void setLoginChoiceMade(boolean made);
 
 	@ConfigItem(
 		keyName = "recordHotkey",
@@ -171,8 +190,8 @@ public interface EmbertideConfig extends Config
 
 	@ConfigItem(
 		keyName = "clipShareHotkey",
-		name = "Link to last clip hotkey",
-		description = "A key that uploads your newest clip to embertide.gg and copies its link, as Get link in the side panel does.",
+		name = "Upload last clip hotkey",
+		description = "Upload your newest clip to embertide.gg and copy its link. If the link still works, just copy it.",
 		position = 8
 	)
 	default Keybind clipShareHotkey()
@@ -371,24 +390,45 @@ public interface EmbertideConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "clipShareEvery", name = "Make a link for every clip", description = "Upload each clip to embertide.gg as it is saved and copy a link that opens it. Party invitations are separate and always need your confirmation.", position = 10, section = CLIPS,
-		warning = EmbertideConfig.UPLOAD_WARNING + " Upload every clip you save?")
+	@ConfigItem(keyName = "clipShareEvery", name = "Upload every clip", position = 10, section = CLIPS,
+		description = "Upload each saved clip to embertide.gg and copy its link. Party invitations are separate and always need your confirmation.",
+		warning = "When enabled, each saved clip goes to embertide.gg, a site run independently of RuneLite.\n"
+			+ "The site receives your IP address, the clip, its title and filename. Anyone with the link can\n"
+			+ "see your character name, recorded public chat and any interface or clicks you include.\n"
+			+ "Learn more at " + SHARING_GUIDE)
 	default boolean clipShareEvery()
 	{
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipShareAsk", name = "Ask what each link shows", description = "Before a link is made from a clip that holds your game interface, ask whether the link shows it. When off, links follow Links show my game interface.", position = 11, section = CLIPS)
+	@ConfigItem(keyName = "clipShareAlwaysAsk", name = "Always ask before uploading", position = 11, section = CLIPS,
+		description = "Wait for your confirmation in the side panel before uploading any clip, even when Upload every clip is on.")
+	default boolean clipShareAlwaysAsk()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "clipShareAsk", name = "Ask about my interface", position = 12, section = CLIPS,
+		description = "Ask whether to share your game interface and clicks if the clip recorded either. "
+			+ "When this is off, use “Include my interface”.")
 	default boolean clipShareAsk()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "clipShareScreen", name = "Links show my game interface", description = "A link also shows your inventory and worn items, the interfaces you had open, the chatbox and your clicks, if the clip recorded them. Used by Make a link for every clip, and when Ask what each link shows is off.", position = 11, section = CLIPS)
+	@ConfigItem(keyName = "clipShareAsk", name = "", description = "")
+	void setClipShareAsk(boolean ask);
+
+	@ConfigItem(keyName = "clipShareScreen", name = "Include my interface", position = 13, section = CLIPS,
+		description = "Include your recorded inventory, equipment panel, open windows (including your bank), chatbox and clicks. "
+			+ "This applies to automatic uploads and any other upload without an interface question.")
 	default boolean clipShareScreen()
 	{
 		return true;
 	}
+
+	@ConfigItem(keyName = "clipShareScreen", name = "", description = "")
+	void setClipShareScreen(boolean include);
 
 	@ConfigItem(keyName = "clipBefore", name = "Seconds before", description = "How much of what led up to it a clip shows.", position = 7, section = CLIPS)
 	@Range(min = 5, max = 60)
