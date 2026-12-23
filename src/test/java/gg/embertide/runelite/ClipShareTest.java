@@ -80,7 +80,7 @@ public class ClipShareTest
 	{
 		List<Integer> progress = new ArrayList<>();
 		long before = System.currentTimeMillis();
-		ClipShare.Link link = share.upload(file, "My clip", "clip.gz", progress::add);
+		ClipShare.Link link = share.upload(file, "My clip", "clip.gz", 17.625, progress::add);
 		long started = link.expiresAt - java.time.Duration.ofDays(7).toMillis();
 		assertTrue(started >= before && started <= System.currentTimeMillis());
 		assertEquals(List.of(0, 99, 100), progress);
@@ -92,7 +92,7 @@ public class ClipShareTest
 		JsonObject target = begin.getAsJsonObject("target");
 		assertEquals(Set.of("client_id", "card", "owner_key_hash", "preview_token_hash"), target.keySet());
 		assertTrue(target.get("client_id").getAsString().startsWith("clip-"));
-		assertEquals(gson.fromJson("{\"game\":\"osrs\",\"source\":\"runelite-clip\",\"title\":\"My clip\",\"filename\":\"clip.gz\"}",
+		assertEquals(gson.fromJson("{\"game\":\"osrs\",\"source\":\"runelite-clip\",\"title\":\"My clip\",\"filename\":\"clip.gz\",\"duration_seconds\":17.625}",
 			JsonObject.class), target.get("card"));
 		String prefix = ClipShare.SITE + "/replay/r#claim=";
 		assertTrue(link.url.startsWith(prefix));
@@ -109,9 +109,11 @@ public class ClipShareTest
 		assertEquals(9000, status.expiresAt);
 		assertEquals(12, status.usedBytes);
 		assertEquals(8000000000L, status.quotaBytes);
-		ClipShare.Link link = share.upload(file, "Boss", "clip.gz", percent -> {});
+		ClipShare.Link link = share.upload(file, "Boss", "clip.gz", 10.75, percent -> {});
 		assertEquals(2, completions);
 		assertEquals(Set.of("client_id", "card"), uploads.get(0).getAsJsonObject("target").keySet());
+		JsonObject card = uploads.get(0).getAsJsonObject("target").getAsJsonObject("card");
+		assertEquals(10.75, card.get("duration_seconds").getAsDouble(), 0.0);
 		JsonObject copy = uploads.get(1);
 		assertEquals("share_copy", copy.get("kind").getAsString());
 		assertFalse(copy.has("content_sha256"));
@@ -122,10 +124,22 @@ public class ClipShareTest
 	}
 
 	@Test
+	public void unknownLengthsStayOffTheCard() throws IOException
+	{
+		for (double seconds : new double[] {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
+		{
+			share.upload(file, "Boss", "clip.gz", seconds, percent -> {});
+			JsonObject target = uploads.get(uploads.size() - 1).getAsJsonObject("target");
+			assertFalse(target.getAsJsonObject("card").has("duration_seconds"));
+		}
+	}
+
+	@Test
 	public void partyGrantUsesTheGuestPreviewOnly() throws IOException
 	{
 		ClipShare.Guest guest = share.party(file);
 		JsonObject target = uploads.get(0).getAsJsonObject("target");
+		assertFalse(target.getAsJsonObject("card").has("duration_seconds"));
 		assertEquals("party.e4d", target.getAsJsonObject("card").get("filename").getAsString());
 		assertEquals("Party replay", target.getAsJsonObject("card").get("title").getAsString());
 		assertEquals(ClipShare.hex(ClipShare.sha256(guest.preview.getBytes(UTF_8))), target.get("preview_token_hash").getAsString());
