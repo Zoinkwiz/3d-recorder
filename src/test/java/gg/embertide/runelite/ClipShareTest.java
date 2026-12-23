@@ -25,7 +25,7 @@ import org.junit.Test;
 public class ClipShareTest
 {
 	private static final String API = ClipShare.API + "/media/guest/";
-	private static final String STORAGE = "https://media.embertide.gg/part";
+	private static final String STORAGE = "https://embertide-media.s3.us-east-1.amazonaws.com/part?X-Amz-Signature=a%2Fb";
 	private final Gson gson = new Gson();
 	private final byte[] file = {1, 2, 3};
 	private final List<JsonObject> uploads = new ArrayList<>();
@@ -197,6 +197,32 @@ public class ClipShareTest
 		assertEquals(2, completions);
 		assertThrows(IOException.class, () -> client.share(file, "Boss", "clip.gz"));
 		assertEquals(3, completions);
+	}
+
+	@Test
+	public void clipsGoOnlyToEmbertidesOwnStorage() throws IOException
+	{
+		for (String host : ClipShare.STORAGE_HOSTS)
+		{
+			String url = "https://" + host + "/embertide-studio/rec/a/b.mccr.gz?partNumber=1&X-Amz-Signature=a%2Fb%3D";
+			assertEquals(url, ClipShare.storage(url));
+		}
+		String host = "embertide-media.s3.us-east-1.amazonaws.com";
+		for (String url : List.of("http://" + host + "/part", "https://" + host + ":8443/part", "https://user@" + host + "/part",
+			"https://" + host + "@example.com/part", "https://" + host + ".example.com/part", "https://other-" + host + "/part",
+			"https://s3.us-east-1.amazonaws.com/embertide-media/part", "https://other.s3.us-east-1.amazonaws.com/part",
+			"https://example.com/" + host, "https://127.0.0.1/part", "ftp://" + host + "/part", "part"))
+		{
+			ClipShare client = new ClipShare((method, to, headers, body) ->
+			{
+				assertEquals(url, "POST", method);
+				return to.equals(API + "uploads/u/parts") ? new ClipShare.Answer(200, "{\"url\":\"" + url + "\"}")
+					: respond(method, to, headers, body);
+			}, gson);
+			IOException error = assertThrows(url, IOException.class, () -> client.share(file, "Boss", "clip.gz"));
+			assertEquals("The service gave an upload address that is not Embertide's.", error.getMessage());
+		}
+		assertEquals(0, completions);
 	}
 
 	@Test

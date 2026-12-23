@@ -124,7 +124,7 @@ public class PartyReplayTest
 			assertTrue(json.contains("party.e4d"));
 			answer = "{'upload_id':'fixture','recording_id':'" + ID + "'}";
 		}
-		else if (url.endsWith("/parts")) answer = "{'url':'upload-part'}";
+		else if (url.endsWith("/parts")) answer = "{'url':'https://embertide-media.s3.us-east-1.amazonaws.com/part'}";
 		else if (url.endsWith("/complete")) answer = "{}";
 		else if (url.endsWith("/read"))
 		{

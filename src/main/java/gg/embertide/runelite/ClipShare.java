@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import lombok.AllArgsConstructor;
+import okhttp3.HttpUrl;
 
 /**
  * Uploads a clip to embertide.gg when the player requests it or turns on "Upload every clip".
@@ -31,6 +32,12 @@ final class ClipShare
 {
 	static final String API = "https://api.embertide.gg";
 	static final String SITE = "https://embertide.gg";
+	/**
+	 * Embertide's own storage, the only hosts a clip is sent to: the bucket in use, and the one that replaces it when
+	 * the service moves to its new AWS account.
+	 */
+	static final Set<String> STORAGE_HOSTS = Set.of("embertide-media.s3.us-east-1.amazonaws.com",
+		"embertide-prod-media-789165946529.s3.us-east-1.amazonaws.com");
 	/** The size of every part of an upload but the last. */
 	static final int PART = 6291456;
 	private static final Map<String, String> JSON = Collections.singletonMap("content-type", "application/json");
@@ -378,6 +385,18 @@ final class ClipShare
 		Map<String, String> headers;
 	}
 
+	/** The upload address the service gave, only when it is Embertide's own storage over HTTPS. */
+	static String storage(String url) throws IOException
+	{
+		HttpUrl parsed = HttpUrl.parse(url);
+		if (parsed == null || !parsed.isHttps() || parsed.port() != 443 || !STORAGE_HOSTS.contains(parsed.host())
+			|| !parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty())
+		{
+			throw new IOException("The service gave an upload address that is not Embertide's.");
+		}
+		return parsed.toString();
+	}
+
 	/** An empty request, or a successful response where only the HTTP status matters. */
 	private static final class Empty {}
 
@@ -396,8 +415,9 @@ final class ClipShare
 			PartRequest ask = new PartRequest(number, Base64.getEncoder().encodeToString(sha256(part)));
 			SignedPart signed = asDevice(path + "/parts", ask, SignedPart.class);
 			if (empty(signed.url)) { throw new IOException("The service gave no upload address."); }
+			String address = storage(signed.url);
 			Map<String, String> headers = signed.headers == null ? Collections.emptyMap() : signed.headers;
-			Answer stored = http.send("PUT", signed.url, headers, part);
+			Answer stored = http.send("PUT", address, headers, part);
 			if (stored.status != 200) { throw new IOException("The clip could not be stored (" + stored.status + ")."); }
 			progress.at((int) Math.min(99, 100L * Math.min(file.length, at + PART) / file.length));
 		}

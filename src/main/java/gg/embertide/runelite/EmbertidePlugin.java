@@ -1422,7 +1422,7 @@ public class EmbertidePlugin extends Plugin
 		}
 	}
 
-	/** One request for ClipShare, on RuneLite's own HTTP client. */
+	/** One request for ClipShare, on RuneLite's own HTTP client. A redirect is not followed: it could name another host. */
 	private ClipShare.Answer send(String method, String url, Map<String, String> headers, byte[] body) throws java.io.IOException
 	{
 		okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(url);
@@ -1433,7 +1433,8 @@ public class EmbertidePlugin extends Plugin
 			else { request.header(header.getKey(), header.getValue()); }
 		}
 		request.method(method, okhttp3.RequestBody.create(type == null ? null : okhttp3.MediaType.parse(type), body == null ? new byte[0] : body));
-		try (okhttp3.Response response = okHttpClient.newCall(request.build()).execute())
+		okhttp3.OkHttpClient direct = okHttpClient.newBuilder().followRedirects(false).followSslRedirects(false).build();
+		try (okhttp3.Response response = direct.newCall(request.build()).execute())
 		{
 			okhttp3.ResponseBody answer = response.body();
 			return new ClipShare.Answer(response.code(), answer == null ? "" : answer.string());
