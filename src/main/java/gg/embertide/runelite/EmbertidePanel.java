@@ -322,23 +322,28 @@ public final class EmbertidePanel extends PluginPanel
 			for (int i = clips.size() - 1; i >= 0; i--)
 			{
 				EmbertidePlugin.SavedFile file = clips.get(i);
-				files.add(clipRow(file, plugin.linkState(file.name), now));
+				files.add(clipCard(file, plugin.linkState(file.name), now));
+				files.add(Box.createVerticalStrut(6));
 			}
-			files.add(Box.createVerticalStrut(10));
+			files.add(Box.createVerticalStrut(6));
 		}
 		if (!current.isEmpty() || !saved.isEmpty())
 		{
 			files.add(heading("This session"));
 			if (!current.isEmpty())
 			{
-				files.add(row(partName(current, "Now"), "recording", null));
+				files.add(fitHeight(card(partName(current, "Now"), "recording")));
+				files.add(Box.createVerticalStrut(6));
 			}
 			int shown = 0;
 			for (int i = saved.size() - 1; i >= 0 && (allParts || shown < PARTS_SHOWN); i--, shown++)
 			{
 				EmbertidePlugin.SavedFile file = saved.get(i);
-				files.add(row(partName(file.name, "Part"), clock(file.seconds), () -> watch(file.name)));
-				partyActions(files, file);
+				JPanel card = card(partName(file.name, "Part"), clock(file.seconds));
+				card.add(clipLinks(file, null));
+				partyQuestion(card, file);
+				files.add(fitHeight(card));
+				files.add(Box.createVerticalStrut(6));
 			}
 			int hidden = saved.size() - shown;
 			if (hidden > 0)
@@ -427,147 +432,134 @@ public final class EmbertidePanel extends PluginPanel
 		}
 	}
 
-	private void partyActions(JPanel card, EmbertidePlugin.SavedFile file)
+	private boolean canShareWithParty()
 	{
-		if (partyView != null && partyView.stage == PartyReplay.Stage.IDLE)
-		{
-			if (file.name.equals(confirming))
-			{
-				PartyReplay.Audience audience = confirmed;
-				if (audience == null || audience.peers.isEmpty())
-				{
-					card.add(words("Join a RuneLite party with another player first. Both of you need this plugin.", ColorScheme.LIGHT_GRAY_COLOR));
-				}
-				else
-				{
-					int count = audience.peers.size();
-					card.add(words("Invite " + count + (count == 1 ? " other member?" : " other members?")
-						+ " Upload a copy to embertide.gg without your interface, clicks or any chat. This service is separate from RuneLite and receives your IP address."
-						+ " When you stop, we ask Embertide to delete the copy. It expires in 7 days. Viewers can keep copies.", ColorScheme.BRAND_ORANGE));
-					card.add(link("What does my party see?", () -> LinkBrowser.browse(EmbertideConfig.PARTY_GUIDE)));
-					JButton send = new JButton("Send invitation");
-					send.setAlignmentX(LEFT_ALIGNMENT);
-					send.addActionListener(e -> {
-						confirming = null;
-						plugin.shareParty(audience, file.name);
-						render();
-					});
-					card.add(send);
-				}
-				card.add(link("Cancel", () -> { confirming = null; render(); }));
-			}
-			else
-			{
-				card.add(link("Share with party", () -> {
-					PartyReplay replay = plugin.partyReplay();
-					if (replay == null) return;
-					confirming = file.name;
-					confirmed = replay.audience();
-					render();
-				}));
-			}
-		}
+		return partyView != null && partyView.stage == PartyReplay.Stage.IDLE;
 	}
 
-	/**
-	 * A clip's title and length, then its upload status and actions. Confirmation stays under the clip
-	 * in the panel so it never interrupts play.
-	 */
-	private JPanel clipRow(EmbertidePlugin.SavedFile file, ClipLinks.State state, long now)
+	/** What sharing with the party sends, asked in the clip's card once its Share with party is pressed. */
+	private void partyQuestion(JPanel card, EmbertidePlugin.SavedFile file)
+	{
+		if (!canShareWithParty() || !file.name.equals(confirming)) { return; }
+		card.add(Box.createVerticalStrut(8));
+		PartyReplay.Audience audience = confirmed;
+		if (audience == null || audience.peers.isEmpty())
+		{
+			card.add(words("Join a RuneLite party with another player first. Both of you need this plugin.", ColorScheme.LIGHT_GRAY_COLOR));
+			card.add(Box.createVerticalStrut(4));
+		}
+		else
+		{
+			int count = audience.peers.size();
+			card.add(words("Invite " + count + (count == 1 ? " other member?" : " other members?")
+				+ " Upload a copy to embertide.gg without your interface, clicks or any chat. This service is separate from RuneLite and receives your IP address."
+				+ " When you stop, we ask Embertide to delete the copy. It expires in 7 days. Viewers can keep copies.", ColorScheme.BRAND_ORANGE));
+			card.add(link("What does my party see?", () -> LinkBrowser.browse(EmbertideConfig.PARTY_GUIDE)));
+			card.add(Box.createVerticalStrut(6));
+			JButton send = new JButton("Send invitation");
+			send.setAlignmentX(LEFT_ALIGNMENT);
+			send.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, send.getPreferredSize().height));
+			send.addActionListener(e -> {
+				confirming = null;
+				plugin.shareParty(audience, file.name);
+				render();
+			});
+			card.add(send);
+			card.add(Box.createVerticalStrut(6));
+		}
+		card.add(link("Cancel", () -> { confirming = null; render(); }));
+	}
+
+	/** One clip or part: its name and length on a shade of its own, so everything under them reads as belonging to it. */
+	private static JPanel card(String name, String note)
 	{
 		JPanel card = new JPanel();
 		card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-		card.setOpaque(false);
+		card.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		card.setAlignmentX(LEFT_ALIGNMENT);
-		card.setBorder(BorderFactory.createEmptyBorder(2, 0, 6, 0));
-
-		JPanel top = new JPanel(new BorderLayout(6, 0));
-		top.setOpaque(false);
-		top.setAlignmentX(LEFT_ALIGNMENT);
-		JLabel title = new JLabel(file.title);
+		card.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+		JLabel title = new JLabel(name);
 		title.setForeground(Color.WHITE);
-		title.setToolTipText(file.title);
-		top.add(title, BorderLayout.CENTER);
-		JLabel length = new JLabel(clock(file.seconds));
-		length.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		top.add(length, BorderLayout.EAST);
-		fitHeight(top);
-		card.add(top);
+		title.setToolTipText(name);
+		JLabel detail = new JLabel(note);
+		detail.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		card.add(ends(title, detail));
+		return card;
+	}
 
-		JPanel line = new JPanel(new BorderLayout(6, 0));
-		line.setOpaque(false);
-		line.setAlignmentX(LEFT_ALIGNMENT);
-		JLabel meta = new JLabel(linkWords(state, now));
-		meta.setForeground(state.kind == ClipLinks.Kind.FAILED ? ColorScheme.PROGRESS_ERROR_COLOR
-			: state.kind == ClipLinks.Kind.READY ? ColorScheme.PROGRESS_COMPLETE_COLOR : ColorScheme.MEDIUM_GRAY_COLOR);
-		meta.setToolTipText(state.kind == ClipLinks.Kind.FAILED ? state.reason
-			: state.kind == ClipLinks.Kind.READY ? "Anyone with the link can watch until "
-				+ DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(state.expiresAt)) + "." : null);
-		line.add(meta, BorderLayout.CENTER);
-		JPanel actions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0));
-		actions.setOpaque(false);
+	/** What can be done with the recording itself; upload is null where a link does not apply or has a line of its own. */
+	private JPanel clipLinks(EmbertidePlugin.SavedFile file, JLabel upload)
+	{
 		JLabel open = link("Watch", () -> watch(file.name));
 		open.setToolTipText("Watch in a floating window.");
-		actions.add(open);
-		Runnable share = () -> plugin.shareClip(file.name, file.title);
-		switch (state.kind)
-		{
-			case READY:
-				JLabel copy = link("Copy", () -> plugin.copyExistingLink(file.name, file.title));
-				copy.setToolTipText("Copies its link again.");
-				actions.add(copy);
-				JLabel browse = link("View link", () -> plugin.openLink(file.name));
-				browse.setToolTipText("Opens the link in your browser, the way others see it.");
-				actions.add(browse);
-				break;
-			case FAILED:
-				JLabel retry = link("Retry", share);
-				retry.setToolTipText(state.reason == null ? "Try the upload again." : state.reason);
-				actions.add(retry);
-				break;
-			case CHECKING:
-			case UPLOADING:
-			case ASKING:
-				break;
-			default:
-				JLabel upload = link("Upload", share);
-				upload.setToolTipText("Uploads this clip to embertide.gg and copies a link anyone can open.");
-				actions.add(upload);
-		}
-		line.add(actions, BorderLayout.EAST);
-		fitHeight(line);
-		card.add(line);
-		partyActions(card, file);
-		if (state.kind == ClipLinks.Kind.ASKING) { card.add(question(file, state)); }
+		JLabel party = !canShareWithParty() || file.name.equals(confirming) ? null : link("Share with party", () -> {
+			PartyReplay replay = plugin.partyReplay();
+			if (replay == null) return;
+			confirming = file.name;
+			confirmed = replay.audience();
+			render();
+		});
+		return links(open, upload, party);
+	}
+
+	/**
+	 * A clip's card: the clip and what to do with it, then its link and what to do with that. Confirmation stays in
+	 * the card so it never interrupts play.
+	 */
+	private JPanel clipCard(EmbertidePlugin.SavedFile file, ClipLinks.State state, long now)
+	{
+		JPanel card = card(file.title, clock(file.seconds));
+		JLabel upload = link("Upload", () -> plugin.shareClip(file.name, file.title));
+		upload.setToolTipText("Uploads this clip to embertide.gg and copies a link anyone can open.");
+		boolean noLink = state.kind == ClipLinks.Kind.NONE;
+		card.add(clipLinks(file, noLink ? upload : null));
+		partyQuestion(card, file);
+		if (noLink) { return fitHeight(card); }
+
+		card.add(Box.createVerticalStrut(6));
+		boolean ready = state.kind == ClipLinks.Kind.READY, failed = state.kind == ClipLinks.Kind.FAILED;
+		JLabel meta = new JLabel((ready ? "Link · " : "") + linkWords(state, now));
+		meta.setForeground(failed ? ColorScheme.PROGRESS_ERROR_COLOR
+			: ready ? ColorScheme.PROGRESS_COMPLETE_COLOR : ColorScheme.LIGHT_GRAY_COLOR);
+		meta.setToolTipText(failed ? state.reason : ready ? "Anyone with the link can watch until "
+			+ DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(state.expiresAt)) + "." : null);
+		JLabel action = null;
 		// A link made without an account: only its uploader can save it to an account or take it down.
-		ClipLinks.Kept kept = state.kind == ClipLinks.Kind.READY ? plugin.keptLink(file.name) : null;
-		if (kept != null && kept.ownerKey != null)
+		ClipLinks.Kept kept = ready ? plugin.keptLink(file.name) : null;
+		boolean own = kept != null && kept.ownerKey != null, sure = own && file.name.equals(deleting);
+		if (state.kind == ClipLinks.Kind.EXPIRED) { action = upload; }
+		else if (failed)
 		{
-			JPanel more = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0));
-			more.setOpaque(false);
-			more.setAlignmentX(LEFT_ALIGNMENT);
-			JLabel save = link("Save to account", () -> plugin.saveToAccount(file.name));
-			save.setToolTipText("Opens the link with the option to keep the clip in your Embertide account.");
-			if (file.name.equals(deleting))
-			{
-				JLabel sure = new JLabel("Delete the link for everyone?");
-				sure.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-				more.add(sure);
-				more.add(link("Delete", () -> { deleting = null; plugin.deleteLink(file.name, file.title); render(); }));
-				more.add(link("Keep", () -> { deleting = null; render(); }));
-			}
-			else
-			{
-				more.add(save);
-				JLabel delete = link("Delete", () -> { deleting = file.name; render(); });
-				delete.setToolTipText("Takes the upload down now, so the link stops working. The clip stays on this computer.");
-				more.add(delete);
-			}
-			fitHeight(more);
-			card.add(more);
+			action = link("Retry", () -> plugin.shareClip(file.name, file.title));
+			action.setToolTipText(state.reason == null ? "Try the upload again." : state.reason);
 		}
-		card.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, card.getPreferredSize().height));
-		return card;
+		else if (own && !sure)
+		{
+			action = link("Delete", () -> { deleting = file.name; render(); });
+			action.setToolTipText("Takes the upload down now, so the link stops working. The clip stays on this computer.");
+		}
+		card.add(ends(meta, action));
+		if (sure)
+		{
+			JLabel ask = new JLabel("Delete the link for everyone?");
+			ask.setForeground(Color.WHITE);
+			ask.setAlignmentX(LEFT_ALIGNMENT);
+			card.add(ask);
+			card.add(links(link("Delete", () -> { deleting = null; plugin.deleteLink(file.name, file.title); render(); }),
+				link("Keep", () -> { deleting = null; render(); })));
+		}
+		else if (ready)
+		{
+			JLabel copy = link("Copy", () -> plugin.copyExistingLink(file.name, file.title));
+			copy.setToolTipText("Copies its link again.");
+			JLabel browse = link("View link", () -> plugin.openLink(file.name));
+			browse.setToolTipText("Opens the link in your browser, the way others see it.");
+			JLabel save = own ? link("Save to account", () -> plugin.saveToAccount(file.name)) : null;
+			if (save != null) { save.setToolTipText("Opens the link with the option to keep the clip in your Embertide account."); }
+			card.add(links(copy, browse, save));
+		}
+		if (state.kind == ClipLinks.Kind.ASKING) { card.add(question(file, state)); }
+		return fitHeight(card);
 	}
 
 	/** The warning and interface choice share a single confirmation. */
@@ -576,8 +568,8 @@ public final class EmbertidePanel extends PluginPanel
 		JPanel box = new JPanel();
 		box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
 		box.setAlignmentX(LEFT_ALIGNMENT);
-		box.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		box.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+		box.setOpaque(false);
+		box.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
 		if (!plugin.uploadAgreed())
 		{
 			box.add(words(EmbertideConfig.UPLOAD_WARNING, ColorScheme.BRAND_ORANGE));
@@ -634,7 +626,7 @@ public final class EmbertidePanel extends PluginPanel
 	/** Wrapped words; a width in the HTML gives the label its wrapped height up front, which the row's fixed height needs. */
 	private static JLabel words(String text, java.awt.Color colour)
 	{
-		JLabel words = new JLabel("<html><body style='width:165px'>" + text + "</body></html>");
+		JLabel words = new JLabel("<html><body style='width:155px'>" + text + "</body></html>");
 		if (colour != null) { words.setForeground(colour); }
 		words.setAlignmentX(LEFT_ALIGNMENT);
 		return words;
@@ -656,37 +648,40 @@ public final class EmbertidePanel extends PluginPanel
 		return link("What gets shared?", () -> LinkBrowser.browse(EmbertideConfig.SHARING_GUIDE));
 	}
 
-	/** BoxLayout stretches a row to the height it is given; one line is all it needs. */
-	private static void fitHeight(JPanel row)
+	/** BoxLayout stretches a row or card to the height it is given; its own height is all it needs. */
+	private static JPanel fitHeight(JPanel panel)
 	{
-		row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+		panel.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, panel.getPreferredSize().height));
+		return panel;
 	}
 
-	private static JPanel row(String name, String note, Runnable watch)
+	/** One line with a label at its left edge and, when there is one, another at its right. */
+	private static JPanel ends(JLabel left, JLabel right)
 	{
-		JPanel row = new JPanel(new BorderLayout(6, 0));
-		row.setOpaque(false);
-		row.setAlignmentX(LEFT_ALIGNMENT);
-		row.setBorder(BorderFactory.createEmptyBorder(1, 0, 3, 0));
-		JLabel label = new JLabel(name);
-		label.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		label.setToolTipText(name);
-		row.add(label, BorderLayout.CENTER);
-		JPanel right = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0));
-		right.setOpaque(false);
-		JLabel detail = new JLabel(note);
-		detail.setForeground(ColorScheme.MEDIUM_GRAY_COLOR);
-		right.add(detail);
-		if (watch != null)
+		JPanel line = new JPanel(new BorderLayout(6, 0));
+		line.setOpaque(false);
+		line.setAlignmentX(LEFT_ALIGNMENT);
+		line.add(left, BorderLayout.CENTER);
+		if (right != null) { line.add(right, BorderLayout.EAST); }
+		return fitHeight(line);
+	}
+
+	/** One line of links from the left edge, leaving out any that are null. */
+	private static JPanel links(JLabel... links)
+	{
+		JPanel line = new JPanel();
+		line.setLayout(new BoxLayout(line, BoxLayout.X_AXIS));
+		line.setOpaque(false);
+		line.setAlignmentX(LEFT_ALIGNMENT);
+		for (JLabel link : links)
 		{
-			JLabel open = link("Watch", watch);
-			open.setToolTipText("Watch in a floating window.");
-			right.add(open);
+			if (link == null) { continue; }
+			if (line.getComponentCount() > 0) { line.add(Box.createHorizontalStrut(10)); }
+			// Underlined words are HTML, which would otherwise stretch to share the line.
+			link.setMaximumSize(link.getPreferredSize());
+			line.add(link);
 		}
-		row.add(right, BorderLayout.EAST);
-		// BoxLayout stretches a row to the height it is given; one line is all it needs.
-		row.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
-		return row;
+		return fitHeight(line);
 	}
 
 	private static JLabel studioLink(String label)
