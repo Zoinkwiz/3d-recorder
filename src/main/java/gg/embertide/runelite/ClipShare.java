@@ -212,6 +212,7 @@ final class ClipShare
 		final String game = "osrs";
 		final String source = "runelite-clip";
 		final String filename;
+		@SerializedName("duration_seconds") final Double durationSeconds;
 	}
 
 	private interface UploadTarget {}
@@ -254,7 +255,7 @@ final class ClipShare
 	/** Upload the clip and answer its link. Blocks; call it off the client thread. */
 	synchronized String share(byte[] file, String title, String fileName) throws IOException
 	{
-		return upload(file, title, fileName, percent -> { }).url;
+		return upload(file, title, fileName, 0, percent -> { }).url;
 	}
 
 	/**
@@ -263,11 +264,12 @@ final class ClipShare
 	 * saves it to an account, deletes it or renames it. Connected (`connected()`), it is kept in the account and the
 	 * link is the account's own share link.
 	 */
-	synchronized Link upload(byte[] file, String title, String fileName, Progress progress) throws IOException
+	synchronized Link upload(byte[] file, String title, String fileName, double seconds, Progress progress) throws IOException
 	{
 		if (file.length == 0) { throw new IOException("The clip is empty."); }
 		long started = System.currentTimeMillis();
-		Card card = new Card(clip(title, 200), clip(fileName, 255));
+		Card card = new Card(clip(title, 200), clip(fileName, 255),
+			Double.isFinite(seconds) && seconds > 0 ? seconds : null);
 		if (connected)
 		{
 			Archive target = new Archive(clientId(), card);
@@ -296,7 +298,7 @@ final class ClipShare
 	synchronized Guest party(byte[] file) throws IOException
 	{
 		if (devices != null || connected) { throw new IOException("Party sharing requires a separate guest device."); }
-		return guest(new Card("Party replay", "party.e4d"), file, ignored -> { });
+		return guest(new Card("Party replay", "party.e4d", null), file, ignored -> { });
 	}
 
 	private Guest guest(Card card, byte[] file, Progress progress) throws IOException

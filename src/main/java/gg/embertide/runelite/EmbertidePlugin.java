@@ -1164,13 +1164,14 @@ public class EmbertidePlugin extends Plugin
 	{
 		if (!screen) { file = ClipShare.withoutScreen(file, gson); }
 		ClipShare share = share(from);
-		ClipShare.Link link = share.upload(file, title, name,
+		double seconds = secondsOf(name);
+		ClipShare.Link link = share.upload(file, title, name, seconds,
 			percent ->
 			{
 				links.uploading(name, percent);
 				toast.hold("Uploading clip… " + percent + "%", ClipToast.AMBER);
 			});
-		links.ready(new ClipLinks.Kept(name, title, secondsOf(name), link.url, link.expiresAt, link.recordingId, link.ownerKey));
+		links.ready(new ClipLinks.Kept(name, title, seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey));
 		keepLinks(from);
 		copyLink(link.url, title);
 		if (share.connected()) { refreshAccount(); }
