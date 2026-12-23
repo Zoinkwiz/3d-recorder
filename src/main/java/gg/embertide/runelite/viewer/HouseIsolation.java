@@ -121,9 +121,9 @@ final class HouseIsolation implements RenderCallback, AutoCloseable
 			return false;
 		}
 		// TileObject's documented hash layout puts entity type in bits 16..18. Static house objects are type 2;
-		// anything else on a tile (RuneLite projections, temporary objects) keeps its draw path.
+		// anything else on a tile (players, NPCs, items, RuneLite projections, temporary objects) keeps its draw path.
 		int type = (int) (object.getHash() >>> 16 & 7);
-		return !(type >= 1 && type <= 4);
+		return type != 2;
 	}
 
 	@Override public void close()
