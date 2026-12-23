@@ -507,7 +507,7 @@ public final class EmbertidePanel extends PluginPanel
 		JPanel actions = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 6, 0));
 		actions.setOpaque(false);
 		JLabel open = link("Watch", () -> watch(file.name));
-		open.setToolTipText("Watch in a floating window or in your house.");
+		open.setToolTipText("Watch in a floating window.");
 		actions.add(open);
 		Runnable share = () -> plugin.shareClip(file.name, file.title);
 		switch (state.kind)
@@ -680,7 +680,7 @@ public final class EmbertidePanel extends PluginPanel
 		if (watch != null)
 		{
 			JLabel open = link("Watch", watch);
-			open.setToolTipText("Watch in a floating window or in your house.");
+			open.setToolTipText("Watch in a floating window.");
 			right.add(open);
 		}
 		row.add(right, BorderLayout.EAST);

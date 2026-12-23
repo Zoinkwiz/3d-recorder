@@ -33,7 +33,7 @@ final class ReplayBoat implements Recording.Timed, GroundRows.Sink
 	{
 		if (entry == null) return;
 		if (plane > 0 && (deck < 0 || plane < deck)) deck = plane;
-		tiles.add(new Terrain.Tile(x, y, plane, entry, new double[4], true));
+		tiles.add(new Terrain.Tile(x, y, plane, entry, new double[4]));
 	}
 
 	@Override

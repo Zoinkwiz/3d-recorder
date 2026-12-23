@@ -21,54 +21,29 @@ import gg.embertide.runelite.viewer.Definitions.ObjectDef;
 /** Client-thread model builder over the client's own config and models. Every model being edited has private arrays. */
 final class CacheModels
 {
+	private static final int MAX_MODELS = 1024, MAX_OBJECTS = 8192;
 	private final Client client;
-	private final Map<String, Model> models;
-	private final Map<Integer, ObjectDef> objects = lru(ReplayRenderer.MAX_OBJECT_LIMIT);
+	private final Map<String, Model> models = lru(MAX_MODELS);
+	private final Map<Integer, ObjectDef> objects = lru(MAX_OBJECTS);
 	private final Map<Integer, ItemDef> items = lru(1024);
 	private final Map<Integer, KitDef> kits = lru(512);
 	private final Map<Integer, NpcDef> npcs = lru(512);
 	private final Map<Integer, Definitions.UnderlayDef> underlays = new HashMap<>();
 	private final Map<Integer, Definitions.OverlayDef> overlays = new HashMap<>();
-	private final TerrainModels terrainModels;
 	private final Map<String, Long> retryAfter = lru(2048);
-	private final Map<String, Boolean> emptyModels = lru(ReplayRenderer.MAX_OBJECT_LIMIT);
+	private final Map<String, Boolean> emptyModels = lru(MAX_OBJECTS);
 	private int buildsRemaining;
 	private boolean deferred;
 	private String lastProblem = "";
 
 	CacheModels(Client client)
 	{
-		this(client, ReplayRenderer.MAX_OBJECT_LIMIT + 256);
-	}
-
-	CacheModels(Client client, int capacity)
-	{
-		models = lru(capacity);
 		this.client = client;
-		terrainModels = new TerrainModels(client);
 	}
 
-	void beginTick() { beginTick(8); }
 	void beginTick(int limit) { buildsRemaining = limit; deferred = false; }
 	boolean deferred() { return deferred; }
 	String lastProblem() { return lastProblem; }
-	int emptyModelCount() { return emptyModels.size(); }
-	int mismatchedGround() { return terrainModels.mismatched(); }
-
-	void clear()
-	{
-		models.clear();
-		objects.clear();
-		items.clear();
-		kits.clear();
-		npcs.clear();
-		underlays.clear();
-		overlays.clear();
-		terrainModels.clear();
-		retryAfter.clear();
-		emptyModels.clear();
-		lastProblem = "";
-	}
 
 	int npcId(Recording.Actor actor, Recording.Sample sample, Recording.Appearance appearance)
 	{
@@ -190,8 +165,6 @@ final class CacheModels
 		return "object:" + object.id + ":" + object.type + ":" + object.orientation;
 	}
 
-	boolean emptyScenery(Recording.Scenery object) { return emptyModels.containsKey(sceneryKey(object)); }
-
 	private Model npc(int id)
 	{
 		NpcDef d = definition(npcs, Definitions.NPC, id, Definitions::npc);
@@ -201,7 +174,7 @@ final class CacheModels
 			return null;
 		}
 		paint(data, d.recolorFrom, d.recolorTo, d.retextureFrom, d.retextureTo, d.fullRecolor);
-		// Native NPC resize is applied after animation in ReplayObject.
+		// Native NPC resize is applied after animation, in ReplayMesh.
 		return data.light(64 + d.ambient, 850 + d.contrast, -30, -50, -30);
 	}
 
@@ -295,19 +268,6 @@ final class CacheModels
 		ModelData data = client.mergeModels(parts.toArray(new ModelData[0]));
 		BodyColors.apply(data, a.colors);
 		return data.light(64, 850, -30, -50, -30);
-	}
-
-	Model groundPatch(List<Terrain.Tile> tiles, double originX, double originY, double originHeight)
-	{
-		try
-		{
-			return terrainModels.patch(tiles, originX, originY, originHeight);
-		}
-		catch (RuntimeException e)
-		{
-			lastProblem = "Ground reconstruction unavailable: " + e.getMessage();
-			return null;
-		}
 	}
 
 	/** Builds a floor from snapshot cells for a scene without osrs.ground rows, once the client's config is readable. */

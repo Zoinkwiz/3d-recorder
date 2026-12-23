@@ -4,8 +4,8 @@ Records your session as a 3D replay. Afterwards you can fly a camera round
 it from any angle, change the look, and cut clips of your play, either in
 your browser at [embertide.gg/studio](https://embertide.gg/studio/) or in
 the [Embertide](https://embertide.gg/) app. No account needed for the browser
-version. You can also watch a recording in RuneLite, in a floating window
-or in your player-owned house. See [what Embertide does for Old School RuneScape](https://embertide.gg/games/old-school-runescape).
+version. You can also watch a recording in RuneLite, in a floating
+window. See [what Embertide does for Old School RuneScape](https://embertide.gg/games/old-school-runescape).
 
 View your recordings:
 
@@ -88,6 +88,9 @@ slot is missing. Walkers and the recorded player stay visible.
 The window limits how much it draws in busy areas. For editing, more camera options
 and sharing, **Open Studio** opens [embertide.gg/studio](https://embertide.gg/studio/).
 
+A recording saves the ground as you saw it. If one holds the floor only near
+where you walked, or no floor at all, the panel says which.
+
 ### Watch with your RuneLite party
 
 1. Join the same RuneLite party. Use matching recorder builds so the host
@@ -114,37 +117,10 @@ still present can request the clip. To include someone who joined later,
 **Stop sharing** and invite the party again. Leaving the party or closing
 the host's window also ends sharing. The size limit is 32 MiB per file.
 
-### Watch in your house
-
-1. With a recording open, change **Floating window** to **In my house** in
-   **Watch**. Choose **Miniature** for a diorama or **Life size** to stand
-   among the recorded figures. Switch back to **Floating window** at any
-   time to remove the projection and keep watching.
-2. Go into your house, ideally an open garden or an empty room.
-3. Press **Place here**, or hold Shift or Ctrl, right-click a floor tile and
-   choose **Place Embertide replay**. Then play, pause, scrub, change the speed or rotate it.
-
-The size of the miniature, how much of the area it shows, the floors, the
-object limit, its height above the floor and when the right-click option
-shows are in the plugin's settings,
-under **Watching in your house**.
-
-Only you can see it. The recorded figures and scenery are pictures: they
-can't be clicked, don't block anyone, and your house still decides where you
-can walk. **Hide surroundings** (on by default) hides your house's floor and
-objects while the replay is placed, so the replay is clear, and puts them back
-when you press **Clear**, leave the house or log out. Other players, pets and
-NPCs stay as they are. It works with RuneLite's GPU
-plugin and 117 HD; with other renderers the panel says so, and you can untick
-it to watch with the house showing.
-
-A recording saves the ground as you saw it. If one holds the floor only near
-where you walked, or no floor at all, the panel says which.
-
 ## What the plugin shows in game
 
-Both views play saved recordings. They show the recorded figures, scenery
-and ground. They leave out prayers, hits, health bars, interfaces, chat and
+The floating window plays saved recordings. It shows the recorded figures,
+scenery and ground. It leaves out prayers, hits, health bars, interfaces, chat and
 clicks. The plugin adds no information about live players or NPCs.
 
 ## What is recorded

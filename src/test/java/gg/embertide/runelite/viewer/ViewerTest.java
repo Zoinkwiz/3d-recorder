@@ -8,17 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import javax.swing.JComboBox;
 import javax.swing.JSlider;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
-import net.runelite.api.IndexDataBase;
-import net.runelite.api.Model;
-import net.runelite.api.ModelData;
-import net.runelite.api.Player;
-import net.runelite.api.WorldView;
-import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.input.MouseManager;
@@ -142,21 +135,10 @@ public class ViewerTest
 	}
 
 	@Test
-	public void watchOpensOutsideTheHouseAndCanSwitchBackAndForth() throws Exception
+	public void watchPlaysInTheWindowAndAddsNothingToTheGame() throws Exception
 	{
 		watch(GameState.LOGGED_IN);
 		assertTrue(visible());
-		viewer.houseMode(true);
-		next();
-		assertFalse(visible());
-		viewer.placeHere();
-		next();
-		assertFalse(visible());
-		viewer.houseMode(false);
-		next();
-		assertTrue(visible());
-		viewer.houseMode(true);
-		next();
 		load();
 		assertTrue(visible());
 		verify(client, never()).registerRuneLiteObject(any());
@@ -164,43 +146,7 @@ public class ViewerTest
 	}
 
 	@Test
-	public void onlyHouseModePlacesObjectsAndSwitchingBackRemovesThem() throws Exception
-	{
-		WorldView house = mock(WorldView.class);
-		when(house.isInstance()).thenReturn(true);
-		when(house.getInstanceTemplateChunks()).thenReturn(new int[][][]{{{54320000}}});
-		when(client.getTopLevelWorldView()).thenReturn(house);
-		Player player = mock(Player.class);
-		when(client.getLocalPlayer()).thenReturn(player);
-		LocalPoint anchor = new LocalPoint(4096, 4096, house);
-		when(player.getLocalLocation()).thenReturn(anchor);
-		IndexDataBase config = mock(IndexDataBase.class);
-		ModelData data = mock(ModelData.class);
-		when(client.getIndexConfig()).thenReturn(config);
-		when(config.loadData(Definitions.NPC, 7)).thenReturn(new byte[]{1, 1, 0, 9, 0});
-		when(client.loadModelData(9)).thenReturn(data);
-		when(client.mergeModels(data)).thenReturn(data);
-		Model model = FloatingSceneTest.triangle();
-		when(data.light(64, 850, -30, -50, -30)).thenReturn(model);
-		watch(GameState.LOGGED_IN);
-		verify(client, never()).registerRuneLiteObject(any());
-		viewer.houseMode(true);
-		next();
-		viewer.hideSurroundings(false);
-		next();
-		viewer.placeHere();
-		next();
-		ArgumentCaptor<ReplayObject> placed = ArgumentCaptor.forClass(ReplayObject.class);
-		verify(client).registerRuneLiteObject(placed.capture());
-		assertFalse(visible());
-		viewer.houseMode(false);
-		next();
-		verify(client).removeRuneLiteObject(placed.getValue());
-		assertTrue(visible());
-	}
-
-	@Test
-	public void watchTabDefaultsToTheWindowAndKeepsThePlayheadAcrossViews() throws Exception
+	public void watchTabKeepsThePlayheadWhenTheWindowCloses() throws Exception
 	{
 		WatchPanel[] panel = new WatchPanel[1];
 		SwingUtilities.invokeAndWait(() -> panel[0] = (WatchPanel) viewer.panel());
@@ -208,25 +154,16 @@ public class ViewerTest
 		watch(GameState.LOGGED_IN);
 		viewer.scrub(90);
 		next();
-		SwingUtilities.invokeAndWait(() ->
-		{
-			JComboBox<?> mode = component(panel[0], JComboBox.class);
-			assertEquals("Floating window", mode.getSelectedItem());
-			assertEquals(5000, component(panel[0], JSlider.class).getValue());
-			mode.setSelectedIndex(1);
-		});
+		SwingUtilities.invokeAndWait(() -> assertEquals(5000, component(panel[0], JSlider.class).getValue()));
+		viewer.clear();
 		next();
 		assertFalse(visible());
-		SwingUtilities.invokeAndWait(() ->
-		{
-			JComboBox<?> mode = component(panel[0], JComboBox.class);
-			assertEquals("In my house", mode.getSelectedItem());
-			assertEquals(5000, component(panel[0], JSlider.class).getValue());
-			mode.setSelectedIndex(0);
-		});
+		SwingUtilities.invokeAndWait(() -> assertEquals(5000, component(panel[0], JSlider.class).getValue()));
+		viewer.showWindow();
 		next();
 		assertTrue(visible());
-		SwingUtilities.invokeAndWait(() -> assertEquals(5000, component(panel[0], JSlider.class).getValue()));
+		// Reopening resumes play, so the playhead is at or just past where it was.
+		assertEquals(90, viewer.seconds(), 1);
 	}
 
 	private static <T> T component(WatchPanel panel, Class<T> type)
@@ -275,7 +212,6 @@ public class ViewerTest
 	public void stop() throws Exception
 	{
 		viewer.shutDown();
-		next();
 		assertFalse(visible());
 		verify(mouse).unregisterMouseListener(window);
 		verify(mouse).unregisterMouseWheelListener(window);

@@ -78,16 +78,13 @@ final class Terrain implements GroundRows.Sink
 		return block != null && block.bridge[index(x, y)];
 	}
 
-	Tile tile(int x, int y, int plane) { return tile(x, y, plane, false); }
-
-	/** physicalPlane reads the map plane itself, without moving a bridge up to the plane it is drawn on. */
-	Tile tile(int x, int y, int plane, boolean physicalPlane)
+	Tile tile(int x, int y, int plane)
 	{
 		if (plane < 0 || plane > 3)
 		{
 			return null;
 		}
-		int p = mapPlane(x, y, plane, physicalPlane);
+		int p = mapPlane(x, y, plane, false);
 		Block block = block(p, x, y, false);
 		int[] entry = block == null ? null : block.tiles[index(x, y)];
 		if (entry == null)
@@ -102,12 +99,15 @@ final class Terrain implements GroundRows.Sink
 				return null;
 			}
 		}
-		return new Tile(x, y, plane, entry, heights, physicalPlane);
+		return new Tile(x, y, plane, entry, heights);
 	}
 
 	double height(int x, int y, int plane) { return height(x, y, plane, false); }
 
-	/** Corner height, up positive, or NaN where nothing was recorded. */
+	/**
+	 * Corner height, up positive, or NaN where nothing was recorded. physicalPlane reads the map plane itself, without
+	 * moving a bridge up to the plane it is drawn on.
+	 */
 	double height(int x, int y, int plane, boolean physicalPlane)
 	{
 		if (plane < 0 || plane > 3)
@@ -173,9 +173,8 @@ final class Terrain implements GroundRows.Sink
 		final int x, y, plane;
 		final int[] entry;
 		final double[] heights;
-		final boolean physicalPlane;
-		Tile(int x, int y, int plane, int[] entry, double[] heights, boolean physicalPlane)
-		{ this.x = x; this.y = y; this.plane = plane; this.entry = entry; this.heights = heights; this.physicalPlane = physicalPlane; }
+		Tile(int x, int y, int plane, int[] entry, double[] heights)
+		{ this.x = x; this.y = y; this.plane = plane; this.entry = entry; this.heights = heights; }
 		boolean paint() { return entry[0] == 0; }
 		int shape() { return entry[0]; }
 		int rotation() { return paint() ? 0 : entry[1]; }

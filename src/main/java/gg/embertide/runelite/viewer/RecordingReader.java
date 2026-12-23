@@ -134,7 +134,7 @@ final class RecordingReader
 							crowd.clear();
 							recording.scenes.add(scene);
 						}
-						// Both viewers leave out prayers, hits, interfaces and chat.
+						// The viewer leaves out prayers, hits, interfaces and chat.
 						else if (!RowTypes.NOT_SHOWN_IN_GAME.contains(type))
 						{
 							parse(recording, scene, type, str(row, "user_id", "player"), t, p);

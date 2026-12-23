@@ -14,6 +14,8 @@ import net.runelite.api.TextureProvider;
 /** Client-thread side of the window. Keep a moving neighbourhood, even for a multi-hour recording. */
 final class FloatingScene
 {
+	private static final String NO_GROUND = "No ground in this recording, so only figures and objects are shown.";
+	private static final String PARTIAL_GROUND = "This recording saved the floor only near where you walked.";
 	private static final int MAX_ACTORS = 48, MAX_OBJECTS = 768;
 	private static final long MESH_BUDGET = 24L * 1024 * 1024;
 	private final Client client;
@@ -35,7 +37,7 @@ final class FloatingScene
 	FloatingScene(Client client)
 	{
 		this.client = client;
-		models = new CacheModels(client, 1024);
+		models = new CacheModels(client);
 	}
 
 	String status() { return status; }
@@ -124,7 +126,8 @@ final class FloatingScene
 		status = frame.actors.size() + (frame.actors.size() == 1 ? " actor · " : " actors · ")
 			+ frame.scenery.size() + (frame.scenery.size() == 1 ? " object" : " objects")
 			+ (pending > 0 ? " · Loading nearby models" : "")
-			+ (!scene.terrain.recorded() ? "\n" + ReplayRenderer.NO_GROUND : scene.terrain.sampled ? "\n" + ReplayRenderer.PARTIAL_GROUND : "")
+			+ (!scene.terrain.recorded() ? "\n" + NO_GROUND : scene.terrain.sampled ? "\n" + PARTIAL_GROUND : "")
+			+ (scene.terrain.truncated ? "\nPart of the ground was too large to load." : "")
 			+ (models.lastProblem().isEmpty() ? "" : "\n" + models.lastProblem());
 		return frame;
 	}
@@ -209,15 +212,15 @@ final class FloatingScene
 			ReplayActors.Figure at = visible.get(i == 0 ? 0 : 1 + (cursor + i - 1) % (count - 1));
 			Recording.Sample sample = at.sample;
 			int npc = at.npc;
-			Animation action = ReplayObject.load(client, sample.animation);
+			Animation action = ReplayAnimation.load(client, sample.animation);
 			Model base = models.actor(at.appearance, npc, action);
 			if (base == null)
 			{
 				continue;
 			}
-			Animation pose = ReplayObject.load(client, sample.pose);
-			ReplayMesh mesh = mesh(at.actor, base, action, ReplayObject.frameAt(action, sample.frame, time - sample.frameStart),
-				pose, ReplayObject.frameAt(pose, 0, time - sample.poseStart),
+			Animation pose = ReplayAnimation.load(client, sample.pose);
+			ReplayMesh mesh = mesh(at.actor, base, action, ReplayAnimation.frameAt(action, sample.frame, time - sample.frameStart),
+				pose, ReplayAnimation.frameAt(pose, 0, time - sample.poseStart),
 				npc < 0 ? 128 : models.npcWidth(npc), npc < 0 ? 128 : models.npcHeight(npc));
 			if (mesh != null)
 			{
@@ -261,9 +264,9 @@ final class FloatingScene
 		if (base == null) return;
 		Definitions.ObjectDef def = models.definition(object.id);
 		int id = object.animation >= 0 ? object.animation : def == null ? -1 : def.animation;
-		Animation animation = ReplayObject.load(client, id);
+		Animation animation = ReplayAnimation.load(client, id);
 		ReplayMesh mesh = mesh(animation == null ? base : object, base, animation,
-			ReplayObject.frameAt(animation, 0, time - object.animationStart), null, 0, 128, 128);
+			ReplayAnimation.frameAt(animation, 0, time - object.animationStart), null, 0, 128, 128);
 		if (mesh == null) return;
 		faces += mesh.faceCount();
 		double x = object.centreX(def), y = object.centreY(def);
