@@ -47,7 +47,16 @@ final class InterfaceRows
 	}
 
 	private String inventory, equipment, prayers, layout;
-	private int spellbook = Integer.MIN_VALUE;
+	private int spellbook = Integer.MIN_VALUE, panel;
+
+	/**
+	 * Whether the open side tab is another than the one last written: cheap enough to ask every client tick, since the F-keys
+	 * can open a tab and leave it within one game tick. False until the first rows are written.
+	 */
+	boolean tabChanged(Client client)
+	{
+		return layout != null && client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL) != panel;
+	}
 
 	/** The rows whose state changed since the last look; everything the first time. */
 	List<Row> changed(Client client)
@@ -95,7 +104,8 @@ final class InterfaceRows
 		JsonObject shape = new JsonObject();
 		shape.addProperty("resizable", client.isResized());
 		shape.addProperty("stones", client.getVarbitValue(VarbitID.RESIZABLE_STONE_ARRANGEMENT));
-		shape.addProperty("panel", client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL));
+		panel = client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL);
+		shape.addProperty("panel", panel);
 		shape.addProperty("minimap_zoom", Math.round(client.getMinimapZoom() * 100) / 100.0);
 		if (!shape.toString().equals(layout))
 		{

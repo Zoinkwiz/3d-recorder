@@ -672,7 +672,7 @@ public final class OsrsCapture
 		return recording && !armed;
 	}
 
-	/** The player's interface rows that changed this tick, all of them as a part opens. */
+	/** The player's interface rows that changed since the last look, all of them as a part opens: each game tick, and at once when the side tab changes. */
 	private void playerInterface(double t)
 	{
 		for (InterfaceRows.Row row : interfaceRows.changed(client))
@@ -1208,7 +1208,7 @@ public final class OsrsCapture
 		osrs.addProperty("baseline", "The static world is the cache's own map at cache_revision; recorded objects override it where they differ.");
 		if (config.recordInterface())
 		{
-			osrs.addProperty("interface", "The player's own interface, recorded because Record the game interface is on; each at its change and whole as a part opens: "
+			osrs.addProperty("interface", "The player's own interface, recorded because Record the game interface is on; each at its change, looked for every game tick and at once when the side tab changes, and whole as a part opens: "
 				+ "osrs.inventory {items: 28 [item id, quantity], [-1, 0] empty}; osrs.equipment {slots: 14 [item id, quantity] by equipment slot}; "
 				+ "osrs.prayers {active: prayer names, quick: quick-prayers on}; osrs.spellbook {book: the SPELLBOOK varbit}; "
 				+ "osrs.interface {resizable, stones: RESIZABLE_STONE_ARRANGEMENT, panel: the open side tab (TOPLEVEL_PANEL), minimap_zoom}; "
@@ -1534,6 +1534,11 @@ public final class OsrsCapture
 		if (view == null || me == null || me.getWorldLocation() == null)
 		{
 			return;
+		}
+		if (config.recordInterface() && interfaceRows.tabChanged(client))
+		{
+			playerInterface(session.time());
+			if (!recording) { return; }
 		}
 		WorldPoint at = onMap(me);
 		Bounds bounds = new Bounds(view, at);
