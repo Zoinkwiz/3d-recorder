@@ -61,6 +61,8 @@ final class ClipBuffers
 
 	private final List<Slot> slots = new ArrayList<>();
 	private final LongSupplier nanos;
+	/** Makes a buffer whose rows the given watcher sees. */
+	private final Function<Consumer<JsonObject>, ClipBuffer> buffers;
 	private final Factory factory;
 	/** A file recorder named after the clip's reason. */
 	private final Function<String, Recorder> files;
@@ -75,9 +77,11 @@ final class ClipBuffers
 	private long hopStartedNanos;
 
 	/** `saved` is told a clip's title as it starts being kept, `sealed` once its file is written. */
-	ClipBuffers(LongSupplier nanos, Factory factory, Function<String, Recorder> files, Consumer<String> saved, Sealed sealed)
+	ClipBuffers(LongSupplier nanos, Function<Consumer<JsonObject>, ClipBuffer> buffers, Factory factory, Function<String, Recorder> files,
+		Consumer<String> saved, Sealed sealed)
 	{
 		this.nanos = nanos;
+		this.buffers = buffers;
 		this.factory = factory;
 		this.files = files;
 		this.saved = saved;
@@ -234,7 +238,7 @@ final class ClipBuffers
 		double onlyAge = open.size() == 1 ? (now - open.get(0).startedNanos) / 1e9 : 0;
 		if (startSecond(open.size(), onlyAge, period))
 		{
-			ClipBuffer buffer = new ClipBuffer(this::watch);
+			ClipBuffer buffer = buffers.apply(this::watch);
 			OsrsCapture capture = factory.make(buffer);
 			if (capture != null) { slots.add(new Slot(capture, buffer, now)); }
 		}
