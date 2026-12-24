@@ -21,6 +21,9 @@ public interface Recorder
 	/** Return false when admission fails; the caller must stop adding observations. */
 	boolean enqueue(JsonObject record, boolean control);
 
+	/** Takes rows another recorder already encoded, right after {@link #open}; false when it cannot. */
+	default boolean adopt(PackedRows packed) { return false; }
+
 	default boolean full() { return false; }
 
 	CompletableFuture<Void> flush();

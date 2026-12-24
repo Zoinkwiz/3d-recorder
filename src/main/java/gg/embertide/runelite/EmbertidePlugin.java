@@ -195,7 +195,8 @@ public class EmbertidePlugin extends Plugin
 	private NavigationButton navigationButton;
 	private volatile OsrsCapture capture;
 	/** Always clip: recent play in memory, saved as a clip when something the player ticked happens. Client thread. */
-	private final ClipBuffers clips = new ClipBuffers(() -> this.nanos.getAsLong(), this::clipCapture, this::clipFile,
+	private final ClipBuffers clips = new ClipBuffers(() -> this.nanos.getAsLong(),
+		watcher -> new ClipBuffer(watcher, gson, executor), this::clipCapture, this::clipFile,
 		title -> { },
 		this::clipSaved);
 	static final String READY = "Ready to record.";

@@ -1,10 +1,7 @@
 package gg.embertide.runelite;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonPrimitive;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -12,9 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -48,7 +43,7 @@ public final class MccrFileRecorder implements Recorder
 	private final int capacity;
 	private final String unique = UUID.randomUUID().toString();
 	// Rows not yet in the partial file: about a second's worth.
-	private final List<byte[]> pending = new ArrayList<>();
+	private final List<PackedRows.Chunk> pending = new ArrayList<>();
 	private int count;
 	private Filepath sealed;
 	private String name = "";
@@ -64,11 +59,7 @@ public final class MccrFileRecorder implements Recorder
 	private boolean finished;
 	private boolean draining;
 	private long drainedAt = System.nanoTime() - FLUSH_NANOS;
-	private final Map<String, long[]> lastXY = new HashMap<>();
-	/** The row being compacted's positions, kept only if the row is. */
-	private final Map<String, long[]> moved = new HashMap<>();
-	private boolean compact;
-	private final RowWriter text = new RowWriter();
+	private RowEncoder encoder;
 
 	public MccrFileRecorder(Gson gson, Filepath directory, Supplier<String> stem, Executor worker)
 	{
@@ -115,11 +106,11 @@ public final class MccrFileRecorder implements Recorder
 		name = stem.get() + "-" + unique;
 		sealed = directory.joinSegment(name + EXTENSION);
 		state = State.READY;
-		if (header.has("osrs") && header.get("osrs").isJsonObject())
+		encoder = new RowEncoder(gson, RowEncoder.compacts(header));
+		if (RowEncoder.compacts(header))
 		{
 			header = header.deepCopy();
 			header.getAsJsonObject("osrs").addProperty("motion_xy", MOTION_XY);
-			compact = true;
 		}
 		if (!enqueue(header, false))
 		{
@@ -137,27 +128,44 @@ public final class MccrFileRecorder implements Recorder
 		{
 			return false;
 		}
-		byte[] row = text.line(gson, record);
+		byte[] row = encoder.encode(record);
 		// The budget counts rows as readers expand them, so the desktop's limit still holds.
-		int plain = row.length;
-		JsonObject compacted = compact ? compactMotion(record) : null;
-		if (compacted != null)
-		{
-			row = text.line(gson, compacted);
-		}
+		int plain = encoder.plain();
 		if (bytes + plain > capacity - (control ? 0 : END_RESERVE)
 			|| count >= MAX_RECORDS + (control ? 1 : 0))
 		{
 			full = true;
 			return false;
 		}
-		pending.add(row);
+		pending.add(new PackedRows.Chunk(row, 1, false));
 		count++;
 		bytes += plain;
-		if (compacted != null)
+		encoder.kept();
+		startDrain();
+		return true;
+	}
+
+	/** Takes rows already encoded, as the first after the header; the disk work is the worker's. */
+	@Override
+	public synchronized boolean adopt(PackedRows packed)
+	{
+		if (state != State.READY || full || count != 1) { return false; }
+		if (bytes + packed.plain > capacity - END_RESERVE || count + packed.rows > MAX_RECORDS)
 		{
-			lastXY.putAll(moved);
+			full = true;
+			return false;
 		}
+		pending.addAll(packed.chunks);
+		count += packed.rows;
+		bytes += (int) packed.plain;
+		encoder = packed.encoder;
+		startDrain();
+		return true;
+	}
+
+	/** Has the worker write what is pending, at most about once a second. Called holding this. */
+	private void startDrain()
+	{
 		if (!draining && System.nanoTime() - drainedAt >= FLUSH_NANOS)
 		{
 			draining = true;
@@ -171,59 +179,7 @@ public final class MccrFileRecorder implements Recorder
 				draining = false;
 			}
 		}
-		return true;
 	}
-
-	/** An osrs.motion row with x and y as thousandths, sharing the rest with the row; null for any other row. */
-	private JsonObject compactMotion(JsonObject record)
-	{
-		JsonElement type = record.get("type");
-		JsonElement payload = record.get("payload");
-		if (type == null || !RowTypes.MOTION.equals(type.getAsString()) || payload == null || !payload.isJsonObject()
-			|| !payload.getAsJsonObject().has("samples") || !payload.getAsJsonObject().get("samples").isJsonArray())
-		{
-			return null;
-		}
-		moved.clear();
-		JsonArray samples = new JsonArray();
-		for (JsonElement element : payload.getAsJsonObject().getAsJsonArray("samples"))
-		{
-			JsonArray sample = element.isJsonArray() ? element.getAsJsonArray() : null;
-			if (sample == null || sample.size() < 3 || !isString(sample.get(0)) || !isNumber(sample.get(1)) || !isNumber(sample.get(2)))
-			{
-				samples.add(element);
-				continue;
-			}
-			String id = sample.get(0).getAsString();
-			long x = Math.round(sample.get(1).getAsDouble() * 1000.0);
-			long y = Math.round(sample.get(2).getAsDouble() * 1000.0);
-			long[] seen = moved.containsKey(id) ? moved.get(id) : lastXY.get(id);
-			JsonArray compacted = new JsonArray(sample.size());
-			for (int i = 0; i < sample.size(); i++)
-			{
-				compacted.add(i == 1 ? new JsonPrimitive(seen == null ? x : x - seen[0])
-					: i == 2 ? new JsonPrimitive(seen == null ? y : y - seen[1]) : sample.get(i));
-			}
-			samples.add(compacted);
-			moved.put(id, new long[]{x, y});
-		}
-		return replaced(record, "payload", replaced(payload.getAsJsonObject(), "samples", samples));
-	}
-
-	/** A shallow copy with one member replaced, members in the same order. */
-	private static JsonObject replaced(JsonObject object, String key, JsonElement value)
-	{
-		JsonObject copy = new JsonObject();
-		for (Map.Entry<String, JsonElement> member : object.entrySet())
-		{
-			copy.add(member.getKey(), key.equals(member.getKey()) ? value : member.getValue());
-		}
-		return copy;
-	}
-
-	private static boolean isString(JsonElement e) { return e.isJsonPrimitive() && e.getAsJsonPrimitive().isString(); }
-
-	private static boolean isNumber(JsonElement e) { return e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber(); }
 
 	private void drain()
 	{
@@ -275,20 +231,22 @@ public final class MccrFileRecorder implements Recorder
 				}
 			}
 		}
-		List<byte[]> rows;
+		List<PackedRows.Chunk> chunks;
 		synchronized (this)
 		{
-			rows = new ArrayList<>(pending);
+			chunks = new ArrayList<>(pending);
 		}
-		for (byte[] row : rows)
+		int rows = 0;
+		for (PackedRows.Chunk chunk : chunks)
 		{
-			out.write(row);
+			chunk.writeTo(out);
+			rows += chunk.rows;
 		}
 		out.flush();
-		written += rows.size();
+		written += rows;
 		synchronized (this)
 		{
-			pending.subList(0, rows.size()).clear();
+			pending.subList(0, chunks.size()).clear();
 		}
 	}
 
