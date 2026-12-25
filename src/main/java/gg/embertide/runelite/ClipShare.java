@@ -273,7 +273,7 @@ final class ClipShare
 		if (connected)
 		{
 			Archive target = new Archive(clientId(), card);
-			String recording = send("archive", target, file, hex(sha256(file)), percent -> progress.at(percent / 2));
+			String recording = send("archive", target, file, contentHash(file), percent -> progress.at(percent / 2));
 			ShareResponse shared = asDevice("/media/guest/shares", target, ShareResponse.class);
 			if (empty(shared.recordingId) || empty(shared.generation) || empty(shared.token))
 			{
@@ -305,7 +305,7 @@ final class ClipShare
 	{
 		String preview = token(), owner = token();
 		GuestArchive target = new GuestArchive(clientId(), card, preview, owner);
-		String recording = send("archive", target, file, hex(sha256(file)), progress);
+		String recording = send("archive", target, file, contentHash(file), progress);
 		progress.at(100);
 		return new Guest(recording, preview, owner);
 	}
@@ -615,6 +615,22 @@ final class ClipShare
 	static byte[] sha256(byte[] bytes)
 	{
 		try { return MessageDigest.getInstance("SHA-256").digest(bytes); }
+		catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+	}
+
+	/**
+	 * The hash a clip's card carries: of its text, not of its gzipped bytes. It names the recording on every device, and
+	 * each one checks the text it unpacked against it, so a hash of the zipped file never matches.
+	 */
+	static String contentHash(byte[] file) throws IOException
+	{
+		try (InputStream text = new GZIPInputStream(new ByteArrayInputStream(file)))
+		{
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			byte[] buffer = new byte[64 * 1024];
+			for (int read; (read = text.read(buffer)) > 0; ) { digest.update(buffer, 0, read); }
+			return hex(digest.digest());
+		}
 		catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
 	}
 

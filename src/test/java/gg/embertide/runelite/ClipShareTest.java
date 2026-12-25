@@ -27,10 +27,20 @@ public class ClipShareTest
 	private static final String API = ClipShare.API + "/media/guest/";
 	private static final String STORAGE = "https://embertide-media.s3.us-east-1.amazonaws.com/part?X-Amz-Signature=a%2Fb";
 	private final Gson gson = new Gson();
-	private final byte[] file = {1, 2, 3};
+	private static final String TEXT = "{\"type\":\"mccr.header\"}\n{\"type\":\"capture.end\"}\n";
+	private final byte[] file = zipped(TEXT);
 	private final List<JsonObject> uploads = new ArrayList<>();
 	private final ClipShare share = new ClipShare(this::respond, gson);
 	private int completions;
+
+	/** A clip file as the recorder writes one: gzipped lines. */
+	private static byte[] zipped(String text)
+	{
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (GZIPOutputStream zip = new GZIPOutputStream(out)) { zip.write(text.getBytes(UTF_8)); }
+		catch (IOException e) { throw new AssertionError(e); }
+		return out.toByteArray();
+	}
 
 	private ClipShare.Answer respond(String method, String url, Map<String, String> headers, byte[] data) throws IOException
 	{
@@ -88,7 +98,8 @@ public class ClipShareTest
 		JsonObject begin = uploads.get(0);
 		assertEquals("archive", begin.get("kind").getAsString());
 		assertEquals(file.length, begin.get("bytes").getAsInt());
-		assertEquals(ClipShare.hex(ClipShare.sha256(file)), begin.get("content_sha256").getAsString());
+		// The clip's text, not its zipped bytes: every computer that downloads it checks the text it unpacked.
+		assertEquals(ClipShare.hex(ClipShare.sha256(TEXT.getBytes(UTF_8))), begin.get("content_sha256").getAsString());
 		JsonObject target = begin.getAsJsonObject("target");
 		assertEquals(Set.of("client_id", "card", "owner_key_hash", "preview_token_hash"), target.keySet());
 		assertTrue(target.get("client_id").getAsString().startsWith("clip-"));
@@ -111,6 +122,7 @@ public class ClipShareTest
 		assertEquals(8000000000L, status.quotaBytes);
 		ClipShare.Link link = share.upload(file, "Boss", "clip.gz", 10.75, percent -> {});
 		assertEquals(2, completions);
+		assertEquals(ClipShare.hex(ClipShare.sha256(TEXT.getBytes(UTF_8))), uploads.get(0).get("content_sha256").getAsString());
 		assertEquals(Set.of("client_id", "card"), uploads.get(0).getAsJsonObject("target").keySet());
 		JsonObject card = uploads.get(0).getAsJsonObject("target").getAsJsonObject("card");
 		assertEquals(10.75, card.get("duration_seconds").getAsDouble(), 0.0);
