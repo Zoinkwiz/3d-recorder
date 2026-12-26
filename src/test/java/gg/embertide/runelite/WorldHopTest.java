@@ -33,11 +33,14 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.Player;
+import net.runelite.api.Skill;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.SoundEffectPlayed;
+import net.runelite.api.events.StatChanged;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.PluginMessage;
@@ -50,7 +53,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.mockito.stubbing.Answer;
 
-/** Drive RuneLite's events with full recording off and read back the actual compressed clip. */
+/** Drive RuneLite's events and read back the actual compressed recordings. */
 @RunWith(MockitoJUnitRunner.class)
 public class WorldHopTest
 {
@@ -122,6 +125,11 @@ public class WorldHopTest
 	private List<JsonObject> rows() throws IOException
 	{
 		assertEquals(1, plugin.panelState().clips.size());
+		return rows(file);
+	}
+
+	private List<JsonObject> rows(ByteArrayOutputStream file) throws IOException
+	{
 		try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(file.toByteArray())))
 		{
 			return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines()
@@ -486,6 +494,37 @@ public class WorldHopTest
 	{
 		state(GameState.CONNECTION_LOST);
 		assertFreshBufferOnLogin();
+	}
+
+	@Test
+	public void recordingAndClipReceiveEachEventOnceWhenTheirSceneIsReady() throws IOException
+	{
+		ByteArrayOutputStream recording = new ByteArrayOutputStream();
+		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(recording, file);
+		plugin.startRecording();
+		tick(1);
+		SoundEffectPlayed sound = new SoundEffectPlayed(player);
+		sound.setSoundId(10);
+		plugin.onSoundEffectPlayed(sound);
+		state(GameState.LOADING);
+		// Stats still arrive during a scene change. Sounds need the new scene.
+		plugin.onStatChanged(new StatChanged(Skill.FISHING, 100, 2, 2));
+		sound.setSoundId(20);
+		plugin.onSoundEffectPlayed(sound);
+		state(GameState.LOGGED_IN);
+		tick(2);
+		sound.setSoundId(30);
+		plugin.onSoundEffectPlayed(sound);
+		plugin.clipThat();
+		tick(3);
+		tick(7);
+		plugin.stopRecording();
+		for (List<JsonObject> result : List.of(rows(recording), rows()))
+		{
+			assertEquals(1, count(result, "osrs.stat"));
+			assertEquals(List.of(10, 30), payloads(result, "osrs.sound").stream()
+				.map(payload -> payload.get("sound").getAsInt()).collect(Collectors.toList()));
+		}
 	}
 
 	@Test

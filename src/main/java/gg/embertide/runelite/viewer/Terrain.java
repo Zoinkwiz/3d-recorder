@@ -197,8 +197,5 @@ final class Terrain implements GroundRows.Sink
 			}
 			return values;
 		}
-
-		double height(double x, double y)
-		{ return (heights[0] * (1 - x) + heights[1] * x) * (1 - y) + (heights[3] * (1 - x) + heights[2] * x) * y; }
 	}
 }

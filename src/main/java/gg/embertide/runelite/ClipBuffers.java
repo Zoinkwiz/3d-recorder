@@ -66,7 +66,6 @@ final class ClipBuffers
 	private final Factory factory;
 	/** A file recorder named after the trigger's file tag. */
 	private final Function<String, Recorder> files;
-	private final Consumer<String> saved;
 	private final Sealed sealed;
 	/** Shared with message senders. Stopping the buffer invalidates requests waiting for the client thread. */
 	private volatile PluginClipRequests pluginRequests;
@@ -78,15 +77,13 @@ final class ClipBuffers
 	private boolean hopping;
 	private long hopStartedNanos;
 
-	/** `saved` is told a clip's title as it starts being kept, `sealed` once its file is written. */
-	ClipBuffers(LongSupplier nanos, Function<Consumer<JsonObject>, ClipBuffer> buffers, Factory factory, Function<String, Recorder> files,
-		Consumer<String> saved, Sealed sealed)
+	ClipBuffers(LongSupplier nanos, Function<Consumer<JsonObject>, ClipBuffer> buffers, Factory factory,
+		Function<String, Recorder> files, Sealed sealed)
 	{
 		this.nanos = nanos;
 		this.buffers = buffers;
 		this.factory = factory;
 		this.files = files;
-		this.saved = saved;
 		this.sealed = sealed;
 	}
 
@@ -328,7 +325,6 @@ final class ClipBuffers
 		oldest.clipFromNanos = at - (long) (atS * 1e9);
 		oldest.keepUntilNanos = Math.min(at + (long) (afterS * 1e9), oldest.clipFromNanos + (long) (MAX_CLIP_S * 1e9));
 		oldest.trigger = trigger;
-		if (saved != null) { saved.accept(trigger.title); }
 	}
 
 	private List<Slot> unkept()

@@ -15,7 +15,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
@@ -204,11 +203,6 @@ public final class OsrsCapture
 	private int speechCount;
 	private final Map<String, String> lastSaid = new HashMap<>();
 
-	public OsrsCapture(Client client, Recorder recorder, EmbertideConfig config, String dimension, String playerName, int world)
-	{
-		this(client, recorder, config, dimension, playerName, world, UUID.randomUUID().toString(), 1, new HashMap<>(), MAX_SECONDS);
-	}
-
 	public OsrsCapture(Client client, Recorder recorder, EmbertideConfig config, String dimension, String playerName, int world,
 		String series, int part, Map<String, String> pseudonyms, double maxSeconds)
 	{
@@ -237,11 +231,6 @@ public final class OsrsCapture
 		return key != null && key.equals(account);
 	}
 
-	public String id()
-	{
-		return session.id;
-	}
-
 	MccrSession session()
 	{
 		return session;
@@ -262,7 +251,7 @@ public final class OsrsCapture
 
 	private void moment(String kind, String summary, double t)
 	{
-		if (!acceptingEvents())
+		if (!opened())
 		{
 			return;
 		}
@@ -283,7 +272,7 @@ public final class OsrsCapture
 
 	public void hitsplat(Actor target, Hitsplat splat, Player me)
 	{
-		if (splat == null || !acceptingEvents() || !eventActor(target, me))
+		if (splat == null || !opened() || !eventActor(target, me))
 		{
 			return;
 		}
@@ -381,7 +370,7 @@ public final class OsrsCapture
 	 */
 	public void projectile(Projectile projectile, Player me)
 	{
-		if (!acceptingEvents() || projectile == null || projectilesSeen.containsKey(projectile)) { return; }
+		if (!opened() || projectile == null || projectilesSeen.containsKey(projectile)) { return; }
 		projectilesSeen.put(projectile, Boolean.TRUE);
 		if (projectileCount >= MAX_EVENTS) { return; }
 		double now = session.time();
@@ -412,7 +401,7 @@ public final class OsrsCapture
 	 */
 	public void sound(int soundId, int delay, Actor source, Integer sceneX, Integer sceneY, Integer range, Player me)
 	{
-		if (!acceptingEvents() || soundId < 0 || soundCount >= MAX_HITS) { return; }
+		if (!opened() || soundId < 0 || soundCount >= MAX_HITS) { return; }
 		double now = session.time();
 		JsonObject payload = new JsonObject();
 		payload.addProperty("sound", soundId);
@@ -451,7 +440,7 @@ public final class OsrsCapture
 
 	public void actorDied(Actor actor, Player me)
 	{
-		if (!acceptingEvents() || !eventActor(actor, me))
+		if (!opened() || !eventActor(actor, me))
 		{
 			return;
 		}
@@ -482,7 +471,7 @@ public final class OsrsCapture
 
 	public void statChanged(Skill skill, int level, int xp, int boosted)
 	{
-		if (!acceptingEvents() || skill == null)
+		if (!opened() || skill == null)
 		{
 			return;
 		}
@@ -509,7 +498,7 @@ public final class OsrsCapture
 	/** The player's clip key: the last lookBack seconds are a clip, so Studio finds it first. True once written. */
 	public boolean clipMark(int lookBack)
 	{
-		if (!acceptingEvents()) { return false; }
+		if (!opened()) { return false; }
 		JsonObject payload = new JsonObject();
 		payload.addProperty("look_back_s", lookBack);
 		payload.addProperty("tick", client.getTickCount());
@@ -530,7 +519,7 @@ public final class OsrsCapture
 	/** The start or end of a fight with one of the player's listed bosses, so Studio can jump to it. */
 	public void fight(String name, int npcId, boolean start)
 	{
-		if (!acceptingEvents() || name == null) { return; }
+		if (!opened() || name == null) { return; }
 		JsonObject payload = new JsonObject();
 		payload.addProperty("name", name);
 		if (npcId >= 0) { payload.addProperty("npc_id", npcId); }
@@ -541,7 +530,7 @@ public final class OsrsCapture
 
 	public void gameMessage(GameMessages.Match match)
 	{
-		if (!acceptingEvents() || !config.recordMoments() || match == null)
+		if (!opened() || !config.recordMoments() || match == null)
 		{
 			return;
 		}
@@ -559,7 +548,7 @@ public final class OsrsCapture
 	/** items: [item id, quantity, GE price each]; no source for players. */
 	public void loot(String sourceKind, String sourceName, NPC npc, List<int[]> items)
 	{
-		if (!acceptingEvents() || !config.recordMoments() || items == null || items.isEmpty())
+		if (!opened() || !config.recordMoments() || items == null || items.isEmpty())
 		{
 			return;
 		}
@@ -616,7 +605,7 @@ public final class OsrsCapture
 
 	public void ownChat(String text, String name)
 	{
-		if (!acceptingEvents() || !config.recordOwnChat() || text == null || text.trim().isEmpty())
+		if (!opened() || !config.recordOwnChat() || text == null || text.trim().isEmpty())
 		{
 			return;
 		}
@@ -639,7 +628,7 @@ public final class OsrsCapture
 
 	public void overhead(Actor actor, String text, Player me)
 	{
-		if (!acceptingEvents() || !config.recordOverheadText() || !(actor instanceof NPC) || actor == me || text == null || !eventActor(actor, me))
+		if (!opened() || !config.recordOverheadText() || !(actor instanceof NPC) || actor == me || text == null || !eventActor(actor, me))
 		{
 			return;
 		}
@@ -665,11 +654,6 @@ public final class OsrsCapture
 		{
 			speechCount++;
 		}
-	}
-
-	private boolean acceptingEvents()
-	{
-		return recording && !armed;
 	}
 
 	/** The player's interface rows that changed since the last look, all of them as a part opens: each game tick, and at once when the side tab changes. */
@@ -698,7 +682,7 @@ public final class OsrsCapture
 	 */
 	public void click(MenuEntry entry, Player me)
 	{
-		if (!acceptingEvents() || !config.recordClicks() || entry == null || clickCount >= MAX_EVENTS || WidgetRows.secretOpen(client)) { return; }
+		if (!opened() || !config.recordClicks() || entry == null || clickCount >= MAX_EVENTS || WidgetRows.secretOpen(client)) { return; }
 		JsonObject payload = new JsonObject();
 		payload.addProperty("option", Text.removeTags(entry.getOption() == null ? "" : entry.getOption()));
 		MenuAction type = entry.getType();
@@ -795,7 +779,7 @@ public final class OsrsCapture
 	/** A chatbox line, with Record the game interface on; only the kinds InterfaceRows keeps, never another player's. */
 	public void chatbox(ChatMessageType type, String name, String message, boolean own)
 	{
-		if (!acceptingEvents() || !config.recordInterface() || chatboxCount >= MAX_CHATBOX) { return; }
+		if (!opened() || !config.recordInterface() || chatboxCount >= MAX_CHATBOX) { return; }
 		JsonObject line = InterfaceRows.chatLine(type, name, message, own, config.recordOwnChat());
 		if (line == null) { return; }
 		// A game message or an NPC's line can name a player: the player's own name reads You, others their stand-in or nothing.
@@ -1048,7 +1032,7 @@ public final class OsrsCapture
 	{
 		presentActors.remove(actor);
 		String id = actorIds.remove(actor);
-		if (acceptingEvents() && id != null && leftIds.add(id))
+		if (opened() && id != null && leftIds.add(id))
 		{
 			lifecycle(id, "left", session.time());
 		}
@@ -1065,7 +1049,7 @@ public final class OsrsCapture
 
 	public void loading(boolean active)
 	{
-		if (!acceptingEvents()) { return; }
+		if (!opened()) { return; }
 		JsonObject payload = new JsonObject();
 		payload.addProperty("active", active);
 		emit("mccr.loading", session.time(), payload, PLAYER);
@@ -1100,7 +1084,7 @@ public final class OsrsCapture
 
 	public void gameState(String state)
 	{
-		if (!acceptingEvents()) { return; }
+		if (!opened()) { return; }
 		JsonObject payload = new JsonObject();
 		payload.addProperty("state", state);
 		payload.addProperty("tick", client.getTickCount());
@@ -1329,13 +1313,19 @@ public final class OsrsCapture
 		sample.add(scale);
 		sample.add(width);
 		sample.add(height);
-		JsonObject payload = new JsonObject();
-		payload.addProperty("dimension", session.dimension);
+		JsonObject payload = scenePayload();
 		payload.add("camera", sample);
 		if (emit("osrs.camera", session.time(), payload, PLAYER))
 		{
 			cameraCount++;
 		}
+	}
+
+	private JsonObject scenePayload()
+	{
+		JsonObject payload = new JsonObject();
+		payload.addProperty("dimension", session.dimension);
+		return payload;
 	}
 
 	private boolean emit(String type, double t, JsonObject payload, String user)
@@ -1400,7 +1390,7 @@ public final class OsrsCapture
 		if (rediscover) { seedActors(view); }
 		vitals(t);
 		audio(t);
-		if (fightAtStart != null && acceptingEvents())
+		if (fightAtStart != null && opened())
 		{
 			fight(fightAtStart, fightAtStartNpc, true);
 			fightAtStart = null;
@@ -1488,8 +1478,7 @@ public final class OsrsCapture
 				stop("pose limit", true);
 				return false;
 			}
-			JsonObject payload = new JsonObject();
-			payload.addProperty("dimension", session.dimension);
+			JsonObject payload = scenePayload();
 			payload.add("poses", crowd);
 			if (emit(RowTypes.POSES, t, payload, PLAYER))
 			{
@@ -1498,8 +1487,7 @@ public final class OsrsCapture
 		}
 		if (icons != null && recording && headIconCount < MAX_HITS)
 		{
-			JsonObject payload = new JsonObject();
-			payload.addProperty("dimension", session.dimension);
+			JsonObject payload = scenePayload();
 			payload.add("icons", icons);
 			if (emit(RowTypes.HEAD_ICONS, t, payload, PLAYER)) { headIconCount += icons.size(); }
 		}
@@ -1524,7 +1512,7 @@ public final class OsrsCapture
 	public void clientTick()
 	{
 		walkFrame();
-		if (!acceptingEvents())
+		if (!opened())
 		{
 			return;
 		}
@@ -1569,8 +1557,7 @@ public final class OsrsCapture
 			stop("motion limit", true);
 			return;
 		}
-		JsonObject payload = new JsonObject();
-		payload.addProperty("dimension", session.dimension);
+		JsonObject payload = scenePayload();
 		payload.add("samples", samples);
 		if (boatSamples != null && boatSamples.size() > 0) { payload.add("boats", boatSamples); }
 		if (emit(RowTypes.MOTION, session.time(), payload, PLAYER))
@@ -1586,8 +1573,7 @@ public final class OsrsCapture
 		if (skyColor == null || skyColor != color)
 		{
 			if (environmentCount >= MAX_CAMERA) { stop("environment limit", true); return; }
-			JsonObject payload = new JsonObject();
-			payload.addProperty("dimension", session.dimension);
+			JsonObject payload = scenePayload();
 			payload.addProperty("sky_color", color);
 			if (!emit("osrs.environment", t, payload, PLAYER)) { return; }
 			skyColor = color;
@@ -1627,8 +1613,7 @@ public final class OsrsCapture
 			if (!visible.containsKey(entry.getKey())) { ended.add(entry.getValue()); }
 		}
 		if (started.size() == 0 && ended.size() == 0) { return; }
-		JsonObject payload = new JsonObject();
-		payload.addProperty("dimension", session.dimension);
+		JsonObject payload = scenePayload();
 		payload.add("spawn", started);
 		payload.add("end", ended);
 		if (emit("osrs.graphics", t, payload, PLAYER))
@@ -1974,8 +1959,7 @@ public final class OsrsCapture
 
 	private JsonObject boatRow(int id, String scope)
 	{
-		JsonObject payload = new JsonObject();
-		payload.addProperty("dimension", session.dimension);
+		JsonObject payload = scenePayload();
 		payload.addProperty("boat", "boat:" + id);
 		payload.addProperty("scope", scope);
 		return payload;
@@ -2664,8 +2648,7 @@ public final class OsrsCapture
 		do
 		{
 			JsonArray chunk = chunk(items, from);
-			JsonObject payload = new JsonObject();
-			payload.addProperty("dimension", session.dimension);
+			JsonObject payload = scenePayload();
 			payload.addProperty("scope", from == 0 ? "scene" : "baseline");
 			if (from == 0)
 			{
@@ -2682,13 +2665,12 @@ public final class OsrsCapture
 
 	public void itemChanged(Tile tile, TileItem item, boolean spawned)
 	{
-		if (!acceptingEvents() || tile == null || item == null) { return; }
+		if (!opened() || tile == null || item == null) { return; }
 		WorldPoint at = tile.getWorldLocation();
 		if (at == null) { return; }
 		double t = session.time();
 		if (objectEvents >= MAX_OBJECT_EVENTS) { stop("object event limit", true); return; }
-		JsonObject payload = new JsonObject();
-		payload.addProperty("dimension", session.dimension);
+		JsonObject payload = scenePayload();
 		payload.addProperty("scope", spawned ? "spawned" : "despawned");
 		JsonArray items = new JsonArray();
 		items.add(itemEntry(at.getX(), at.getY(), at.getPlane(), item));
@@ -2762,8 +2744,7 @@ public final class OsrsCapture
 		for (int from = 0; from < objects.size(); from += OBJECT_CHUNK)
 		{
 			JsonArray chunk = chunk(objects, from);
-			JsonObject payload = new JsonObject();
-			payload.addProperty("dimension", session.dimension);
+			JsonObject payload = scenePayload();
 			payload.addProperty("scope", scope);
 			payload.add("objects", chunk);
 			if (!emit(RowTypes.OBJECT, t, payload, PLAYER))
@@ -2816,8 +2797,7 @@ public final class OsrsCapture
 			cell.add(materials.get(i));
 			list.add(cell);
 		}
-		JsonObject payload = new JsonObject();
-		payload.addProperty("dimension", session.dimension);
+		JsonObject payload = scenePayload();
 		payload.addProperty("coverage", "observed-cells");
 		payload.add("cells", list);
 		if (!emit(RowTypes.SNAPSHOT, t, payload, PLAYER))
@@ -2882,7 +2862,7 @@ public final class OsrsCapture
 
 	public void objectChanged(Tile tile, TileObject object, boolean spawned)
 	{
-		if (!acceptingEvents() || tile == null || object == null)
+		if (!opened() || tile == null || object == null)
 		{
 			return;
 		}
@@ -2929,8 +2909,7 @@ public final class OsrsCapture
 				stop("object event limit", true);
 				return;
 			}
-			JsonObject payload = new JsonObject();
-			payload.addProperty("dimension", session.dimension);
+			JsonObject payload = scenePayload();
 			payload.addProperty("scope", spawned ? "spawned" : "despawned");
 			JsonArray objects = new JsonArray();
 			objects.add(entry(found, anchorX, anchorY, at.getPlane()));
