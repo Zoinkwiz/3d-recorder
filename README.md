@@ -25,28 +25,42 @@ Change your angle of the same scene:
 
 ## How to make a clip
 
-1. Install the plugin and log in. Your deaths are clipped from the start
-   ([Always clip](#always-clip)). To record whole sessions, press **Start
-   recording** in the side panel's **Record** tab; it asks once whether to
-   record every time you log in instead, which is off until you choose it. The
-   tab shows whether it is recording and for how long, with a Stop button. While it records, a small red light and
-   REC show on the game screen (**Show a recording light** in the settings;
-   hold Alt to drag it). Stop then Start while you stay logged in carries on
-   with the same recording. To start and stop without opening the
-   panel, pick a key for **Start or stop hotkey** in the plugin's settings.
-2. Play as normal. Did something worth keeping? Press your **Clip that
-   hotkey** (set it in the plugin's settings): the last 30 seconds, or as
-   many as **Clip reaches back** says, are marked as a clip, the light says
-   CLIPPED, and Studio puts that clip first. With Always clip on, the key and
-   the side panel's **Save a clip** also save a clip of their own, recording
-   or not.
-3. When you're done, log out or press Stop, then open
-   [embertide.gg/studio](https://embertide.gg/studio/) and drag your
-   recording in. **Show my recordings** in the side panel tells you where it
-   is. The **Record** tab lists your clips by name and this session's last
-   few parts by the time they began, each with **Watch** to open a floating
-   replay, and **Open Studio** at the bottom. Tick **Open Studio when you log
-   out** and the site opens by itself.
+1. Install the plugin and log in. [Always clip](#always-clip) saves your
+   deaths by default. With any trigger on, you can also save a clip by hand
+   without recording the whole session.
+2. When something happens, press **Save clip** on the **Record** tab or use
+   **Clip that hotkey** if you've set one. The times below the button show
+   how much play the clip covers before and after you press it. Change
+   **Seconds before** and **Seconds after** under **Always clip** in the
+   plugin settings.
+3. Find the clip under **Recent clips**. Press **Watch** to replay it in
+   RuneLite or **Upload** to [share a link](#privacy). The list shows the
+   three newest clips and keeps pending decisions visible. Use **Show 4
+   earlier** to reveal older clips (the number varies) and **Show fewer**
+   to return to the short list.
+
+## Record a whole session
+
+Press **Start recording** on the **Record** tab. The panel asks once whether
+to record every time you log in. This stays off until you choose it. The tab
+shows how long you've been recording. With **Show a recording light** on, a
+small red light and REC appear on the game screen. Hold Alt to drag the light.
+
+During a recording, **Clip that hotkey** marks the last 30 seconds. The
+light says CLIPPED and Studio puts that clip first. Change **Clip reaches
+back** to adjust how much play it marks. With **Always clip** on, the hotkey
+and **Save clip** also save a separate clip using the before and after times
+above.
+
+Press **Stop** or log out to finish. Pressing **Start recording** again
+while still logged in continues the same recording. Set **Start or stop
+hotkey** to do this without opening the panel. **This session** lists the
+parts by the time they began. Choose **Watch** on a finished part to replay it.
+
+To edit a saved clip or recording, use **Folder path** at the bottom of either
+tab to find the file. Press **Open Studio** and drag it into
+[embertide.gg/studio](https://embertide.gg/studio/). Tick **Open Studio when
+you log out** to open the site automatically.
 
 Long sessions are saved as a few files. Studio and the app show them as one
 recording. A world hop, or a lost connection you're back from within five
@@ -65,10 +79,15 @@ side panel says when it is waiting for one of your bosses.
 
 ## Watch in RuneLite
 
-Press **Watch** beside a saved clip or part in the **Record** tab, or pick
-**Open recording…** on the **Watch** tab. Once you're logged in, the replay
-starts in a **Floating window** wherever you are. Its camera follows the
-recorded player. Moving that camera leaves your game camera alone.
+On the **Watch** tab, press **Open recording…** to pick a file from your
+recordings folder. If you have recent clips, you can pick one directly below
+the button. You can also press **Watch** beside a saved clip or finished part
+on the **Record** tab.
+
+Playback controls appear once a recording loads. Hover over its title for the
+file name. When you're logged in, the replay starts in a floating window
+wherever you are. Its camera follows the recorded player and moves independently
+of your game camera. Click **Camera controls** to show or hide the gestures.
 
 - Drag the scene to look around, Shift-drag to pan and scroll to zoom.
   **Reset view** or a double middle-click resets the camera.
@@ -77,7 +96,8 @@ recorded player. Moving that camera leaves your game camera alone.
 - Pause or resume with the button below the scene. Click or drag the
   timeline to pause at a moment. The **Watch** tab also has speed, loop
   and restart controls.
-- Close with **×**. **Show window** in **Watch** resumes the same recording.
+- Press **×** on the window or **Close** on the **Watch** tab. **Show window**
+  resumes the same recording where you left off.
 
 The window draws the recorded player's floor, nearby actors and scenery,
 and Sailing boats when the recording includes their deck and motion data.
@@ -95,10 +115,11 @@ where you walked, or no floor at all, the panel says which.
 
 1. Join the same RuneLite party. Use matching recorder builds so the host
    and guests can tell when someone starts or stops following.
-2. In **Record**, choose **Share with party** under a saved clip or a
-   finished recording part. For longer sessions share one part at a time. Check the
-   number of other party members and press **Send invitation**. The host's
-   floating window opens paused at the start. Keep it open while sharing.
+2. In **Record**, open **…** (More actions) beside a saved clip or finished part
+   and choose **Share with party**. For longer sessions share one part at a
+   time. Check the number of other party members and press **Send invitation**.
+   The host's floating window opens paused at the start. Keep it open while
+   sharing.
 3. Guests get an on-screen alert and, with **Tell me in chat** on, a local
    chat message naming the host. In the Embertide panel, guests choose
    **Watch replay** to scrub through the clip on their own or
@@ -297,8 +318,9 @@ seven days. Links already issued can work for up to a minute, and stopping
 sharing cannot recall copies already downloaded.
 
 Press **Upload** beside a clip or use **Upload last clip hotkey** to send one
-clip to embertide.gg and copy a link. **Copy** reuses a working link without
-uploading again. Anyone with the link can watch the clip from any angle and
+clip to embertide.gg and copy a link. **Copy link** reuses a working link
+without uploading again. To watch it in your browser, open **…** and choose
+**Open link**. Anyone with the link can watch the clip from any angle and
 pass the link on.
 
 Before the first upload, the side panel asks you to confirm unless you
@@ -324,11 +346,13 @@ Under **Always clip** in the plugin settings, you can choose how uploads work.
 
 You can upload without an account. Guest links expire 7 days after the
 upload starts. Opening the link again leaves the deadline unchanged.
-**Save to account** opens the option to keep the clip, and **Delete** takes
-the upload down early. The plugin keeps the key for these actions on your
-computer, separate from the link you copy.
+Open **…** on a guest clip and choose **Save to account** for the option
+to keep it. To take the upload down early, choose **Delete link…** and
+confirm with **Delete link**. **Keep** cancels the deletion. Either way, the
+local clip stays on your computer. The plugin keeps the key for these actions
+on your computer, separate from the link you copy.
 
-**Connect to Embertide**, at the bottom of the **Record** tab, opens
+**Connect**, near the bottom of the **Record** tab, opens
 embertide.gg, where you sign in and confirm. The connection lasts 90 days.
 If you have yet to agree to an upload, the plugin first explains what it
 sends. While connected, clips you upload by link are kept in your account
@@ -338,8 +362,9 @@ The game's key for this is kept in `embertide-device.key` in the plugin's
 folder. After you upload or connect, the plugin uses that key to check
 your connection status when it starts.
 
-The panel shows where each clip's link is: uploading, ready to **Copy** or
-**View link** with the days it has left, expired, or **Retry** after a failed upload.
+The panel shows when a clip is uploading, how many days a working link has
+left and when it expires. Hover over the time left for the exact deadline.
+Choose **Retry** after a failed upload.
 A short line on the game screen says the same while a link is made. The links
 are kept in `clip-links.json` in the plugin's folder, so a clip keeps its link
 after the client closes. That file stays on your computer.
@@ -361,8 +386,8 @@ while I play**.
 
 `.runelite/plugin-data/3d-recorder/`, one `.e4d` file per part of a
 session, named with the date, time and your character's name, and the boss's
-name for a fight recorded on its own. **Show my recordings** in the side panel
-shows the full path.
+name for a fight recorded on its own. **Folder path** at the bottom of either
+tab shows the full path.
 
 A `.e4d` file is an Embertide recording: drag it into
 [embertide.gg/studio](https://embertide.gg/studio/), or the Embertide app finds
@@ -373,6 +398,6 @@ If saving a part fails, the side panel offers to retry.
 ## Questions and help
 
 Ask questions, report bugs or show what you made in the
-[Embertide Discord](https://discord.gg/XbGqAEubSR). **Join the Embertide
-Discord** at the bottom of the side panel opens the same invite. It only opens
-your browser when you click it.
+[Embertide Discord](https://discord.gg/XbGqAEubSR). **Discord** at the
+bottom of either tab opens the same invite. It only opens your browser when
+you click it.

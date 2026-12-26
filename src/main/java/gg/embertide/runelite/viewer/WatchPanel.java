@@ -1,7 +1,7 @@
 package gg.embertide.runelite.viewer;
 
-import gg.embertide.runelite.MccrFileRecorder;
 import java.awt.Color;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.GridLayout;
 import javax.swing.BorderFactory;
@@ -16,19 +16,20 @@ import javax.swing.JPanel;
 import javax.swing.JSlider;
 import javax.swing.JTextArea;
 import javax.swing.text.DefaultCaret;
-import net.runelite.client.util.LinkBrowser;
+import net.runelite.client.ui.ColorScheme;
 
 /** The sidebar's Watch tab. */
 final class WatchPanel extends JPanel
 {
 	enum View { CLOSED, WAITING, WINDOW }
 
-	private final JTextArea file = text("Pick a recording to watch in RuneLite.");
+	private final JPanel player = new JPanel();
+	private final java.awt.Component playerGap = Box.createVerticalStrut(6);
+	private final JLabel file = new JLabel();
 	private final JTextArea status = text("");
-	private final JButton show = new JButton("Show window");
-	private final JButton close = new JButton("Close window");
+	private final JButton window = new JButton();
+	private View view;
 	private final JButton restart = new JButton("Restart");
-	private final JTextArea hint = text("Drag the title to move, or the corner to resize. Drag the scene to orbit, Shift-drag to pan and scroll to zoom.");
 	private final JButton play = new JButton("Play");
 	private final JSlider seek = new JSlider(0, 10000, 0);
 	private static final double[] RATES = {.25, .5, 1, 2, 4};
@@ -42,32 +43,52 @@ final class WatchPanel extends JPanel
 	{
 		setOpaque(false);
 		setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-		JButton load = new JButton("Open recording…");
+		setAlignmentX(LEFT_ALIGNMENT);
+		player.setLayout(new BoxLayout(player, BoxLayout.Y_AXIS));
+		player.setAlignmentX(LEFT_ALIGNMENT);
+		player.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		player.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+		file.putClientProperty("html.disable", true);
+		file.setForeground(Color.WHITE);
+		file.setMinimumSize(new Dimension(0, file.getFontMetrics(file.getFont()).getHeight()));
 		speed.setSelectedIndex(2);
-		show.setVisible(false);
-		close.setVisible(false);
-		restart.setEnabled(false);
-		show.addActionListener(e -> viewer.showWindow());
-		close.addActionListener(e -> viewer.clear());
-		hint.setForeground(new Color(170, 170, 170));
-		JTextArea more = text("Studio, in your browser, cuts clips, changes the look and makes share links.");
-		JButton studio = new JButton("Open Studio");
-		studio.setToolTipText("Opens Studio in your browser. Drag a recording from your recordings folder into it.");
-		for (JComponent c : new JComponent[]{load, file, show, close, seek, time, pair(play, restart), pair(speed, loop), hint, status, more, studio})
+		seek.setOpaque(false);
+		loop.setOpaque(false);
+		JTextArea hint = text("Drag the scene to orbit, Shift-drag to pan and scroll to zoom. Drag the title to move the window or its corner to resize.");
+		hint.setVisible(false);
+		JButton camera = new JButton("Camera controls");
+		camera.setHorizontalAlignment(JButton.LEFT);
+		window.setHorizontalAlignment(JButton.RIGHT);
+		camera.setForeground(ColorScheme.BRAND_ORANGE);
+		camera.addActionListener(e -> hint.setVisible(!hint.isVisible()));
+		window.addActionListener(e -> {
+			if (view == View.CLOSED) viewer.showWindow();
+			else viewer.clear();
+		});
+		for (JButton button : new JButton[]{camera, window})
+		{
+			button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			button.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
+			button.setContentAreaFilled(false);
+		}
+		for (JComponent c : new JComponent[]{file, seek, time, pair(play, restart), pair(speed, loop), pair(camera, window), hint})
 		{
 			c.setAlignmentX(LEFT_ALIGNMENT);
-			if (!(c instanceof JTextArea))
-			{
-				c.setMaximumSize(new Dimension(Integer.MAX_VALUE, Math.max(26, c.getPreferredSize().height)));
-			}
-			add(c);
-			if (c != show)
-			{
-				add(Box.createVerticalStrut(8));
-			}
+			if (c instanceof JPanel) player.add(Box.createVerticalStrut(5));
+			player.add(c);
 		}
+		player.setVisible(false);
+		add(player);
+		playerGap.setVisible(false);
+		add(playerGap);
+		status.setVisible(false);
+		status.setBorder(BorderFactory.createEmptyBorder(5, 0, 6, 0));
+		add(status);
+		JButton load = new JButton("Open recording…");
+		load.setMaximumSize(new Dimension(Integer.MAX_VALUE, load.getPreferredSize().height));
+		load.setAlignmentX(LEFT_ALIGNMENT);
+		add(load);
 		load.addActionListener(e -> viewer.choose(this));
-		studio.addActionListener(e -> LinkBrowser.browse(MccrFileRecorder.STUDIO_URL));
 		play.addActionListener(e -> viewer.toggle());
 		restart.addActionListener(e -> viewer.seek(0));
 		seek.addChangeListener(e ->
@@ -79,8 +100,6 @@ final class WatchPanel extends JPanel
 		});
 		speed.addActionListener(e -> { if (!updating) viewer.speed(RATES[speed.getSelectedIndex()]); });
 		loop.addActionListener(e -> viewer.loop(loop.isSelected()));
-		play.setEnabled(false);
-		seek.setEnabled(false);
 	}
 
 	void playback(double rate, boolean looping)
@@ -94,32 +113,37 @@ final class WatchPanel extends JPanel
 		updating = false;
 	}
 
-	void update(String filename, String message, String detail, double elapsed, double total,
+	void update(String filename, String title, String message, String detail, double elapsed, double total,
 		boolean playing, boolean ready, boolean loading, View state)
 	{
-		if (!filename.isEmpty())
+		player.setVisible(ready);
+		playerGap.setVisible(ready);
+		if (!title.equals(file.getText())) file.setText(title);
+		if (!filename.equals(file.getToolTipText())) file.setToolTipText(filename);
+		String notice = message.isEmpty() || detail.isEmpty() ? message + detail : message + "\n" + detail;
+		if (!notice.equals(status.getText()))
 		{
-			int extension = filename.lastIndexOf('.');
-			setText(file, filename.length() > 64 ? filename.substring(0, 42) + "..." + (extension > 42 ? filename.substring(extension) : "") : filename);
-			if (!filename.equals(file.getToolTipText()))
-			{
-				file.setToolTipText(filename);
-			}
+			status.setText(notice);
+			status.setVisible(!notice.isEmpty());
 		}
-		setText(status, message.isEmpty() || detail.isEmpty() ? message + detail : message + "\n" + detail);
+		if (!ready) return;
 		duration = total;
 		String playText = playing ? "Pause" : "Play";
 		if (!playText.equals(play.getText()))
 		{
 			play.setText(playText);
 		}
-		show.setVisible(ready && state == View.CLOSED);
-		show.setEnabled(!loading);
-		close.setVisible(state == View.WINDOW || state == View.WAITING);
-		close.setEnabled(!loading);
-		play.setEnabled(ready && state == View.WINDOW && !loading);
-		restart.setEnabled(ready && !loading);
-		seek.setEnabled(ready && !loading);
+		if (view != state)
+		{
+			view = state;
+			window.setText(state == View.CLOSED ? "Show window" : "Close");
+		}
+		window.setEnabled(!loading);
+		play.setEnabled(state == View.WINDOW && !loading);
+		restart.setEnabled(!loading);
+		seek.setEnabled(!loading);
+		speed.setEnabled(!loading);
+		loop.setEnabled(!loading);
 		String timeText = format(elapsed) + " / " + format(total);
 		if (!timeText.equals(time.getText()))
 		{
@@ -137,14 +161,6 @@ final class WatchPanel extends JPanel
 	{
 		int s = (int) Math.max(0, seconds);
 		return String.format("%d:%02d", s / 60, s % 60);
-	}
-
-	private static void setText(JTextArea area, String content)
-	{
-		if (!content.equals(area.getText()))
-		{
-			area.setText(content);
-		}
 	}
 
 	private static JPanel pair(JComponent left, JComponent right)
@@ -175,6 +191,8 @@ final class WatchPanel extends JPanel
 		area.setFocusable(false);
 		area.setOpaque(false);
 		area.setFont(new JLabel().getFont());
+		area.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		area.setAlignmentX(LEFT_ALIGNMENT);
 		area.setColumns(20);
 		area.setBorder(BorderFactory.createEmptyBorder());
 		return area;

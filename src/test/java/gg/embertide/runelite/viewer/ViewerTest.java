@@ -5,10 +5,16 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JSlider;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -145,37 +151,101 @@ public class ViewerTest
 		verify(client, never()).getDrawCallbacks();
 	}
 
-	@Test
-	public void watchTabKeepsThePlayheadWhenTheWindowCloses() throws Exception
+	private WatchPanel watchPanel() throws Exception
 	{
 		WatchPanel[] panel = new WatchPanel[1];
 		SwingUtilities.invokeAndWait(() -> panel[0] = (WatchPanel) viewer.panel());
 		next();
+		return panel[0];
+	}
+
+	@Test
+	public void watchTabHidesThePlayerUntilLoadAndKeepsNoticesVisible() throws Exception
+	{
+		WatchPanel panel = watchPanel();
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(1, controls(panel).count());
+			assertTrue(button(panel, "Open recording…").isEnabled());
+		});
+		viewer.folder(null);
+		viewer.load("clip.e4d");
+		next();
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(controls(panel).noneMatch(JSlider.class::isInstance));
+			assertTrue(component(panel, JTextArea.class).getText().contains("folder is not ready"));
+		});
+	}
+
+	@Test
+	public void watchTabShowsTheClipTitleAndExpandsCameraHelpOnDemand() throws Exception
+	{
+		WatchPanel panel = watchPanel();
+		watch(GameState.LOGIN_SCREEN);
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals("clip.e4d", component(panel, JLabel.class).getText());
+			assertFalse(button(panel, "Play").isEnabled());
+			assertTrue(component(panel, JTextArea.class).getText().contains("Log in"));
+		});
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		viewer.load("clip.e4d", "Fletching level 96");
+		next();
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(component(panel, JSlider.class).isEnabled());
+			assertTrue(component(panel, JTextArea.class).getText().contains("Reading recording"));
+		});
+		next();
+		SwingUtilities.invokeAndWait(() -> {
+			JLabel title = component(panel, JLabel.class);
+			assertEquals("Fletching level 96", title.getText());
+			assertEquals("clip.e4d", title.getToolTipText());
+			assertTrue(button(panel, "Pause").isEnabled());
+			JButton camera = button(panel, "Camera controls");
+			assertEquals(1, controls(panel).filter(JTextArea.class::isInstance).count());
+			camera.doClick(0);
+			assertTrue(component(panel, JTextArea.class).getText().contains("orbit"));
+			camera.doClick(0);
+			assertEquals(1, controls(panel).filter(JTextArea.class::isInstance).count());
+		});
+	}
+
+	@Test
+	public void watchTabKeepsThePlayheadWhenTheWindowCloses() throws Exception
+	{
+		WatchPanel panel = watchPanel();
 		watch(GameState.LOGGED_IN);
 		viewer.scrub(90);
 		next();
-		SwingUtilities.invokeAndWait(() -> assertEquals(5000, component(panel[0], JSlider.class).getValue()));
-		viewer.clear();
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(5000, component(panel, JSlider.class).getValue());
+			button(panel, "Close").doClick(0);
+		});
 		next();
 		assertFalse(visible());
-		SwingUtilities.invokeAndWait(() -> assertEquals(5000, component(panel[0], JSlider.class).getValue()));
-		viewer.showWindow();
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(5000, component(panel, JSlider.class).getValue());
+			button(panel, "Show window").doClick(0);
+		});
 		next();
 		assertTrue(visible());
 		// Reopening resumes play, so the playhead is at or just past where it was.
 		assertEquals(90, viewer.seconds(), 1);
 	}
 
+	private static Stream<Component> controls(JPanel panel)
+	{
+		return Arrays.stream(panel.getComponents()).filter(Component::isVisible)
+			.flatMap(child -> child instanceof JPanel ? controls((JPanel) child) : Stream.of(child));
+	}
+
 	private static <T> T component(WatchPanel panel, Class<T> type)
 	{
-		for (Component child : panel.getComponents())
-		{
-			if (type.isInstance(child))
-			{
-				return type.cast(child);
-			}
-		}
-		throw new AssertionError(type);
+		return controls(panel).filter(type::isInstance).map(type::cast).findFirst().orElseThrow(AssertionError::new);
+	}
+
+	private static JButton button(WatchPanel panel, String text)
+	{
+		return controls(panel).filter(JButton.class::isInstance).map(JButton.class::cast)
+			.filter(button -> text.equals(button.getText())).findFirst().orElseThrow(() -> new AssertionError(text));
 	}
 
 	@Test

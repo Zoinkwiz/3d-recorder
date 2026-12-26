@@ -1,5 +1,6 @@
 package gg.embertide.runelite;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.mock;
@@ -10,9 +11,7 @@ import static org.mockito.Mockito.when;
 import gg.embertide.runelite.viewer.Viewer;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.event.MouseEvent;
 import java.util.List;
-import javax.swing.AbstractButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
@@ -40,13 +39,14 @@ public class ClipPanelTest
 			EmbertidePanel panel = new EmbertidePanel(plugin);
 			try
 			{
-				assertNotNull(find(panel, JLabel.class, ">Upload<"));
+				press(panel, "Upload");
+				verify(plugin).shareClip(file.name, file.title);
 				ClipLinks links = new ClipLinks();
 				links.asking(file.name, ClipLinks.Screen.ASK);
 				when(plugin.linkState(file.name)).thenReturn(links.state(file.name, 0));
 				panel.showUploads();
 				assertNotNull(find(panel, JLabel.class, EmbertideConfig.UPLOAD_WARNING));
-				assertNotNull(find(panel, JLabel.class, "What gets shared?"));
+				assertNotNull(find(panel, JButton.class, "What gets shared?"));
 				find(panel, JCheckBox.class, "Remember choice").setSelected(true);
 				find(panel, JButton.class, "Upload the scene only").doClick(0);
 				verify(plugin).answerLink(file.name, file.title, false, true);
@@ -75,18 +75,82 @@ public class ClipPanelTest
 			EmbertidePanel panel = new EmbertidePanel(plugin);
 			try
 			{
-				for (String label : List.of("Link · 7 days left", ">Watch<", ">Copy<", ">View link<", ">Save to account<"))
-				{
-					assertNotNull(label, find(panel, JLabel.class, label));
-				}
-				press(panel, ">Delete<");
-				assertNotNull(find(panel, JLabel.class, "Delete the link for everyone?"));
-				press(panel, ">Keep<");
-				assertNull(find(panel, JLabel.class, "Delete the link for everyone?"));
+				assertNotNull(find(panel, JLabel.class, "Link expires in 7 days"));
+				assertNotNull(find(panel, JButton.class, "Watch"));
+				press(panel, "Copy link");
+				verify(plugin).copyExistingLink(file.name, file.title);
+				assertNull(find(panel, JButton.class, "Delete link…"));
+				press(panel, "More actions");
+				assertNotNull(find(panel, JButton.class, "Open link"));
+				assertNotNull(find(panel, JButton.class, "Save to account"));
+				press(panel, "Delete link…");
+				assertNotNull(find(panel, JLabel.class, "Delete this link for everyone?"));
+				press(panel, "Keep");
+				assertNull(find(panel, JLabel.class, "Delete this link for everyone?"));
 				verify(plugin, never()).deleteLink(file.name, file.title);
-				press(panel, ">Delete<");
-				press(panel, ">Delete<");
+				press(panel, "More actions");
+				press(panel, "Delete link…");
+				press(panel, "Delete link");
 				verify(plugin).deleteLink(file.name, file.title);
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
+	public void recordingAndRecentClipsWorkFromBothTabs() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("Recording · 0:26", "",
+			"active.partial", List.of(), true, true, false);
+		state.canClip = true;
+		state.clipBefore = 20;
+		state.clipAfter = 5;
+		state.clips = List.of(new EmbertidePlugin.SavedFile("one.e4d", 10, "First"),
+			new EmbertidePlugin.SavedFile("two.e4d", 15, "Second"),
+			new EmbertidePlugin.SavedFile("three.e4d", 20, "Third"),
+			new EmbertidePlugin.SavedFile("four.e4d", 31, "Fletching level 96"));
+		when(plugin.panelState()).thenReturn(state);
+		for (EmbertidePlugin.SavedFile file : state.clips) { when(plugin.linkState(file.name)).thenReturn(ClipLinks.State.NONE); }
+
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				assertEquals(PanelIcon.RECORD, find(panel, JLabel.class, "Recording · 0:26").getIcon());
+				assertNotNull(find(panel, JLabel.class, "20s before · 5s after"));
+				assertNull(find(panel, JLabel.class, "This session"));
+				press(panel, "Save clip");
+				verify(plugin).clipThat();
+				press(panel, "Stop");
+				verify(plugin).toggleRecording();
+				assertNull(find(panel, JLabel.class, "First"));
+				press(panel, "Show 1 earlier");
+				assertNotNull(find(panel, JLabel.class, "First"));
+				press(panel, "Show fewer");
+				assertNull(find(panel, JLabel.class, "First"));
+				press(panel, "Watch");
+				verify(viewer).load("four.e4d", "Fletching level 96");
+				assertNull(find(panel, JButton.class, "Save clip"));
+				assertNull(find(panel, JButton.class, "Watch First"));
+				press(panel, "Show 1 earlier");
+				press(panel, "Watch First");
+				verify(viewer).load("one.e4d", "First");
+				for (String action : List.of("Folder path", "Open Studio", "Discord"))
+				{
+					assertNotNull(action, find(panel, JButton.class, action));
+				}
+				ClipLinks links = new ClipLinks();
+				links.asking("one.e4d", ClipLinks.Screen.ASK);
+				when(plugin.linkState("one.e4d")).thenReturn(links.state("one.e4d", 0));
+				panel.showUploads();
+				assertNotNull(find(panel, JLabel.class, "First"));
+				press(panel, "Cancel");
+				verify(plugin).answerLink("one.e4d", "First", null, false);
 			}
 			finally { panel.dispose(); }
 		});
@@ -94,9 +158,9 @@ public class ClipPanelTest
 
 	private static void press(Container panel, String label)
 	{
-		JLabel link = find(panel, JLabel.class, label);
-		assertNotNull(label, link);
-		link.dispatchEvent(new MouseEvent(link, MouseEvent.MOUSE_CLICKED, 0, 0, 2, 2, 1, false));
+		JButton action = find(panel, JButton.class, label);
+		assertNotNull(label, action);
+		action.doClick(0);
 	}
 
 	private static <T extends Component> T find(Container panel, Class<T> type, String label)
@@ -105,8 +169,12 @@ public class ClipPanelTest
 		{
 			if (type.isInstance(child))
 			{
-				String text = child instanceof JLabel ? ((JLabel) child).getText() : ((AbstractButton) child).getText();
-				if (text != null && text.contains(label)) { return type.cast(child); }
+				if (child instanceof JLabel)
+				{
+					String text = ((JLabel) child).getText();
+					if (text != null && text.contains(label)) { return type.cast(child); }
+				}
+				else if (label.equals(child.getAccessibleContext().getAccessibleName())) { return type.cast(child); }
 			}
 			if (child instanceof Container)
 			{

@@ -5,7 +5,6 @@ import gg.embertide.runelite.viewer.PartyClip;
 import gg.embertide.runelite.viewer.Viewer;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.event.MouseEvent;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -624,9 +623,9 @@ public class PartyReplayTest
 		when(host.viewer.panel()).thenAnswer(c -> new JPanel());
 		SwingUtilities.invokeAndWait(() -> {
 			EmbertidePanel panel = new EmbertidePanel(plugin);
-			Component action = find(panel, "Share with party");
-			assertNotNull(action);
-			action.dispatchEvent(new MouseEvent(action, MouseEvent.MOUSE_CLICKED, 0, 0, 2, 2, 1, false));
+			assertNull(find(panel, "Share with party"));
+			((JButton) find(panel, "More actions")).doClick(0);
+			((JButton) find(panel, "Share with party")).doClick(0);
 			((JButton) find(panel, "Send invitation")).doClick();
 			verify(plugin).shareParty(host.replay.audience(), "finished.e4d");
 			verify(plugin, never()).shareParty(any(), eq("active.partial"));
@@ -648,9 +647,9 @@ public class PartyReplayTest
 		when(host.viewer.panel()).thenAnswer(c -> new JPanel());
 		SwingUtilities.invokeAndWait(() -> {
 			EmbertidePanel panel = new EmbertidePanel(plugin);
-			Component action = find(panel, "Share with party");
-			assertNotNull(action);
-			action.dispatchEvent(new MouseEvent(action, MouseEvent.MOUSE_CLICKED, 0, 0, 2, 2, 1, false));
+			assertNull(find(panel, "Share with party"));
+			((JButton) find(panel, "More actions")).doClick(0);
+			((JButton) find(panel, "Share with party")).doClick(0);
 			verify(plugin, never()).shareParty(any(), anyString());
 			assertNotNull(find(panel, "What does my party see?"));
 			JButton send = (JButton) find(panel, "Send invitation");
@@ -676,7 +675,7 @@ public class PartyReplayTest
 	{
 		for (Component child : parent.getComponents())
 		{
-			if (child instanceof JButton && label.equals(((JButton) child).getText())) return child;
+			if (child instanceof JButton && label.equals(child.getAccessibleContext().getAccessibleName())) return child;
 			if (child instanceof JLabel && ((JLabel) child).getText() != null && ((JLabel) child).getText().contains(label)) return child;
 			if (child instanceof Container)
 			{
