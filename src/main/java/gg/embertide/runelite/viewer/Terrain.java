@@ -72,7 +72,7 @@ final class Terrain implements GroundRows.Sink
 		}
 	}
 
-	private boolean isBridge(int x, int y)
+	boolean isBridge(int x, int y)
 	{
 		Block block = block(1, x, y, false);
 		return block != null && block.bridge[index(x, y)];
@@ -80,18 +80,22 @@ final class Terrain implements GroundRows.Sink
 
 	Tile tile(int x, int y, int plane)
 	{
-		if (plane < 0 || plane > 3)
+		return physicalTile(x, y, mapPlane(x, y, plane));
+	}
+
+	Tile physicalTile(int x, int y, int p)
+	{
+		if (p < 0 || p > 3)
 		{
 			return null;
 		}
-		int p = mapPlane(x, y, plane, false);
 		Block block = block(p, x, y, false);
 		int[] entry = block == null ? null : block.tiles[index(x, y)];
 		if (entry == null)
 		{
 			return null;
 		}
-		double[] heights = {height(x, y, p, true), height(x + 1, y, p, true), height(x + 1, y + 1, p, true), height(x, y + 1, p, true)};
+		double[] heights = {height(x, y, p), height(x + 1, y, p), height(x + 1, y + 1, p), height(x, y + 1, p)};
 		for (double h : heights)
 		{
 			if (!Double.isFinite(h))
@@ -99,23 +103,17 @@ final class Terrain implements GroundRows.Sink
 				return null;
 			}
 		}
-		return new Tile(x, y, plane, entry, heights);
+		return new Tile(x, y, p, entry, heights);
 	}
 
-	double height(int x, int y, int plane) { return height(x, y, plane, false); }
-
-	/**
-	 * Corner height, up positive, or NaN where nothing was recorded. physicalPlane reads the map plane itself, without
-	 * moving a bridge up to the plane it is drawn on.
-	 */
-	double height(int x, int y, int plane, boolean physicalPlane)
+	/** Corner height on a physical map plane, up positive, or NaN where nothing was recorded. */
+	double height(int x, int y, int plane)
 	{
 		if (plane < 0 || plane > 3)
 		{
 			return Double.NaN;
 		}
-		int p = mapPlane(x, y, plane, physicalPlane);
-		Block block = block(p, x, y, false);
+		Block block = block(plane, x, y, false);
 		int h = block == null ? Integer.MIN_VALUE : block.heights[index(x, y)];
 		if (h != Integer.MIN_VALUE)
 		{
@@ -131,14 +129,19 @@ final class Terrain implements GroundRows.Sink
 	double surface(double x, double y, int plane)
 	{
 		int tx = (int) Math.floor(x), ty = (int) Math.floor(y);
-		double fx = x - tx, fy = y - ty;
-		double a = height(tx, ty, plane), b = height(tx + 1, ty, plane), c = height(tx + 1, ty + 1, plane), d = height(tx, ty + 1, plane);
+		// A bridge flag belongs to the tile. Its neighbours can be water even at a shared corner.
+		int p = mapPlane(tx, ty, plane);
+		return interpolate(x - tx, y - ty, height(tx, ty, p), height(tx + 1, ty, p), height(tx + 1, ty + 1, p), height(tx, ty + 1, p));
+	}
+
+	static double interpolate(double fx, double fy, double a, double b, double c, double d)
+	{
 		return (a * (1 - fx) + b * fx) * (1 - fy) + (d * (1 - fx) + c * fx) * fy;
 	}
 
-	private int mapPlane(int x, int y, int plane, boolean physicalPlane)
+	private int mapPlane(int x, int y, int plane)
 	{
-		return !physicalPlane && plane < 3 && isBridge(x, y) ? plane + 1 : plane;
+		return plane >= 0 && plane < 3 && isBridge(x, y) ? plane + 1 : plane;
 	}
 
 	private Block block(int plane, int x, int y, boolean create)

@@ -66,14 +66,16 @@ final class FloatingFrame
 		final float x, y, height;
 		final int yaw;
 		final boolean decoration, onBoat;
+		private final Terrain.Tile contour;
 
 		Instance(ReplayMesh mesh, double x, double y, double height, int yaw)
 		{
-			this(mesh, x, y, height, yaw, false, false);
+			this(mesh, x, y, height, yaw, false, false, null);
 		}
 
-		Instance(ReplayMesh mesh, double x, double y, double height, int yaw, boolean decoration, boolean onBoat)
+		Instance(ReplayMesh mesh, double x, double y, double height, int yaw, boolean decoration, boolean onBoat, Terrain.Tile contour)
 		{
+			this.contour = contour;
 			this.decoration = decoration;
 			this.onBoat = onBoat;
 			this.mesh = mesh;
@@ -81,6 +83,13 @@ final class FloatingFrame
 			this.y = (float) y;
 			this.height = (float) height;
 			this.yaw = yaw;
+		}
+
+		float ground(float dx, float dz)
+		{
+			if (contour == null) return height;
+			double[] h = contour.heights;
+			return (float) Terrain.interpolate(.5 + dx / 128, .5 + dz / 128, h[0], h[1], h[2], h[3]);
 		}
 	}
 }

@@ -34,7 +34,7 @@ dependencies {
 }
 
 group = 'gg.embertide'
-version = '0.8.0'
+version = '0.9.0'
 
 tasks.withType(JavaCompile).configureEach {
 	options.encoding = 'UTF-8'

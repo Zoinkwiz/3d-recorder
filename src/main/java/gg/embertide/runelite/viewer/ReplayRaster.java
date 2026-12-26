@@ -201,7 +201,7 @@ final class ReplayRaster
 		{
 			int offset = i * 3;
 			float vx = mesh.vertices[offset], vy = mesh.vertices[offset + 1], vz = mesh.vertices[offset + 2];
-			project(x * 128 + vx * cos + vz * sin, y * 128 + vz * cos - vx * sin, h - vy, projected[i]);
+			project(x * 128 + vx * cos + vz * sin, y * 128 + vz * cos - vx * sin, instance.ground(vx, vz) - vy, projected[i]);
 		}
 		if (subject != null && obscuresSubject(mesh, textures, subject)) return;
 		// A cape emblem can sit several units inside the cloth. Paint a layered body
