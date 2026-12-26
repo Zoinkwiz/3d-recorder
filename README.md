@@ -1,27 +1,14 @@
 # 3D Replay Recorder for Old School RuneScape
 
-Records your session as a 3D replay. Afterwards you can fly a camera round
-it from any angle, change the look, and cut clips of your play, either in
-your browser at [embertide.gg/studio](https://embertide.gg/studio/) or in
-the [Embertide](https://embertide.gg/) app. No account needed for the browser
-version. You can also watch a recording in RuneLite, in a floating
-window. See [what Embertide does for Old School RuneScape](https://embertide.gg/games/old-school-runescape).
+Record your gameplay as a 3D replay and [watch it in RuneLite](#watch-in-runelite).
+Move the camera freely, [save clips](#how-to-make-a-clip) and
+[watch together with your RuneLite party](#watch-with-your-runelite-party).
 
-View your recordings:
+You can record and watch replays in RuneLite without an Embertide account
+or any additional software.
 
-<img width="1134" height="657" alt="A recorded session shown as a 3D scene in Embertide Studio" src="https://github.com/user-attachments/assets/5ab217b1-012d-44ad-8e63-86f171ed3f25" />
-
-Change the lighting:
-
-<img width="1128" height="570" alt="The same scene under a different sky" src="https://github.com/user-attachments/assets/c9a123aa-4b4a-4531-b6f3-8b5fc7671214" />
-
-Change the renderer:
-
-<img width="1128" height="646" alt="The same scene drawn with the game's own models" src="https://github.com/user-attachments/assets/0d2663d5-b48f-4237-8e62-e01580531c6c" />
-
-Change your angle of the same scene:
-
-<img width="1128" height="650" alt="The same moment from a different camera angle" src="https://github.com/user-attachments/assets/9345dea7-343d-4069-8482-b7407606533c" />
+If you'd like to edit a recording, you can open it in
+[Embertide Studio](https://embertide.gg/studio/) in your browser.
 
 ## How to make a clip
 
@@ -57,14 +44,9 @@ while still logged in continues the same recording. Set **Start or stop
 hotkey** to do this without opening the panel. **This session** lists the
 parts by the time they began. Choose **Watch** on a finished part to replay it.
 
-To edit a saved clip or recording, use **Folder path** at the bottom of either
-tab to find the file. Press **Open Studio** and drag it into
-[embertide.gg/studio](https://embertide.gg/studio/). Tick **Open Studio when
-you log out** to open the site automatically.
-
-Long sessions are saved as a few files. Studio and the app show them as one
-recording. A world hop, or a lost connection you're back from within five
-minutes, saves a new file in the same recording. Logging out ends it.
+The plugin splits long sessions into several files. If you hop worlds or
+reconnect within five minutes of losing your connection, the plugin starts
+a new file in the same recording. Logging out ends it.
 
 ## Boss fights
 
@@ -105,8 +87,8 @@ When several people or NPCs stop on a tile, the window shows the one with
 the lowest recorded client slot. It uses the nearest to the camera when a
 slot is missing. Walkers and the recorded player stay visible.
 
-The window limits how much it draws in busy areas. For editing, more camera options
-and sharing, **Open Studio** opens [embertide.gg/studio](https://embertide.gg/studio/).
+The window limits how much it draws in busy areas. For more camera options,
+you can [edit the recording in your browser](#edit-in-your-browser-optional).
 
 A recording saves the ground as you saw it. If one holds the floor only near
 where you walked, or no floor at all, the panel says which.
@@ -372,15 +354,8 @@ after the client closes. That file stays on your computer.
 Studio runs in your browser and keeps the recording on your computer unless
 you make a share link. You don't need an account.
 
-The Embertide desktop app finds your recordings by itself. Signing in to it
-uploads nothing. It saves your recordings to your Embertide account, on
-Embertide's servers, only while **Keep my recordings in my account** is on,
-and you can turn that off in its Settings, under **Your data**.
-
 The plugin records no audio and never uses your microphone. It notes which of
-the game's sound effects played, so a replay can play them again. Only the
-desktop app can record your voice, and only if you turn on **Record my voice
-while I play**.
+the game's sound effects played, so a replay can play them again.
 
 ## Where the recordings are
 
@@ -389,11 +364,29 @@ session, named with the date, time and your character's name, and the boss's
 name for a fight recorded on its own. **Folder path** at the bottom of either
 tab shows the full path.
 
-A `.e4d` file is an Embertide recording: drag it into
-[embertide.gg/studio](https://embertide.gg/studio/), or the Embertide app finds
-it by itself. While a part is still recording it ends in `.e4d.partial`.
-Recordings from before are `.embertide` files, and open the same way.
-If saving a part fails, the side panel offers to retry.
+On the **Watch** tab, choose **Open recording…** to replay an `.e4d` file or
+an older `.embertide` file in RuneLite. While a part is still recording, its
+file name ends in `.e4d.partial`. If saving a part fails, the side panel
+offers to retry.
+
+## Edit in your browser (optional)
+
+Use **Folder path** at the bottom of either tab to find a saved clip or
+recording. Press **Open Studio**, then drag the file into the browser tab
+that opens. Studio shows the parts of a long session as one recording.
+Tick **Open Studio when you log out** if you want the page to open
+automatically.
+
+In Studio you can cut clips, change the lighting and renderer, and view
+the same moment from different angles.
+
+<img width="1134" height="657" alt="A recorded session shown as a 3D scene in Embertide Studio" src="https://github.com/user-attachments/assets/5ab217b1-012d-44ad-8e63-86f171ed3f25" />
+
+<img width="1128" height="570" alt="The same scene under a different sky" src="https://github.com/user-attachments/assets/c9a123aa-4b4a-4531-b6f3-8b5fc7671214" />
+
+<img width="1128" height="646" alt="The same scene drawn with the game's own models" src="https://github.com/user-attachments/assets/0d2663d5-b48f-4237-8e62-e01580531c6c" />
+
+<img width="1128" height="650" alt="The same moment from a different camera angle" src="https://github.com/user-attachments/assets/9345dea7-343d-4069-8482-b7407606533c" />
 
 ## Questions and help
 
