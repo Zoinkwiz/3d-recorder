@@ -294,13 +294,23 @@ public interface EmbertideConfig extends Config
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipChatMessage", name = "Tell me in chat", description = "Show a local chat message when you save a clip, copy a link or receive a party replay invitation.", position = 9, section = CLIPS)
+	@ConfigItem(keyName = "clipPlugins", name = "Allow clips from other plugins", position = 7, section = CLIPS,
+		description = "Let other RuneLite plugins save a clip with your Seconds before and Seconds after settings.",
+		warning = "Any RuneLite plugin can request a clip and suggest a title and file name.\n"
+			+ "With Upload every clip on, these clips also go to embertide.gg, including the title and file name.\n"
+			+ "Turn on Always ask before uploading to review each upload first.")
+	default boolean clipPlugins()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "clipChatMessage", name = "Tell me in chat", description = "Show a local chat message when you save a clip, copy a link or receive a party replay invitation.", position = 10, section = CLIPS)
 	default boolean clipChatMessage()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "clipShareEvery", name = "Upload every clip", position = 10, section = CLIPS,
+	@ConfigItem(keyName = "clipShareEvery", name = "Upload every clip", position = 11, section = CLIPS,
 		description = "Upload each saved clip to embertide.gg and copy its link. Party invitations are separate and always need your confirmation.",
 		warning = "When enabled, each saved clip goes to embertide.gg, a site run independently of RuneLite.\n"
 			+ "The site receives your IP address, the clip, its title and filename. Anyone with the link can\n"
@@ -311,14 +321,14 @@ public interface EmbertideConfig extends Config
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipShareAlwaysAsk", name = "Always ask before uploading", position = 11, section = CLIPS,
+	@ConfigItem(keyName = "clipShareAlwaysAsk", name = "Always ask before uploading", position = 12, section = CLIPS,
 		description = "Wait for your confirmation in the side panel before uploading any clip, even when Upload every clip is on.")
 	default boolean clipShareAlwaysAsk()
 	{
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipShareAsk", name = "Ask about my interface", position = 12, section = CLIPS,
+	@ConfigItem(keyName = "clipShareAsk", name = "Ask about my interface", position = 13, section = CLIPS,
 		description = "Ask whether to share your game interface and clicks if the clip recorded either. "
 			+ "When this is off, use “Include my interface”.")
 	default boolean clipShareAsk()
@@ -329,7 +339,7 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(keyName = "clipShareAsk", name = "", description = "")
 	void setClipShareAsk(boolean ask);
 
-	@ConfigItem(keyName = "clipShareScreen", name = "Include my interface", position = 13, section = CLIPS,
+	@ConfigItem(keyName = "clipShareScreen", name = "Include my interface", position = 14, section = CLIPS,
 		description = "Include your recorded inventory, equipment panel, open windows (including your bank), chatbox and clicks. "
 			+ "This applies to automatic uploads and any other upload without an interface question.")
 	default boolean clipShareScreen()
@@ -340,14 +350,14 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(keyName = "clipShareScreen", name = "", description = "")
 	void setClipShareScreen(boolean include);
 
-	@ConfigItem(keyName = "clipBefore", name = "Seconds before", description = "How much of what led up to it a clip shows.", position = 7, section = CLIPS)
+	@ConfigItem(keyName = "clipBefore", name = "Seconds before", description = "How much of what led up to it a clip shows.", position = 8, section = CLIPS)
 	@Range(min = 5, max = 60)
 	default int clipBefore()
 	{
 		return 20;
 	}
 
-	@ConfigItem(keyName = "clipAfter", name = "Seconds after", description = "How much of what came after it a clip shows.", position = 8, section = CLIPS)
+	@ConfigItem(keyName = "clipAfter", name = "Seconds after", description = "How much of what came after it a clip shows.", position = 9, section = CLIPS)
 	@Range(min = 2, max = 30)
 	default int clipAfter()
 	{

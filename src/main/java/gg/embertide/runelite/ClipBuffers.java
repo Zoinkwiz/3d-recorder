@@ -32,8 +32,8 @@ final class ClipBuffers
 		/** Start for rotation, advanced by time spent hopping. The recording keeps its wall clock. */
 		long startedNanos;
 		boolean rediscover = true;
-		/** Once kept: what the clip is called. */
-		String title = "";
+		/** Once kept, the first trigger names the clip even when other events extend it. */
+		ClipTriggers.Trigger trigger;
 		/** Once kept: when the clip began on the wall clock, and when it ends. */
 		long clipFromNanos = -1, keepUntilNanos = -1;
 
@@ -47,10 +47,10 @@ final class ClipBuffers
 		boolean kept() { return keepUntilNanos >= 0; }
 	}
 
-	/** A clip saved to its file: its title, the file's recorder and its length in seconds. Called off the client thread. */
+	/** Called off the client thread with the original trigger and the finished clip. */
 	interface Sealed
 	{
-		void accept(String title, Recorder file, double seconds);
+		void accept(ClipTriggers.Trigger trigger, Recorder file, double seconds);
 	}
 
 	/** Makes a capture into memory: the buffer to write into, and the capture, already started. */
@@ -64,10 +64,12 @@ final class ClipBuffers
 	/** Makes a buffer whose rows the given watcher sees. */
 	private final Function<Consumer<JsonObject>, ClipBuffer> buffers;
 	private final Factory factory;
-	/** A file recorder named after the clip's reason. */
+	/** A file recorder named after the trigger's file tag. */
 	private final Function<String, Recorder> files;
 	private final Consumer<String> saved;
 	private final Sealed sealed;
+	/** Shared with message senders. Stopping the buffer invalidates requests waiting for the client thread. */
+	private volatile PluginClipRequests pluginRequests;
 	private ClipTriggers.Wanted wanted;
 	private ClipTriggers.Trigger pending;
 	private long pendingNanos = -1;
@@ -138,6 +140,12 @@ final class ClipBuffers
 		lastReason = trigger.reason;
 		lastNanos = now;
 		if (same) { return; }
+		queue(trigger, now);
+	}
+
+	/** Rows and plugin requests use the same overlap rules. Called on the client thread. */
+	void queue(ClipTriggers.Trigger trigger, long now)
+	{
 		if (pending == null)
 		{
 			pending = trigger;
@@ -149,6 +157,8 @@ final class ClipBuffers
 			pendingNanos = Math.max(pendingNanos, now);
 		}
 	}
+
+	PluginClipRequests pluginRequests() { return pluginRequests; }
 
 	boolean running() { return !hopping && !slots.isEmpty(); }
 
@@ -249,6 +259,8 @@ final class ClipBuffers
 			if (slot.capture.tick(slot.rediscover)) { slot.rediscover = false; }
 			if (opening) { slot.capture.clientTick(); }
 		}
+		if (!wanted.plugins || !running()) { pluginRequests = null; }
+		else if (pluginRequests == null) { pluginRequests = new PluginClipRequests(); }
 	}
 
 	void clientTick()
@@ -269,6 +281,7 @@ final class ClipBuffers
 	/** Seals a clip being kept and drops every capture in memory. */
 	void stop(String why)
 	{
+		pluginRequests = null;
 		hopping = false;
 		pending = null;
 		lastReason = "";
@@ -306,7 +319,7 @@ final class ClipBuffers
 		clip.addProperty("title", trigger.title);
 		clip.addProperty("at_s", Math.round(atS * 1000) / 1000.0);
 		clip.addProperty("after_s", afterS);
-		Recorder file = files.apply(trigger.reason);
+		Recorder file = files.apply(trigger.fileTag);
 		if (file == null || !oldest.buffer.keep(file, clip))
 		{
 			drop(oldest);
@@ -314,7 +327,7 @@ final class ClipBuffers
 		}
 		oldest.clipFromNanos = at - (long) (atS * 1e9);
 		oldest.keepUntilNanos = Math.min(at + (long) (afterS * 1e9), oldest.clipFromNanos + (long) (MAX_CLIP_S * 1e9));
-		oldest.title = trigger.title;
+		oldest.trigger = trigger;
 		if (saved != null) { saved.accept(trigger.title); }
 	}
 
@@ -329,10 +342,10 @@ final class ClipBuffers
 	{
 		slots.remove(slot);
 		Recorder file = slot.buffer.file();
-		String title = slot.title;
+		ClipTriggers.Trigger trigger = slot.trigger;
 		slot.capture.finish(why, false, true).whenComplete((ignored, failed) ->
 		{
-			if (failed == null && file != null && sealed != null) { sealed.accept(title, file, slot.capture.seconds()); }
+			if (failed == null && file != null && sealed != null) { sealed.accept(trigger, file, slot.capture.seconds()); }
 		});
 	}
 

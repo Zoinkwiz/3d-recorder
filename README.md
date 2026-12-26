@@ -207,6 +207,73 @@ clip already being saved.
 Drops, pets, collection log slots and boss kills come from the drops and
 milestones the plugin records, so they need **Record drops and milestones** on.
 
+### Clips from other plugins
+
+Turn on **Always clip → Allow clips from other plugins** to let any RuneLite
+plugin request a clip while you play. This is off by default. It works on
+its own, even with all other triggers and full recording off. Your **Seconds
+before** and **Seconds after** settings apply.
+
+The requesting plugin can suggest a title and file name. **Upload every clip**
+also applies to these clips, including both names. To review each upload,
+turn on **Always ask before uploading**.
+
+For an alert with a **Plugin Message** action, set the namespace to
+`3d-recorder` and the name to `clip`. Leave the data empty or use JSON
+such as `{"title":"Inferno PB","fileName":"Wave 69"}`.
+
+### Requesting a clip from your RuneLite plugin
+
+Post a `PluginMessage` on RuneLite's event bus when the event happens.
+Your plugin needs no dependency on the recorder.
+
+```java
+eventBus.post(new PluginMessage("3d-recorder", "clip"));
+```
+
+To name a clip when your plugin detects a new personal best, add these imports
+and call `requestPersonalBestClip()` from your event handler.
+
+```java
+import java.util.Map;
+import javax.inject.Inject;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.events.PluginMessage;
+```
+
+```java
+// Inside your plugin class
+@Inject private EventBus eventBus;
+
+private void requestPersonalBestClip()
+{
+    eventBus.post(new PluginMessage("3d-recorder", "clip", Map.of(
+        "title", "Inferno PB",
+        "fileName", "Wave 69"
+    )));
+}
+```
+
+Both fields are optional strings. Each falls back independently if missing
+or invalid. The recorder ignores unknown fields.
+
+| Field | What it controls | Default |
+| --- | --- | --- |
+| `title` | Title in the clip, side panel and Studio. Use one line of plain text with `String.length() <= 80`. Avoid blank text, angle brackets, control and formatting characters. | `Plugin clip` |
+| `fileName` | Label in the file name. Use up to 48 ASCII letters, digits, spaces, underscores or hyphens. Omit folders and extensions. | No extra label |
+
+The recorder turns `Wave 69` into `wave-69` and saves a file like
+`osrs-20261226-1430-player-clip-plugin-wave-69-<uuid>.e4d` in its usual
+folder. Keep player names, chat and private data out of both fields. Other
+plugins can see the message, and an upload includes the title and file name.
+
+Send one request per event. The recorder accepts at most one request every
+10 seconds across all plugins while the buffer is active. It ignores requests
+while disabled, logged out, loading, hopping or waiting for the buffer to start.
+Overlapping triggers share a clip. The first sets the names and later
+triggers can extend it. A request cannot change recording or upload settings.
+The recorder sends no reply, file path or share link.
+
 ## Privacy
 
 Recording and local playback work without an Embertide connection. The plugin

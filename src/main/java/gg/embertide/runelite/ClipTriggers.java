@@ -13,21 +13,28 @@ final class ClipTriggers
 	{
 		final String reason;
 		final String title;
+		final String fileTag;
 
 		Trigger(String reason, String title)
 		{
+			this(reason, title, reason);
+		}
+
+		Trigger(String reason, String title, String fileTag)
+		{
 			this.reason = reason;
 			this.title = title;
+			this.fileTag = fileTag;
 		}
 	}
 
 	/** The kinds the player ticked. */
 	static final class Wanted
 	{
-		final boolean deaths, drops, levels, pets, kills, key;
+		final boolean deaths, drops, levels, pets, kills, plugins;
 		final long dropValue;
 
-		Wanted(boolean deaths, boolean drops, long dropValue, boolean levels, boolean pets, boolean kills, boolean key)
+		Wanted(boolean deaths, boolean drops, long dropValue, boolean levels, boolean pets, boolean kills, boolean plugins)
 		{
 			this.deaths = deaths;
 			this.drops = drops;
@@ -35,12 +42,12 @@ final class ClipTriggers
 			this.levels = levels;
 			this.pets = pets;
 			this.kills = kills;
-			this.key = key;
+			this.plugins = plugins;
 		}
 
 		boolean any()
 		{
-			return deaths || drops || levels || pets || kills;
+			return deaths || drops || levels || pets || kills || plugins;
 		}
 	}
 
@@ -87,7 +94,8 @@ final class ClipTriggers
 				return null;
 			}
 			case "osrs.clip_mark":
-				return wanted.key ? new Trigger("clip_key", "Clip") : null;
+				// The key works whenever any of the selected triggers keeps a buffer running.
+				return new Trigger("clip_key", "Clip");
 			default:
 				return null;
 		}
