@@ -9,6 +9,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -57,6 +58,7 @@ public class ClipShareTest
 				assertTrue(request.entrySet().isEmpty());
 				return new ClipShare.Answer(200, "{\"connected\":true,\"expires_at\":9,\"used_bytes\":12,\"quota_bytes\":8000000000}");
 			case API + "uploads":
+				assertEquals(Set.of("kind", "bytes", "target", "content_sha256"), request.keySet());
 				uploads.add(request);
 				return new ClipShare.Answer(200, "{\"status\":\"uploading\",\"recording_id\":\"r\",\"upload_id\":\"u\"}");
 			case API + "uploads/u/parts":
@@ -116,7 +118,7 @@ public class ClipShareTest
 		assertEquals(10.75, card.get("duration_seconds").getAsDouble(), 0.0);
 		JsonObject copy = uploads.get(1);
 		assertEquals("share_copy", copy.get("kind").getAsString());
-		assertFalse(copy.has("content_sha256"));
+		assertEquals(JsonNull.INSTANCE, copy.get("content_sha256"));
 		assertEquals(gson.fromJson("{\"recording_id\":\"r\",\"generation\":\"g\"}", JsonObject.class), copy.get("target"));
 		assertEquals(ClipShare.SITE + "/watch/?share=share", link.url);
 		assertEquals(85000, link.expiresAt);
