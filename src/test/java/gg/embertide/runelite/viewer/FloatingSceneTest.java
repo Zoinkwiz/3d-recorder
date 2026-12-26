@@ -67,6 +67,75 @@ public class FloatingSceneTest
 	}
 
 	@Test
+	public void movingPlayerKeepsAModelWhenAnActionSwapsBothHands() throws Exception
+	{
+		Recording recording = ReplayActorsTest.read(
+			"{'type':'osrs.appearance','payload':{'equipment_ids':[256,0,0,3451,0,0]}}",
+			"{'type':'osrs.poses','payload':{'poses':[['player',10,10,0,0,0,-1,1210,0,-1,-1]]}}",
+			"{'type':'osrs.motion','payload':{'samples':[['player',10.5,10.5,0,0,-1,0,1210]]}}",
+			"{'type':'osrs.motion','elapsed_s':0.4,'payload':{'samples':[['player',11.5,10.5,0,0,1248,0,1210]]}}",
+			"{'type':'osrs.motion','elapsed_s':0.8,'payload':{'samples':[['player',12.5,10.5,0,0,-1,0,813]]}}");
+		Client client = mock(Client.class);
+		IndexDataBase config = mock(IndexDataBase.class);
+		when(client.getIndexConfig()).thenReturn(config);
+		when(config.loadData(Definitions.KIT, 0)).thenReturn(new byte[]{2, 1, 0, 9, 0});
+		when(config.loadData(Definitions.ITEM, 1403)).thenReturn(new byte[]{23, 0, 10, 0, 0});
+		when(config.loadData(Definitions.ITEM, 1511)).thenReturn(new byte[]{23, 0, 11, 0, 0});
+		when(config.loadData(Definitions.ITEM, 946)).thenReturn(new byte[]{23, 0, 12, 0, 0});
+		ModelData data = mock(ModelData.class);
+		when(client.loadModelData(anyInt())).thenReturn(data);
+		when(client.mergeModels(any(ModelData[].class))).thenReturn(data);
+		Model actor = triangle();
+		when(data.light(64, 850, -30, -50, -30)).thenReturn(actor);
+		Animation action = mock(Animation.class), run = mock(Animation.class);
+		when(client.loadAnimation(1210)).thenReturn(run);
+		when(client.loadAnimation(1248)).thenReturn(action);
+		when(action.getLeftHandItem()).thenReturn(1511);
+		when(action.getRightHandItem()).thenReturn(946);
+		when(client.applyTransformations(actor, null, 0, run, 0)).thenReturn(actor);
+		when(client.applyTransformations(actor, action, 0, run, 0)).thenReturn(actor);
+		FloatingScene scene = new FloatingScene(client);
+		assertEquals(1, scene.capture(recording, .2, ReplayCamera.HOME).actors.size());
+		FloatingFrame running = scene.capture(recording, .6, ReplayCamera.HOME);
+		assertEquals(1, running.actors.size());
+		assertEquals(12, running.actors.get(0).x, .001);
+		verify(client).loadModelData(11);
+		verify(client).loadModelData(12);
+		verify(client).applyTransformations(actor, action, 0, run, 0);
+		assertEquals(1, scene.capture(recording, .9, ReplayCamera.HOME).actors.size());
+		assertEquals(3451, recording.appearance("player", .9).equipment[3]);
+	}
+
+	@Test
+	public void missingHandModelDoesNotHideThePlayerAndClearedHandsStayEmpty()
+	{
+		Client client = mock(Client.class);
+		IndexDataBase config = mock(IndexDataBase.class);
+		when(client.getIndexConfig()).thenReturn(config);
+		when(config.loadData(Definitions.KIT, 0)).thenReturn(new byte[]{2, 1, 0, 9, 0});
+		when(config.loadData(Definitions.ITEM, 3190)).thenReturn(new byte[]{23, 0, 10, 0, 0});
+		ModelData data = mock(ModelData.class);
+		when(client.loadModelData(9)).thenReturn(data);
+		when(client.mergeModels(data)).thenReturn(data);
+		Model bare = triangle();
+		when(data.light(64, 850, -30, -50, -30)).thenReturn(bare);
+		CacheModels models = new CacheModels(client);
+		Recording.Appearance appearance = new Recording.Appearance(0, new int[]{256, 0, 0, 5238, 0, 0}, new int[0], false, -1);
+		models.beginTick(5);
+		assertSame(bare, models.actor(appearance, -1, null));
+		verify(client).loadModelData(10);
+
+		// An action that actually clears the hand must not fetch the recorded weapon.
+		Animation action = mock(Animation.class);
+		when(action.getLeftHandItem()).thenReturn(-1);
+		when(action.getRightHandItem()).thenReturn(-512);
+		CacheModels cleared = new CacheModels(client);
+		cleared.beginTick(5);
+		assertSame(bare, cleared.actor(appearance, -1, action));
+		verify(client, times(1)).loadModelData(10);
+	}
+
+	@Test
 	public void snapshotsPosedModelsAndSeeksAcrossSceneryChangesAndScenes() throws Exception
 	{
 		Client client = mock(Client.class);
