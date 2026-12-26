@@ -13,6 +13,7 @@ import net.runelite.api.Client;
 import net.runelite.api.IndexDataBase;
 import net.runelite.api.Model;
 import net.runelite.api.ModelData;
+import net.runelite.api.PlayerComposition;
 import gg.embertide.runelite.viewer.Definitions.ItemDef;
 import gg.embertide.runelite.viewer.Definitions.KitDef;
 import gg.embertide.runelite.viewer.Definitions.NpcDef;
@@ -56,15 +57,22 @@ final class CacheModels
 
 	Model actor(Recording.Appearance appearance, int npcId, Animation action)
 	{
-		return actor(appearance, npcId, action == null ? -1 : action.getLeftHandItem(), action == null ? -1 : action.getRightHandItem());
+		if (npcId >= 0) { return cached("npc:" + npcId, () -> npc(npcId)); }
+		if (appearance == null) { return null; }
+		int left = action == null ? -1 : handSlot(action.getLeftHandItem());
+		int right = action == null ? -1 : handSlot(action.getRightHandItem());
+		String key = "player:" + appearance.female + ":" + Arrays.toString(appearance.equipment) + ":" + Arrays.toString(appearance.colors);
+		Model model = cached(key + ":" + left + ":" + right, () -> player(appearance, left, right));
+		// Keep drawing the body while a held model loads. Its own cache key lets the complete model retry.
+		return model == null && (left != 0 || right != 0)
+			? cached(key + ":0:0", () -> player(appearance, 0, 0)) : model;
 	}
 
-	/** npcId already includes the appearance's transformation. */
-	Model actor(Recording.Appearance appearance, int npcId, int leftHand, int rightHand)
+	/** Convert animation item IDs to composition slots. RuneLite uses -1 to keep a hand and -512 to clear it. */
+	private static int handSlot(int item)
 	{
-		String key = npcId >= 0 ? "npc:" + npcId : appearance == null ? "missing-player"
-			: "player:" + appearance.female + ":" + Arrays.toString(appearance.equipment) + ":" + Arrays.toString(appearance.colors) + ":" + leftHand + ":" + rightHand;
-		return cached(key, () -> npcId >= 0 ? npc(npcId) : appearance == null ? null : player(appearance, leftHand, rightHand));
+		if (item == -512) { return 0; }
+		return item < 0 ? -1 : item + PlayerComposition.ITEM_OFFSET;
 	}
 
 	ObjectDef definition(int id) { return definition(objects, Definitions.OBJECT, id, Definitions::object); }
@@ -217,14 +225,14 @@ final class CacheModels
 		List<ModelData> parts = new ArrayList<>();
 		for (int value : equipment)
 		{
-			if (value < 256)
+			if (value < PlayerComposition.KIT_OFFSET)
 			{
 				continue;
 			}
 			ModelData part;
-			if (value >= 2048)
+			if (value >= PlayerComposition.ITEM_OFFSET)
 			{
-				ItemDef d = definition(items, Definitions.ITEM, value - 2048, Definitions::item);
+				ItemDef d = definition(items, Definitions.ITEM, value - PlayerComposition.ITEM_OFFSET, Definitions::item);
 				if (d == null)
 				{
 					return null;
@@ -243,7 +251,7 @@ final class CacheModels
 			}
 			else
 			{
-				KitDef d = definition(kits, Definitions.KIT, value - 256, Definitions::kit);
+				KitDef d = definition(kits, Definitions.KIT, value - PlayerComposition.KIT_OFFSET, Definitions::kit);
 				if (d == null)
 				{
 					return null;
