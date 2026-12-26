@@ -76,6 +76,7 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ClientShutdown;
 import net.runelite.client.events.NpcLootReceived;
+import net.runelite.client.events.PluginMessage;
 import net.runelite.client.chat.ChatColorType;
 import net.runelite.client.chat.ChatMessageBuilder;
 import net.runelite.client.chat.ChatMessageManager;
@@ -417,6 +418,24 @@ public class EmbertidePlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onPluginMessage(PluginMessage message)
+	{
+		if (!"3d-recorder".equals(message.getNamespace()) || !"clip".equals(message.getName())) { return; }
+		PluginClipRequests requests = clips.pluginRequests();
+		if (requests == null || !enabled || !loggedIn || !config.clipPlugins()) { return; }
+		long now = nanos.getAsLong();
+		ClipTriggers.Trigger trigger = requests.accept(message.getData(), now);
+		if (trigger == null) { return; }
+		clientThread.invoke(() ->
+		{
+			if (requests == clips.pluginRequests() && enabled && loggedIn && config.clipPlugins() && clips.running())
+			{
+				clips.queue(trigger, now);
+			}
+		});
+	}
+
+	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
 		loggedIn = event.getGameState() == GameState.LOGGED_IN;
@@ -550,7 +569,7 @@ public class EmbertidePlugin extends Plugin
 	{
 		ClipTriggers.Wanted wanted = new ClipTriggers.Wanted(config.clipDeaths(), config.clipDrops() && config.recordMoments(),
 			config.clipDropValue(), config.clipLevels(), config.clipPets() && config.recordMoments(),
-			config.clipKills() && config.recordMoments(), true);
+			config.clipKills() && config.recordMoments(), config.clipPlugins());
 		boolean available = enabled && folder != null && wanted.any();
 		if (available && clips.hopping()) { return; }
 		boolean can = available && loggedIn;
@@ -578,14 +597,14 @@ public class EmbertidePlugin extends Plugin
 	}
 
 	/** The file a kept clip is saved to, named after what set it off. */
-	private Recorder clipFile(String reason)
+	private Recorder clipFile(String fileTag)
 	{
 		Filepath into = folder;
 		if (into == null) { return null; }
 		return new MccrFileRecorder(gson, into, () ->
 		{
 			Player who = client.getLocalPlayer();
-			return fileStem(who == null ? null : who.getName(), "clip-" + reason);
+			return fileStem(who == null ? null : who.getName(), "clip-" + fileTag);
 		}, executor);
 	}
 
@@ -1022,10 +1041,11 @@ public class EmbertidePlugin extends Plugin
 	}
 
 	/** A clip's file is written: listed in the panel, and said in the game's chat unless the player turned that off. */
-	private void clipSaved(String title, Recorder file, double seconds)
+	private void clipSaved(ClipTriggers.Trigger trigger, Recorder file, double seconds)
 	{
 		// A clip from the hotkey has no event to name it; the time tells one from the next.
-		if ("Clip".equals(title)) { title = "Clip · " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")); }
+		String title = trigger.title;
+		if ("clip_key".equals(trigger.reason)) { title = "Clip · " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")); }
 		String name = fileName(file, title);
 		savedClips.add(new SavedFile(name, seconds, title));
 		if (config.clipShareEvery()) { shareClip(name, title, true); }

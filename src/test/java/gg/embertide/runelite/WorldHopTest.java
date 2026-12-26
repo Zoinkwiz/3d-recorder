@@ -5,9 +5,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.gson.Gson;
@@ -18,8 +20,11 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -34,6 +39,8 @@ import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.events.PluginMessage;
 import net.runelite.client.util.Filepath;
 import org.junit.Before;
 import org.junit.Test;
@@ -131,6 +138,162 @@ public class WorldHopTest
 	{
 		return rows.stream().filter(row -> type.equals(row.get("type").getAsString()))
 			.map(row -> row.getAsJsonObject("payload")).collect(Collectors.toList());
+	}
+
+	@Test
+	public void pluginMessagesAloneCanStartTheBufferAndNameTheSavedClip() throws IOException
+	{
+		when(config.clipDeaths()).thenReturn(false);
+		tick(1);
+		assertFalse(plugin.panelState().canClip);
+		when(config.clipPlugins()).thenReturn(true);
+		tick(2);
+		assertTrue(plugin.panelState().canClip);
+		tick(6);
+		EventBus bus = new EventBus();
+		bus.register(plugin);
+		bus.post(new PluginMessage("3d-recorder", "clip", Map.of("title", "Inferno PB", "fileName", "Wave 69", "upload", true)));
+		tick(7);
+		tick(10);
+		assertTrue(plugin.panelState().clips.isEmpty());
+		tick(11);
+		JsonObject header = rows().get(0);
+		JsonObject clip = header.getAsJsonObject("clip");
+		assertEquals("plugin", clip.get("reason").getAsString());
+		assertEquals(4, clip.get("at_s").getAsDouble(), 0.001);
+		assertEquals("Inferno PB", clip.get("title").getAsString());
+		assertEquals("Inferno PB", header.getAsJsonObject("session").get("title").getAsString());
+		verify(folder).joinSegment(matches("osrs-.*-clip-plugin-wave-69-[a-f0-9-]{36}\\.e4d"));
+		EmbertidePlugin.SavedFile saved = plugin.panelState().clips.get(0);
+		assertEquals("Inferno PB", saved.title);
+		assertEquals(ClipLinks.Kind.NONE, plugin.linkState(saved.name).kind);
+		assertFalse(plugin.panelState().recording);
+	}
+
+	@Test
+	public void pluginRequestsNeedOptInTheRightMessageAndALoggedInPlayer()
+	{
+		PluginMessage clip = new PluginMessage("3d-recorder", "clip");
+		plugin.onPluginMessage(clip);
+		tick(1);
+		when(config.clipPlugins()).thenReturn(true);
+		tick(2);
+		plugin.onPluginMessage(new PluginMessage("other", "clip"));
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "upload"));
+		tick(3);
+		state(GameState.HOPPING);
+		plugin.onPluginMessage(clip);
+		state(GameState.LOGGED_IN);
+		tick(4);
+		state(GameState.LOGIN_SCREEN);
+		plugin.onPluginMessage(clip);
+		state(GameState.LOGGED_IN);
+		tick(5);
+		tick(11);
+		assertEquals(0, file.size());
+		assertTrue(plugin.panelState().clips.isEmpty());
+	}
+
+	@Test
+	public void pluginCooldownDoesNotBlockManualClipsOrChangeAnOverlappingTitle() throws IOException
+	{
+		when(config.clipPlugins()).thenReturn(true);
+		tick(1);
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "clip"));
+		tick(4);
+		plugin.clipThat();
+		tick(6);
+		assertTrue(plugin.panelState().clips.isEmpty()); // The key extended the clip until second 9.
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "clip", Map.of("title", "Too soon")));
+		tick(9);
+		assertEquals("Plugin clip", rows().get(0).getAsJsonObject("clip").get("title").getAsString());
+		verify(folder).joinSegment(matches("osrs-.*-clip-plugin-[a-f0-9-]{36}\\.e4d"));
+		tick(11);
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "clip", Map.of("title", "Next clip")));
+		tick(12);
+		tick(16);
+		assertEquals(2, plugin.panelState().clips.size());
+		assertEquals("Next clip", plugin.panelState().clips.get(1).title);
+	}
+
+	@Test
+	public void loadingAndHoppingDoNotResetThePluginCooldown()
+	{
+		when(config.clipPlugins()).thenReturn(true);
+		tick(1);
+		PluginMessage request = new PluginMessage("3d-recorder", "clip");
+		plugin.onPluginMessage(request);
+		tick(2);
+		state(GameState.LOADING);
+		state(GameState.LOGGED_IN);
+		tick(3);
+		plugin.onPluginMessage(request);
+		state(GameState.HOPPING);
+		state(GameState.LOGGED_IN);
+		tick(4);
+		plugin.onPluginMessage(request);
+		tick(6);
+		assertEquals(1, plugin.panelState().clips.size());
+	}
+
+	@Test
+	public void queuedPluginClipKeepsTheOriginalFieldsAndLiteralClipTitle() throws IOException
+	{
+		when(config.clipPlugins()).thenReturn(true);
+		tick(1);
+		List<Runnable> queued = new ArrayList<>();
+		doAnswer(call -> queued.add(call.getArgument(0))).when(clientThread).invoke(any(Runnable.class));
+		Map<String, Object> data = new HashMap<>(Map.of("title", "Clip", "fileName", "Wave 69"));
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "clip", data));
+		data.clear();
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "clip"));
+		assertEquals(1, queued.size());
+		queued.get(0).run();
+		tick(2);
+		tick(6);
+		assertEquals("Clip", rows().get(0).getAsJsonObject("clip").get("title").getAsString());
+		assertEquals("Clip", plugin.panelState().clips.get(0).title);
+		verify(folder).joinSegment(matches("osrs-.*-clip-plugin-wave-69-[a-f0-9-]{36}\\.e4d"));
+	}
+
+	@Test
+	public void queuedPluginClipCannotCrossLoginsOrOutliveOptIn()
+	{
+		when(config.clipPlugins()).thenReturn(true);
+		tick(1);
+		List<Runnable> queued = new ArrayList<>();
+		doAnswer(call -> queued.add(call.getArgument(0))).when(clientThread).invoke(any(Runnable.class));
+		PluginMessage request = new PluginMessage("3d-recorder", "clip");
+		plugin.onPluginMessage(request);
+		state(GameState.LOGIN_SCREEN);
+		when(client.getAccountHash()).thenReturn(43L);
+		state(GameState.LOGGED_IN);
+		tick(2);
+		queued.get(0).run();
+		tick(3);
+		plugin.onPluginMessage(request);
+		when(config.clipPlugins()).thenReturn(false);
+		queued.get(1).run();
+		tick(4);
+		tick(9);
+		assertEquals(0, file.size());
+		assertTrue(plugin.panelState().clips.isEmpty());
+	}
+
+	@Test
+	public void automaticUploadOfAPluginClipStillAsksWhenConfigured() throws IOException
+	{
+		when(config.clipPlugins()).thenReturn(true);
+		when(config.clipShareEvery()).thenReturn(true);
+		when(config.clipShareAgreed()).thenReturn(true);
+		when(config.clipShareAlwaysAsk()).thenReturn(true);
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(file.toByteArray()));
+		tick(1);
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "clip"));
+		tick(2);
+		tick(6);
+		EmbertidePlugin.SavedFile saved = plugin.panelState().clips.get(0);
+		assertEquals(ClipLinks.Kind.ASKING, plugin.linkState(saved.name).kind);
 	}
 
 	@Test
