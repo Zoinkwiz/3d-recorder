@@ -592,7 +592,10 @@ final class ClipShare
 
 	private byte[] bytes(Object object)
 	{
-		return gson.toJson(object).getBytes(StandardCharsets.UTF_8);
+		// Only the share copy needs an explicit null content_sha256. Keep optional card fields omitted.
+		Gson writer = object instanceof BeginUpload && ((BeginUpload) object).target instanceof ShareCopy
+			? gson.newBuilder().serializeNulls().create() : gson;
+		return writer.toJson(object).getBytes(StandardCharsets.UTF_8);
 	}
 
 	private static String clip(String words, int most)
