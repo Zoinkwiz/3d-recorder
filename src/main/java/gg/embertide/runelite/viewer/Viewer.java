@@ -52,7 +52,7 @@ public class Viewer
 	private Recording recording;
 	private boolean loading;
 	private long nextUi;
-	private String filename = "", message = "";
+	private String filename = "", title = "", message = "";
 
 	public void startUp()
 	{
@@ -67,6 +67,7 @@ public class Viewer
 		clock.speed(1, System.nanoTime());
 		clock.loop(true);
 		filename = "";
+		title = "";
 		message = "";
 		worker = Executors.newSingleThreadExecutor(task ->
 		{
@@ -114,7 +115,10 @@ public class Viewer
 	public void folder(Filepath folder) { this.folder = folder; }
 
 	/** Opens a recording in the plugin's folder by file name. */
-	public void load(String name)
+	public void load(String name) { load(name, null); }
+
+	/** Only the file name selects a recording. The clip card's title is for display. */
+	public void load(String name, String title)
 	{
 		Filepath where = folder;
 		if (where == null)
@@ -124,7 +128,7 @@ public class Viewer
 		}
 		try
 		{
-			load(name, where.joinSegment(name));
+			load(name, title, where.joinSegment(name));
 		}
 		catch (RuntimeException e)
 		{
@@ -191,7 +195,7 @@ public class Viewer
 		}
 	}
 
-	private void load(String name, Filepath file)
+	private void load(String name, String title, Filepath file)
 	{
 		if (!enabled || worker == null || worker.isShutdown())
 		{
@@ -221,7 +225,7 @@ public class Viewer
 					{
 						return;
 					}
-					install(name, result);
+					install(name, title, result);
 				});
 			}
 			catch (Exception e)
@@ -239,12 +243,13 @@ public class Viewer
 		});
 	}
 
-	private void install(String name, Recording result)
+	private void install(String name, String title, Recording result)
 	{
 		closeWindow("Recording replaced.");
 		recording = result;
 		clock.load(result.duration, System.nanoTime());
 		filename = name;
+		this.title = title == null || title.isBlank() ? name : title;
 		loading = false;
 		openWindow();
 		publish();
@@ -257,7 +262,7 @@ public class Viewer
 	{
 		if (!enabled || client.getGameState() != GameState.LOGGED_IN || !generation.compareAndSet(selection, selection + 1)) return false;
 		if (loadTask != null) loadTask.cancel(true);
-		install("Party replay", clip.recording);
+		install("Party replay", null, clip.recording);
 		clock.seek(0, System.nanoTime());
 		clock.play(!pause, System.nanoTime());
 		publish();
@@ -475,7 +480,7 @@ public class Viewer
 		{
 			return;
 		}
-		String file = filename, notice = message;
+		String file = filename, label = title, notice = message;
 		String detail = recording == null ? "" : recording.scenes.size() + " recorded scene(s)"
 			+ (recording.revision != client.getRevision() ? " · recorded cache " + recording.revision + ", current " + client.getRevision() : "")
 			+ (floating != null ? "\n" + floating.status() : "");
@@ -488,7 +493,7 @@ public class Viewer
 			if (enabled && current == panel)
 			{
 				current.playback(rate, looping);
-				current.update(file, notice, detail, elapsed, total, playing, ready, busy, state);
+				current.update(file, label, notice, detail, elapsed, total, playing, ready, busy, state);
 			}
 		});
 	}
