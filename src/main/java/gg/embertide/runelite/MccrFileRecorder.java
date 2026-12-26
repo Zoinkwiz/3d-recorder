@@ -41,12 +41,11 @@ public final class MccrFileRecorder implements Recorder
 	private final Supplier<String> stem;
 	private final Executor worker;
 	private final int capacity;
-	private final String unique = UUID.randomUUID().toString();
 	// Rows not yet in the partial file: about a second's worth.
 	private final List<PackedRows.Chunk> pending = new ArrayList<>();
 	private int count;
 	private Filepath sealed;
-	private String name = "";
+	private String name;
 	private State state = State.IDLE;
 	private String error = "";
 	private int bytes;
@@ -81,16 +80,7 @@ public final class MccrFileRecorder implements Recorder
 	@Override
 	public synchronized String error() { return error; }
 
-	@Override
-	public synchronized String captureId() { return name.isEmpty() ? unique : name; }
-
 	public synchronized Filepath path() { return sealed; }
-
-	@Override
-	public synchronized String destination()
-	{
-		return sealed == null ? "" : "Will be saved as " + sealed;
-	}
 
 	@Override
 	public synchronized boolean full() { return full; }
@@ -103,7 +93,7 @@ public final class MccrFileRecorder implements Recorder
 			return CompletableFuture.failedFuture(new IllegalStateException("Recording already opened."));
 		}
 		// The supplier may read the local player's name: this stays on the client thread.
-		name = stem.get() + "-" + unique;
+		name = stem.get() + "-" + UUID.randomUUID();
 		sealed = directory.joinSegment(name + EXTENSION);
 		state = State.READY;
 		encoder = new RowEncoder(gson, RowEncoder.compacts(header));
@@ -314,9 +304,6 @@ public final class MccrFileRecorder implements Recorder
 			out = null;
 		}
 	}
-
-	@Override
-	public CompletableFuture<Void> flush() { return CompletableFuture.completedFuture(null); }
 
 	@Override
 	public synchronized CompletableFuture<Void> finish()

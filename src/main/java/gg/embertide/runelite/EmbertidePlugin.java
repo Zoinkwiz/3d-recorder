@@ -28,6 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
@@ -92,7 +93,6 @@ import net.runelite.client.plugins.loottracker.LootReceived;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
-import net.runelite.client.ui.overlay.tooltip.TooltipManager;
 import net.runelite.client.util.Filepath;
 import net.runelite.client.util.HotkeyListener;
 import net.runelite.client.util.LinkBrowser;
@@ -185,8 +185,6 @@ public class EmbertidePlugin extends Plugin
 	/** Until when the panel waits for the player to connect in their browser, in milliseconds since 1970. */
 	private volatile long connectingUntil;
 	private final ClipToast toast = new ClipToast(() -> this.nanos.getAsLong());
-	@Inject
-	private TooltipManager tooltipManager;
 	private final RecordingLight light = new RecordingLight(this::lightShown, this::lightLabel);
 	/** When the clip key last marked a clip, for the light's CLIPPED; -1 for never. */
 	private volatile long clippedAt = -1;
@@ -197,9 +195,7 @@ public class EmbertidePlugin extends Plugin
 	private volatile OsrsCapture capture;
 	/** Always clip: recent play in memory, saved as a clip when something the player ticked happens. Client thread. */
 	private final ClipBuffers clips = new ClipBuffers(() -> this.nanos.getAsLong(),
-		watcher -> new ClipBuffer(watcher, gson, executor), this::clipCapture, this::clipFile,
-		title -> { },
-		this::clipSaved);
+		watcher -> new ClipBuffer(watcher, gson, executor), this::clipCapture, this::clipFile, this::clipSaved);
 	static final String READY = "Ready to record.";
 	private volatile String notice = READY;
 	private boolean rediscover = true;
@@ -444,19 +440,16 @@ public class EmbertidePlugin extends Plugin
 			// Even a hop to the same surface tile replaces the actors and scenery.
 			changeScene();
 		}
-		if (capture != null) { capture.gameState(event.getGameState().name()); }
-		clips.all(c -> c.gameState(event.getGameState().name()));
+		forAllCaptures(c -> c.gameState(event.getGameState().name()));
 		switch (event.getGameState())
 		{
 			case LOADING:
-				if (capture != null) { capture.loading(true); }
-				clips.all(c -> c.loading(true));
+				forAllCaptures(c -> c.loading(true));
 				clips.rediscover();
 				rediscover = true;
 				break;
 			case LOGGED_IN:
-				if (capture != null) { capture.loading(false); }
-				clips.all(c -> c.loading(false));
+				forAllCaptures(c -> c.loading(false));
 				clips.rediscover();
 				rediscover = true;
 				if (heldSince >= 0)
@@ -608,101 +601,97 @@ public class EmbertidePlugin extends Plugin
 		}, executor);
 	}
 
+	/** State changes and actor spawns reach both the full recording and the rolling clips, even before a scene opens. */
+	private void forAllCaptures(Consumer<OsrsCapture> event)
+	{
+		OsrsCapture current = capture;
+		if (current != null) { event.accept(current); }
+		clips.all(event);
+	}
+
+	/** Events tied to a scene must wait for each capture to finish loading its own baseline. */
+	private void forSceneCaptures(Consumer<OsrsCapture> event)
+	{
+		OsrsCapture current = capture;
+		if (current != null && !rediscover) { event.accept(current); }
+		clips.each(event);
+	}
+
 	@Subscribe
 	public void onNpcSpawned(NpcSpawned event)
 	{
-		if (capture != null) { capture.actorSpawned(event.getNpc()); }
-		clips.all(c -> c.actorSpawned(event.getNpc()));
+		forAllCaptures(c -> c.actorSpawned(event.getNpc()));
 	}
 
 	@Subscribe
 	public void onNpcDespawned(NpcDespawned event)
 	{
-		if (capture != null) { capture.actorDespawned(event.getNpc()); }
-		clips.all(c -> c.actorDespawned(event.getNpc()));
+		forAllCaptures(c -> c.actorDespawned(event.getNpc()));
 	}
 
 	@Subscribe
 	public void onPlayerSpawned(PlayerSpawned event)
 	{
-		if (capture != null) { capture.actorSpawned(event.getPlayer()); }
-		clips.all(c -> c.actorSpawned(event.getPlayer()));
+		forAllCaptures(c -> c.actorSpawned(event.getPlayer()));
 	}
 
 	@Subscribe
 	public void onPlayerDespawned(PlayerDespawned event)
 	{
-		if (capture != null) { capture.actorDespawned(event.getPlayer()); }
-		clips.all(c -> c.actorDespawned(event.getPlayer()));
+		forAllCaptures(c -> c.actorDespawned(event.getPlayer()));
 	}
 
 	@Subscribe
 	public void onOverheadTextChanged(OverheadTextChanged event)
 	{
-		OsrsCapture current = capture;
 		Actor actor = event.getActor();
 		if (!config.recordOverheadText() || !(actor instanceof NPC) || !config.trackNpcs())
 		{
 			return;
 		}
-		if (current != null && !rediscover) { current.overhead(actor, event.getOverheadText(), client.getLocalPlayer()); }
-		clips.each(c -> c.overhead(actor, event.getOverheadText(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.overhead(actor, event.getOverheadText(), client.getLocalPlayer()));
 	}
 
 	@Subscribe
 	public void onHitsplatApplied(HitsplatApplied event)
 	{
-		OsrsCapture current = capture;
-		if (current != null && !rediscover) { current.hitsplat(event.getActor(), event.getHitsplat(), client.getLocalPlayer()); }
-		clips.each(c -> c.hitsplat(event.getActor(), event.getHitsplat(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.hitsplat(event.getActor(), event.getHitsplat(), client.getLocalPlayer()));
 	}
 
 	@Subscribe
 	public void onProjectileMoved(ProjectileMoved event)
 	{
-		OsrsCapture current = capture;
-		if (current != null && !rediscover) { current.projectile(event.getProjectile(), client.getLocalPlayer()); }
-		clips.each(c -> c.projectile(event.getProjectile(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.projectile(event.getProjectile(), client.getLocalPlayer()));
 	}
 
 	@Subscribe
 	public void onSoundEffectPlayed(SoundEffectPlayed event)
 	{
-		OsrsCapture current = capture;
-		if (current != null && !rediscover) { current.sound(event.getSoundId(), event.getDelay(), event.getSource(), null, null, null, client.getLocalPlayer()); }
-		clips.each(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), null, null, null, client.getLocalPlayer()));
+		forSceneCaptures(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), null, null, null, client.getLocalPlayer()));
 	}
 
 	@Subscribe
 	public void onAreaSoundEffectPlayed(AreaSoundEffectPlayed event)
 	{
-		OsrsCapture current = capture;
-		if (current != null && !rediscover) { current.sound(event.getSoundId(), event.getDelay(), event.getSource(), event.getSceneX(), event.getSceneY(), event.getRange(), client.getLocalPlayer()); }
-		clips.each(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), event.getSceneX(), event.getSceneY(), event.getRange(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), event.getSceneX(), event.getSceneY(), event.getRange(), client.getLocalPlayer()));
 	}
 
 	@Subscribe
 	public void onActorDeath(ActorDeath event)
 	{
-		OsrsCapture current = capture;
-		if (current != null && !rediscover) { current.actorDied(event.getActor(), client.getLocalPlayer()); }
-		clips.each(c -> c.actorDied(event.getActor(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.actorDied(event.getActor(), client.getLocalPlayer()));
 	}
 
 	@Subscribe
 	public void onMenuOptionClicked(MenuOptionClicked event)
 	{
-		OsrsCapture current = capture;
-		if (current != null && !rediscover) { current.click(event.getMenuEntry(), client.getLocalPlayer()); }
-		clips.each(c -> c.click(event.getMenuEntry(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.click(event.getMenuEntry(), client.getLocalPlayer()));
 	}
 
 	@Subscribe
 	public void onStatChanged(StatChanged event)
 	{
-		OsrsCapture current = capture;
-		if (current != null) { current.statChanged(event.getSkill(), event.getLevel(), event.getXp(), event.getBoostedLevel()); }
-		clips.all(c -> c.statChanged(event.getSkill(), event.getLevel(), event.getXp(), event.getBoostedLevel()));
+		forAllCaptures(c -> c.statChanged(event.getSkill(), event.getLevel(), event.getXp(), event.getBoostedLevel()));
 	}
 
 	@Subscribe
@@ -713,9 +702,7 @@ public class EmbertidePlugin extends Plugin
 		{
 			return;
 		}
-		OsrsCapture current = capture;
-		if (current != null) { chatMessage(current, event, me); }
-		clips.all(c -> chatMessage(c, event, me));
+		forAllCaptures(c -> chatMessage(c, event, me));
 	}
 
 	private void chatMessage(OsrsCapture current, ChatMessage event, Player me)
@@ -746,23 +733,20 @@ public class EmbertidePlugin extends Plugin
 	@Subscribe
 	public void onNpcLootReceived(NpcLootReceived event)
 	{
-		OsrsCapture current = capture;
-		if ((current == null && !clips.running()) || !config.recordMoments())
+		if ((capture == null && !clips.running()) || !config.recordMoments())
 		{
 			return;
 		}
 		NPC npc = event.getNpc();
 		List<int[]> items = priced(event.getItems());
-		if (current != null) { current.loot("npc", npc == null ? null : npc.getName(), npc, items); }
-		clips.all(c -> c.loot("npc", npc == null ? null : npc.getName(), npc, items));
+		forAllCaptures(c -> c.loot("npc", npc == null ? null : npc.getName(), npc, items));
 	}
 
 	@Subscribe
 	public void onLootReceived(LootReceived event)
 	{
-		OsrsCapture current = capture;
 		// NPC kills arrive via NpcLootReceived.
-		if ((current == null && !clips.running()) || !config.recordMoments() || event.getType() == null
+		if ((capture == null && !clips.running()) || !config.recordMoments() || event.getType() == null
 			|| event.getType() == LootRecordType.NPC)
 		{
 			return;
@@ -771,8 +755,7 @@ public class EmbertidePlugin extends Plugin
 		// Never record another player's name.
 		String name = "player".equals(kind) ? null : event.getName();
 		List<int[]> items = priced(event.getItems());
-		if (current != null) { current.loot(kind, name, null, items); }
-		clips.all(c -> c.loot(kind, name, null, items));
+		forAllCaptures(c -> c.loot(kind, name, null, items));
 	}
 
 	/** [item id, quantity, GE price each]; client thread. */
@@ -842,31 +825,25 @@ public class EmbertidePlugin extends Plugin
 	@Subscribe
 	public void onItemSpawned(ItemSpawned event)
 	{
-		OsrsCapture current = capture;
 		if (client.getGameState() != GameState.LOGGED_IN) { return; }
-		if (current != null && !rediscover) { current.itemChanged(event.getTile(), event.getItem(), true); }
-		clips.each(c -> c.itemChanged(event.getTile(), event.getItem(), true));
+		forSceneCaptures(c -> c.itemChanged(event.getTile(), event.getItem(), true));
 	}
 
 	@Subscribe
 	public void onItemDespawned(ItemDespawned event)
 	{
-		OsrsCapture current = capture;
 		if (client.getGameState() != GameState.LOGGED_IN) { return; }
-		if (current != null && !rediscover) { current.itemChanged(event.getTile(), event.getItem(), false); }
-		clips.each(c -> c.itemChanged(event.getTile(), event.getItem(), false));
+		forSceneCaptures(c -> c.itemChanged(event.getTile(), event.getItem(), false));
 	}
 
 	private void objectChanged(Tile tile, TileObject object, boolean spawned)
 	{
-		OsrsCapture current = capture;
 		// Scene-load spawns are included in the next baseline rather than emitted as transitions.
 		if (client.getGameState() != GameState.LOGGED_IN)
 		{
 			return;
 		}
-		if (current != null && !rediscover) { current.objectChanged(tile, object, spawned); }
-		clips.each(c -> c.objectChanged(tile, object, spawned));
+		forSceneCaptures(c -> c.objectChanged(tile, object, spawned));
 	}
 
 	@Subscribe
@@ -1587,11 +1564,6 @@ public class EmbertidePlugin extends Plugin
 			if (!trimmed.isEmpty()) { names.add(trimmed); }
 		}
 		return names;
-	}
-
-	static String fileStem(String playerName)
-	{
-		return fileStem(playerName, null);
 	}
 
 	/** osrs-date-time-character, and the boss's name for a fight recorded alone. */

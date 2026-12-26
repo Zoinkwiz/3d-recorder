@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -24,7 +23,6 @@ final class ClipBuffer implements Recorder
 	/** Rows that wait before the worker packs them: a second or two of play. */
 	static final int BATCH = 64;
 
-	private final String unique = UUID.randomUUID().toString();
 	private final Gson gson;
 	private final Executor worker;
 	/** Held while rows are packed, so batches stay in order; always taken before this buffer's own lock. */
@@ -53,12 +51,6 @@ final class ClipBuffer implements Recorder
 
 	@Override
 	public synchronized String error() { return file != null ? file.error() : ""; }
-
-	@Override
-	public synchronized String captureId() { return file != null ? file.captureId() : unique; }
-
-	@Override
-	public synchronized String destination() { return file != null ? file.destination() : ""; }
 
 	synchronized boolean kept() { return file != null; }
 
@@ -189,9 +181,6 @@ final class ClipBuffer implements Recorder
 	}
 
 	synchronized int size() { return count; }
-
-	@Override
-	public CompletableFuture<Void> flush() { return CompletableFuture.completedFuture(null); }
 
 	@Override
 	public synchronized CompletableFuture<Void> finish()

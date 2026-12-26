@@ -183,12 +183,6 @@ final class ClipShare
 		final long expiresAt;
 		final String recordingId;
 		final String ownerKey;
-
-		/** The link the uploader opens: it also offers to save the clip to their account. */
-		String ownLink()
-		{
-			return ownerKey == null ? url : url + "&key=" + ownerKey;
-		}
 	}
 
 	/** Where this game's device key is kept between sessions: a file in the plugin's folder, never RuneLite's settings. */

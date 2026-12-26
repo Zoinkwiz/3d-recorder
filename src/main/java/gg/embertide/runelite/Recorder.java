@@ -7,14 +7,12 @@ public interface Recorder
 {
 	enum State
 	{
-		IDLE, OPENING, READY, FINISHING, COMPLETE, FAILED
+		IDLE, READY, FINISHING, COMPLETE, FAILED
 	}
 
 	State state();
 
 	String error();
-
-	String captureId();
 
 	CompletableFuture<Void> open(JsonObject header);
 
@@ -26,12 +24,8 @@ public interface Recorder
 
 	default boolean full() { return false; }
 
-	CompletableFuture<Void> flush();
-
 	CompletableFuture<Void> finish();
 
 	/** Opens Studio for this recording, where the recorder can. */
 	default CompletableFuture<Void> openStudio() { return CompletableFuture.completedFuture(null); }
-
-	default String destination() { return ""; }
 }
