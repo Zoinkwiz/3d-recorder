@@ -271,8 +271,11 @@ final class FloatingScene
 		faces += mesh.faceCount();
 		double x = object.centreX(def), y = object.centreY(def);
 		double height = boat == null ? scene.height(x, y, plane) : boat.elevation(x, y, object.plane);
+		boolean decoration = object.type == 22;
+		Terrain.Tile contour = boat == null && decoration && def != null && def.contoured && scene.terrain.isBridge(object.x, object.y)
+			? scene.terrain.tile(object.x, object.y, plane) : null;
 		frame.scenery.add(new FloatingFrame.Instance(mesh, boat == null ? x : boat.x(x, y),
-			boat == null ? y : boat.y(x, y), height, boat == null ? 0 : boat.yaw, object.type == 22, boat != null));
+			boat == null ? y : boat.y(x, y), height, boat == null ? 0 : boat.yaw, decoration, boat != null, contour));
 	}
 
 	private ReplayMesh mesh(Object key, Model base, Animation action, int frame, Animation movement, int step, int width, int height)

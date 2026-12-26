@@ -45,7 +45,7 @@ final class Definitions
 	static final class ObjectDef
 	{
 		int[] models, types;
-		boolean impostors, rotated;
+		boolean impostors, rotated, contoured;
 		short[] recolorFrom, recolorTo, retextureFrom, retextureTo;
 		int fullRecolor = -1, sizeX = 1, sizeY = 1, animation = -1, ambient, contrast;
 		int scaleX = 128, scaleHeight = 128, scaleY = 128, offsetX, offsetHeight, offsetY;
@@ -153,7 +153,8 @@ final class Definitions
 			else if (op == 2) { in.string(); }
 			else if (op == 14) { d.sizeX = in.u8(); }
 			else if (op == 15) { d.sizeY = in.u8(); }
-			else if (op == 17 || op == 18 || op == 21 || op == 22 || op == 23 || op == 27 || op == 64 || op == 73 || op == 74
+			else if (op == 21) { d.contoured = true; }
+			else if (op == 17 || op == 18 || op == 22 || op == 23 || op == 27 || op == 64 || op == 73 || op == 74
 				|| op == 89 || op == 90 || op == 94) { continue; }
 			else if (op == 19 || op == 28 || op == 69 || op == 75 || op == 81 || op == 91 || op == 95 || op == 96) { in.u8(); }
 			else if (op == 24) { d.animation = in.u16(); if (d.animation == 0xffff) { d.animation = -1; } }

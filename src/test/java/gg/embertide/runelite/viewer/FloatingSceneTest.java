@@ -1,5 +1,6 @@
 package gg.embertide.runelite.viewer;
 
+import gg.embertide.runelite.GroundRows;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.io.ByteArrayInputStream;
@@ -175,6 +176,77 @@ public class FloatingSceneTest
 	}
 
 	@Test
+	public void bridgeEdgesUseTheDeckForBothRowsAndLeaveTheRiverBelow()
+	{
+		Recording.Scene scene = new Recording.Scene(0, "osrs:surface");
+		Terrain terrain = scene.terrain;
+		for (int x = 62; x <= 64; x++)
+		{
+			for (int y = 61; y <= 64; y++)
+			{
+				terrain.corner(0, x, y, 0);
+				terrain.corner(1, x, y, x == 63 ? -152 : -160);
+			}
+		}
+		for (int y = 62; y <= 63; y++)
+		{
+			terrain.bridge(63, y);
+			terrain.tile(1, 63, y, new int[]{0, 64, 64, 64, 64, -1});
+			assertArrayEquals(new double[]{152, 160, 160, 152}, terrain.tile(63, y, 0).heights, 0);
+		}
+		assertEquals(156, scene.height(63.5, 62.5, 0), 0);
+		assertEquals(156, scene.height(63.5, 63.5, 0), 0);
+		assertEquals(158, scene.height(63.75, 63.9, 0), .001);
+		assertEquals(0, scene.height(62.5, 62.5, 0), 0);
+		assertEquals(0, scene.height(63.5, 61.5, 0), 0);
+	}
+
+	@Test
+	public void bridgePlanksFollowTheBankSlopeOverVisibleWater() throws Exception
+	{
+		Recording recording = ReplayActorsTest.read(
+			"{'type':'osrs.poses','payload':{'poses':[['player',10,10,0,0,0,-1,-1,0,0,-1]]}}",
+			"{'type':'osrs.object','payload':{'objects':[{'id':8,'x':10,'y':10,'kind':2,'type':22}]}}");
+		Terrain terrain = recording.scenes.get(0).terrain;
+		terrain.bridge(10, 10);
+		terrain.tile(0, 10, 10, new int[]{0, 64, 64, 64, 64, 1});
+		int hidden = GroundRows.HIDDEN;
+		terrain.tile(1, 10, 10, new int[]{0, hidden, hidden, hidden, hidden, -1});
+		for (int x = 10; x <= 11; x++)
+		{
+			for (int y = 10; y <= 11; y++)
+			{
+				terrain.corner(0, x, y, 0);
+				terrain.corner(1, x, y, x == 10 ? -80 : -144);
+			}
+		}
+		ReplayFloor river = new ReplayFloor(terrain, 8, 8, 0);
+		assertEquals(2, river.triangles.size());
+		for (ReplayFloor.Triangle face : river.triangles)
+		{
+			assertEquals(1, face.texture);
+			for (float[] point : face.points) assertEquals(0, point[2], 0);
+		}
+		assertTrue(new ReplayFloor(terrain, 8, 8, 1).triangles.isEmpty());
+
+		Client client = mock(Client.class);
+		IndexDataBase config = mock(IndexDataBase.class);
+		ModelData data = mock(ModelData.class);
+		Model prop = triangle();
+		when(client.getIndexConfig()).thenReturn(config);
+		when(config.loadData(Definitions.OBJECT, 8)).thenReturn(new byte[]{1, 1, 0, 9, 22, 21, 0});
+		when(client.loadModelData(9)).thenReturn(data);
+		when(client.mergeModels(data)).thenReturn(data);
+		when(data.light(64, 768, -50, -10, -50)).thenReturn(prop);
+		FloatingFrame frame = new FloatingScene(client).capture(recording, 0, ReplayCamera.HOME);
+		assertEquals(1, frame.scenery.size());
+		FloatingFrame.Instance plank = frame.scenery.get(0);
+		assertEquals(80, plank.ground(-64, 0), 0);
+		assertEquals(112, plank.ground(0, 0), 0);
+		assertEquals(144, plank.ground(64, 0), 0);
+	}
+
+	@Test
 	public void recordedFloorUsesPrivateTexturePixelsAndCameraProjection() throws Exception
 	{
 		Recording recording = read();
@@ -315,7 +387,7 @@ public class FloatingSceneTest
 		FloatingFrame frame = new FloatingFrame(0, 0, 0, ReplayCamera.HOME, Collections.emptyMap(), .8);
 		frame.actors.add(new FloatingFrame.Instance(new ReplayMesh(triangle(), 128, 128), 0, 0, 0, 0));
 		int[] ground = pixels(frame);
-		frame.scenery.add(new FloatingFrame.Instance(new ReplayMesh(rug, 128, 128), 0, 0, 0, 0, true, false));
+		frame.scenery.add(new FloatingFrame.Instance(new ReplayMesh(rug, 128, 128), 0, 0, 0, 0, true, false, null));
 		int[] lifted = pixels(frame);
 		assertFalse(Arrays.equals(ground, lifted));
 		when(rug.getFaceBias()).thenReturn(new byte[]{3});

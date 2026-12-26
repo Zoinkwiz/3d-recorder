@@ -20,18 +20,16 @@ final class ReplayFloor
 		{
 			for (int y = startY; y < startY + SIZE; y++)
 			{
-				Terrain.Tile tile = terrain.tile(x, y, plane);
-				if (tile == null)
-				{
-					continue;
-				}
-				add(tile);
+				// A bridge can have an invisible upper tile with the planks supplied by scenery.
+				if (plane == 0 && terrain.isBridge(x, y)) { add(terrain.physicalTile(x, y, 0)); }
+				add(terrain.tile(x, y, plane));
 			}
 		}
 	}
 
 	void add(Terrain.Tile tile)
 	{
+		if (tile == null) return;
 		List<TileGeometry.Face> faces = TileGeometry.faces(tile.shape(), tile.rotation());
 		if (faces.size() != tile.faces())
 		{

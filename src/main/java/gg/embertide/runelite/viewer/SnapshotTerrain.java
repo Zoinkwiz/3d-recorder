@@ -90,7 +90,7 @@ final class SnapshotTerrain
 	/** A tile's south-west corner is its own cell's height; a corner without one averages the cells that share it. */
 	private static void corner(Terrain terrain, Map<Long, int[]> cells, int plane, int x, int y)
 	{
-		if (Double.isFinite(terrain.height(x, y, plane, true)))
+		if (Double.isFinite(terrain.height(x, y, plane)))
 		{
 			return;
 		}
@@ -164,7 +164,7 @@ final class SnapshotTerrain
 
 	private static int raw(Terrain terrain, int plane, int x, int y, int fallback)
 	{
-		double h = terrain.height(x, y, plane, true);
+		double h = terrain.height(x, y, plane);
 		return Double.isFinite(h) ? (int) -h : fallback;
 	}
 
