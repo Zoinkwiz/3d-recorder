@@ -12,8 +12,8 @@ import lombok.AllArgsConstructor;
 
 /**
  * Where each clip's link is: none yet, uploading, ready to copy, expired, or failed. Links made are kept in a small
- * file beside the clips, so a clip keeps its link after the client closes and asking again copies the same one,
- * until it expires. The file holds the links themselves; it never leaves this computer.
+ * file beside the clips. The stored deadline is a hint since a share can be extended or turned off elsewhere.
+ * The file holds the links themselves and never leaves this computer.
  */
 final class ClipLinks
 {
@@ -21,7 +21,7 @@ final class ClipLinks
 	/** Links kept at most; the oldest go first. */
 	static final int KEPT = 50;
 
-	enum Kind { NONE, CHECKING, ASKING, UPLOADING, READY, EXPIRED, FAILED }
+	enum Kind { NONE, CHECKING, ASKING, UPLOADING, READY, EXPIRED, VERIFYING, UNAVAILABLE, FAILED }
 
 	/** The upload prompt either offers a choice or states exactly what the player is confirming. */
 	enum Screen { ASK, INCLUDE, OMIT }
@@ -41,6 +41,11 @@ final class ClipLinks
 		State(Kind kind, int percent, String url, long expiresAt, String reason)
 		{
 			this(kind, percent, url, expiresAt, reason, null);
+		}
+
+		boolean permanent()
+		{
+			return expiresAt >= ClipShare.PERMANENT;
 		}
 
 		/** Round to the nearest day so a newly uploaded guest clip starts at seven. */
@@ -74,6 +79,13 @@ final class ClipLinks
 		{
 			return ownerKey == null ? url : url + "&key=" + ownerKey;
 		}
+
+		/** A saved preview can keep the same viewer URL. Its guest controls no longer apply. */
+		Kept asShare(String id, long expiry)
+		{
+			if (ownerKey == null && id.equals(recordingId) && expiresAt == expiry) { return this; }
+			return new Kept(name, title, seconds, url, expiry, id, null);
+		}
 	}
 
 	private final Map<String, Kept> kept = new LinkedHashMap<>();
@@ -89,15 +101,37 @@ final class ClipLinks
 	}
 
 	/** Return an existing link or pending action, otherwise reserve this clip for a single local check. */
-	synchronized State existingOrBegin(String name, long now)
+	synchronized State existingOrBegin(String name, long now, boolean replace)
 	{
 		State current = state(name, now);
-		if (current.kind == Kind.NONE || current.kind == Kind.EXPIRED || current.kind == Kind.FAILED)
+		if (current.kind == Kind.NONE || current.kind == Kind.FAILED || (replace && current.kind == Kind.UNAVAILABLE))
 		{
 			working.put(name, new State(Kind.CHECKING, 0, null, 0, null));
 			return null;
 		}
 		return current;
+	}
+
+	/** Only one check at a time. Even a locally expired link may have been kept on from the website. */
+	synchronized Kept verifying(String name)
+	{
+		Kept link = kept.get(name);
+		if (link == null || working.containsKey(name)) { return null; }
+		working.put(name, new State(Kind.VERIFYING, 0, null, 0, null));
+		return link;
+	}
+
+	/** Keep a missing link separate from a new clip. Replacing it needs an explicit action in the panel. */
+	synchronized void checked(Kept previous, Kept verified)
+	{
+		if (kept.get(previous.name) != previous) { return; }
+		if (verified == null)
+		{
+			working.put(previous.name, new State(Kind.UNAVAILABLE, 0, null, 0, null));
+			return;
+		}
+		kept.put(previous.name, verified);
+		working.remove(previous.name);
 	}
 
 	synchronized void asking(String name, Screen screen)
@@ -143,12 +177,10 @@ final class ClipLinks
 		working.remove(name);
 	}
 
-	/** Clips whose link still works, oldest first, for the panel to list after a restart. */
-	synchronized List<Kept> live(long now)
+	/** Include old deadlines so the user can check a share extended from the website after a restart. */
+	synchronized List<Kept> saved()
 	{
-		List<Kept> out = new ArrayList<>();
-		for (Kept link : kept.values()) { if (link.expiresAt > now) { out.add(link); } }
-		return out;
+		return new ArrayList<>(kept.values());
 	}
 
 	synchronized String toJson(Gson gson)

@@ -1057,10 +1057,10 @@ public class EmbertidePlugin extends Plugin
 		clipNotice("Clip saved: " + title, " (" + name + ")");
 	}
 
-	/** The side panel's Upload action, also used by the hotkey. */
+	/** Only the panel offers an explicit upload to replace a link the service no longer recognizes. */
 	void shareClip(String name, String title)
 	{
-		shareClip(name, title, false);
+		shareClip(name, title, false, true);
 	}
 
 	/** Upload the newest clip, or copy its existing link. */
@@ -1073,18 +1073,24 @@ public class EmbertidePlugin extends Plugin
 			return;
 		}
 		SavedFile last = clips.get(clips.size() - 1);
-		shareClip(last.name, last.title);
+		shareClip(last.name, last.title, false);
 	}
 
 	/** Inspect the saved clip off the game and Swing threads. Only an approved upload goes to onNetwork. */
 	void shareClip(String name, String title, boolean auto)
 	{
+		shareClip(name, title, auto, false);
+	}
+
+	private void shareClip(String name, String title, boolean auto, boolean replace)
+	{
 		Filepath from = folder;
 		if (!enabled || from == null || name == null) { return; }
-		ClipLinks.State existing = links.existingOrBegin(name, System.currentTimeMillis());
+		ClipLinks.State existing = links.existingOrBegin(name, System.currentTimeMillis(), replace);
 		if (existing != null)
 		{
-			if (existing.kind == ClipLinks.Kind.READY) { copyLink(existing.url, title); }
+			if (existing.kind == ClipLinks.Kind.READY || existing.kind == ClipLinks.Kind.EXPIRED) { copyExistingLink(name, title); }
+			else if (existing.kind == ClipLinks.Kind.UNAVAILABLE) { unavailableLink(); }
 			return;
 		}
 		int generation = uiGeneration;
@@ -1201,6 +1207,7 @@ public class EmbertidePlugin extends Plugin
 		keepLinks(from);
 		copyLink(link.url, title);
 		if (share.connected()) { refreshAccount(); }
+		else { accountStatus = null; }
 	}
 
 	/** The uploader, made once, with this game's device key kept in the plugin's folder between sessions. */
@@ -1350,7 +1357,14 @@ public class EmbertidePlugin extends Plugin
 		{
 			try
 			{
-				share(from).remove(link.recordingId, link.ownerKey);
+				ClipLinks.Kept saved = share(from).removeGuestLink(link);
+				if (saved != null)
+				{
+					links.checked(link, saved);
+					keepLinks(from);
+					toast.show("This link is still on. Turn it off in your account.", ClipToast.AMBER);
+					return;
+				}
 				links.forget(name);
 				keepLinks(from);
 				toast.show("Link deleted", ClipToast.GREEN);
@@ -1386,12 +1400,41 @@ public class EmbertidePlugin extends Plugin
 		if (state.kind == ClipLinks.Kind.READY) { LinkBrowser.browse(state.url); }
 	}
 
-	/** A stale Copy button must never start a fresh upload when its link expires. */
+	private void unavailableLink()
+	{
+		toast.show("Link unavailable. Choose Upload again in the panel to make a new one.", ClipToast.AMBER);
+	}
+
+	/** A saved link may have changed on the website. Checking it must never re-publish a clip. */
 	void copyExistingLink(String name, String title)
 	{
-		ClipLinks.State state = linkState(name);
-		if (state.kind == ClipLinks.Kind.READY) { copyLink(state.url, title); }
-		else { toast.show("Link unavailable", ClipToast.AMBER); }
+		Filepath from = folder;
+		if (from == null || !enabled) { return; }
+		ClipLinks.Kept link = links.verifying(name);
+		if (link == null) { return; }
+		int generation = uiGeneration;
+		toast.hold("Checking link…", ClipToast.AMBER);
+		onNetwork(() ->
+		{
+			ClipLinks.Kept checked;
+			try { checked = share(from).checkLink(link); }
+			catch (IOException | RuntimeException e)
+			{
+				// The request can contain the viewer URL. Do not log the exception or discard a possibly valid link.
+				links.cancel(name);
+				toast.show("Could not check the link. Try again.", ClipToast.AMBER);
+				return;
+			}
+			if (!enabled || generation != uiGeneration || links.kept(name) != link) { links.cancel(name); return; }
+			links.checked(link, checked);
+			if (checked == null) { unavailableLink(); return; }
+			if (checked != link)
+			{
+				keepLinks(from);
+				if (link.ownerKey != null) { refreshAccount(); }
+			}
+			copyLink(checked.url, title);
+		});
 	}
 
 	private void copyLink(String url, String title)
@@ -1407,7 +1450,7 @@ public class EmbertidePlugin extends Plugin
 		return 0;
 	}
 
-	/** Read the links kept beside the clips, and list again the clips whose link still works. */
+	/** List earlier clips with saved links. Check a link on demand, never merely for opening RuneLite. */
 	private void readLinks(Filepath into)
 	{
 		Filepath kept = into.joinSegment(ClipLinks.FILE);
@@ -1422,7 +1465,7 @@ public class EmbertidePlugin extends Plugin
 			return;
 		}
 		List<SavedFile> earlier = new ArrayList<>();
-		for (ClipLinks.Kept link : links.live(System.currentTimeMillis()))
+		for (ClipLinks.Kept link : links.saved())
 		{
 			boolean listed = false;
 			for (SavedFile file : savedClips) { if (file.name.equals(link.name)) { listed = true; } }
@@ -1459,8 +1502,8 @@ public class EmbertidePlugin extends Plugin
 			if ("content-type".equalsIgnoreCase(header.getKey())) { type = header.getValue(); }
 			else { request.header(header.getKey(), header.getValue()); }
 		}
-		request.method(method, okhttp3.RequestBody.create(type == null ? null : okhttp3.MediaType.parse(type), body == null ? new byte[0] : body));
-		okhttp3.OkHttpClient direct = okHttpClient.newBuilder().followRedirects(false).followSslRedirects(false).build();
+		request.method(method, body == null ? null : okhttp3.RequestBody.create(type == null ? null : okhttp3.MediaType.parse(type), body));
+		okhttp3.OkHttpClient direct = okHttpClient.newBuilder().cache(null).followRedirects(false).followSslRedirects(false).build();
 		try (okhttp3.Response response = direct.newCall(request.build()).execute())
 		{
 			okhttp3.ResponseBody answer = response.body();

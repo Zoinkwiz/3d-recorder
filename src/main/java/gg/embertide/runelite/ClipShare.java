@@ -1,6 +1,7 @@
 package gg.embertide.runelite;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.google.gson.annotations.SerializedName;
 import java.io.BufferedReader;
@@ -19,6 +20,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import lombok.AllArgsConstructor;
@@ -128,7 +131,7 @@ final class ClipShare
 	/** This client's device: kept by `devices` between sessions, asked for again when the service no longer knows it. */
 	private String device;
 	private final Devices devices;
-	/** Whether the device is connected to an account, as `status()` last heard. */
+	/** Last confirmed status. Every clip upload checks again, even within one game session. */
 	private volatile boolean connected;
 
 	ClipShare(Http http, Gson gson)
@@ -253,32 +256,42 @@ final class ClipShare
 	}
 
 	/**
-	 * Upload the clip, telling `progress` as each part lands, and answer its link. Not connected to an account, it is a
-	 * guest upload that lasts a week, with the uploader's key kept here: the link only plays it, and the key alone
-	 * saves it to an account, deletes it or renames it. Connected (`connected()`), it is kept in the account and the
-	 * link is the account's own share link.
+	 * Pairing can happen in the browser while the game is open. Check before choosing an upload, and once more
+	 * if pairing changed between that check and starting the archive. Never retry a completed archive this way.
 	 */
 	synchronized Link upload(byte[] file, String title, String fileName, double seconds, Progress progress) throws IOException
 	{
 		if (file.length == 0) { throw new IOException("The clip is empty."); }
-		long started = System.currentTimeMillis();
 		Card card = new Card(clip(title, 200), clip(fileName, 255),
 			Double.isFinite(seconds) && seconds > 0 ? seconds : null);
-		if (connected)
+		for (int attempt = 0; ; attempt++)
+		{
+			boolean paired = status().connected;
+			try { return upload(card, file, progress, paired); }
+			catch (ConnectionChanged e)
+			{
+				if (attempt != 0) { throw e; }
+			}
+		}
+	}
+
+	private Link upload(Card card, byte[] file, Progress progress, boolean paired) throws IOException
+	{
+		if (paired)
 		{
 			Archive target = new Archive(clientId(), card);
 			String recording = send("archive", target, file, contentHash(file), percent -> progress.at(percent / 2));
 			ShareResponse shared = asDevice("/media/guest/shares", target, ShareResponse.class);
-			if (empty(shared.recordingId) || empty(shared.generation) || empty(shared.token))
+			if (!recording.equals(shared.recordingId) || empty(shared.generation) || empty(shared.token))
 			{
 				throw new IOException("The service gave no share link.");
 			}
 			ShareCopy copy = new ShareCopy(shared.recordingId, shared.generation);
 			send("share_copy", copy, file, null, percent -> progress.at(50 + percent / 2));
 			progress.at(100);
-			long expires = shared.expiresAt == null ? started + SHARE_MILLIS : shared.expiresAt * 1000;
-			return new Link(SITE + "/watch/?share=" + shared.token, expires, recording, null);
+			return new Link(SITE + "/watch/?share=" + shared.token, expiry(shared.expiresAt), recording, null);
 		}
+		long started = System.currentTimeMillis();
 		Guest guest = guest(card, file, progress);
 		return new Link(SITE + "/replay/" + guest.id + "#claim=" + guest.preview, started + LINK_MILLIS, guest.id, guest.owner);
 	}
@@ -305,37 +318,105 @@ final class ClipShare
 	}
 
 	@AllArgsConstructor
-	private static final class PartyReadRequest
+	private static final class PreviewRequest
 	{
 		@SerializedName("recording_id") final String recordingId;
 		final String part = "archive";
 		@SerializedName("preview_token") final String previewToken;
 	}
 
-	private static final class PartyReadResponse
+	private static final class PreviewGrant
 	{
 		@SerializedName("recording_id") String recordingId;
 		String part;
 		@SerializedName("expires_in") Integer expiresIn;
 		String url;
+		boolean claimed;
+		@SerializedName("expires_at") Long expiresAt;
+	}
+
+	private PreviewGrant preview(String id, String token) throws IOException
+	{
+		PreviewRequest request = new PreviewRequest(id, token);
+		Answer answer = http.send("POST", API + "/media/guest/read", JSON, bytes(request));
+		PreviewGrant grant = read(answer, PreviewGrant.class);
+		if (!id.equals(grant.recordingId) || !"archive".equals(grant.part)
+			|| grant.expiresIn == null || grant.expiresIn < 1 || grant.expiresIn > 60 || empty(grant.url))
+		{
+			throw new IOException("Unexpected preview read grant.");
+		}
+		return grant;
 	}
 
 	/** Only the host can exchange the private preview credential for a short read grant. */
 	synchronized String partyRead(Guest guest) throws IOException
 	{
-		PartyReadRequest request = new PartyReadRequest(guest.id, guest.preview);
-		Answer answer = http.send("POST", API + "/media/guest/read", JSON, bytes(request));
-		PartyReadResponse grant = read(answer, PartyReadResponse.class);
-		if (!guest.id.equals(grant.recordingId) || !"archive".equals(grant.part)
-			|| grant.expiresIn == null || grant.expiresIn < 1 || grant.expiresIn > 60 || empty(grant.url))
-		{
-			throw new IOException("Unexpected party read grant.");
-		}
-		return grant.url;
+		return preview(guest.id, guest.preview).url;
 	}
 
-	/** How long an account's share link lasts unless the service says. */
-	static final long SHARE_MILLIS = 30L * 24 * 60 * 60 * 1000;
+	private static final Pattern PREVIEW = Pattern.compile(Pattern.quote(SITE) +
+		"/replay/([a-f0-9-]{36})(?:\\?poster=[a-zA-Z0-9_.-]{1,550})?#claim=([A-Za-z0-9_-]{32,128})");
+	private static final Pattern SHARE = Pattern.compile(Pattern.quote(SITE) + "/watch/\\?share=([A-Za-z0-9_-]{32,128})");
+
+	private static final class ShareGrant
+	{
+		@SerializedName("recording_id") String recordingId;
+		@SerializedName("expires_at") Long expiresAt;
+		ShareFile copy;
+	}
+
+	private static final class ShareFile
+	{
+		String url;
+	}
+
+	/**
+	 * Check as an anonymous viewer. Never follow the returned file URLs or send an owner or device key.
+	 * A missing link is final. On a network or protocol error leave the cached link alone for another try.
+	 */
+	ClipLinks.Kept checkLink(ClipLinks.Kept link) throws IOException
+	{
+		Matcher guest = PREVIEW.matcher(link.url);
+		Matcher account = SHARE.matcher(link.url);
+		try
+		{
+			if (guest.matches())
+			{
+				String id = guest.group(1);
+				if (link.recordingId != null && !id.equals(link.recordingId)) { return null; }
+				PreviewGrant grant = preview(id, guest.group(2));
+				if (!grant.claimed) { return link; }
+				return link.asShare(id, expiry(grant.expiresAt));
+			}
+			if (!account.matches()) { return null; }
+			Answer answer = http.send("GET", API + "/media/shares/" + account.group(1), Collections.emptyMap(), null);
+			ShareGrant grant = read(answer, ShareGrant.class);
+			if (empty(grant.recordingId) || (link.recordingId != null && !link.recordingId.equals(grant.recordingId))
+				|| grant.copy == null || empty(grant.copy.url))
+			{
+				throw new IOException("Unexpected share read grant.");
+			}
+			return link.asShare(grant.recordingId, expiry(grant.expiresAt));
+		}
+		catch (Refusal e)
+		{
+			if (e.status == 404 && ("recording_not_found".equals(e.code) || "share_not_found".equals(e.code))
+				|| e.status == 403 && "preview_not_valid".equals(e.code)) { return null; }
+			throw e;
+		}
+	}
+
+	/** The service represents a share kept on until revoked as 9999-12-31 UTC. */
+	static final long PERMANENT = java.time.Instant.parse("9999-12-31T00:00:00Z").toEpochMilli();
+
+	private static long expiry(Long seconds) throws IOException
+	{
+		if (seconds == null || seconds < 1 || seconds > Long.MAX_VALUE / 1000)
+		{
+			throw new IOException("Embertide did not return a valid link expiry.");
+		}
+		return seconds * 1000;
+	}
 
 	/** Each new link needs a fresh upload, even for the same clip, so its owner keeps the matching key. */
 	private String clientId()
@@ -396,11 +477,25 @@ final class ClipShare
 	/** An empty request, or a successful response where only the HTTP status matters. */
 	private static final class Empty {}
 
+	private static final class ConnectionChanged extends IOException
+	{
+		ConnectionChanged() { super("The account connection changed. Try uploading again."); }
+	}
+
 	/** One file up: begin, each part straight to storage, complete. Answers the recording it belongs to. */
 	private String send(String kind, UploadTarget target, byte[] file, String contentSha256, Progress progress) throws IOException
 	{
 		BeginUpload begin = new BeginUpload(kind, file.length, contentSha256, target);
-		UploadResponse begun = asDevice("/media/guest/uploads", begin, UploadResponse.class);
+		UploadResponse begun;
+		try { begun = asDevice("/media/guest/uploads", begin, UploadResponse.class); }
+		catch (Refusal e)
+		{
+			if (target instanceof Archive && ("device_already_connected".equals(e.code) || "device_not_connected".equals(e.code)))
+			{
+				throw new ConnectionChanged();
+			}
+			throw e;
+		}
 		if ("already_uploaded".equals(begun.status)) { throw new IOException("This clip already has a link."); }
 		if (empty(begun.recordingId) || empty(begun.uploadId)) { throw new IOException("The upload did not start."); }
 		String path = "/media/guest/uploads/" + begun.uploadId;
@@ -432,14 +527,23 @@ final class ClipShare
 		@SerializedName("owner_key") final String ownerKey;
 	}
 
-	/** Take a guest link's clip down now, with the uploader's key. */
-	synchronized void remove(String recordingId, String ownerKey) throws IOException
+	/** A missing guest upload may have been saved to an account and still have a working link. */
+	synchronized boolean remove(String recordingId, String ownerKey) throws IOException
 	{
 		RemoveRequest body = new RemoveRequest(ownerKey);
 		Answer answer = http.send("POST", API + "/media/guest/recordings/" + recordingId + "/remove", JSON, bytes(body));
-		// Gone already (expired, or removed before) is what was asked for.
-		if (answer.status == 404) { return; }
+		if (answer.status == 404) { return false; }
 		read(answer, Empty.class);
+		return true;
+	}
+
+	/** Check for a saved share before telling the uploader that the link is gone. */
+	ClipLinks.Kept removeGuestLink(ClipLinks.Kept link) throws IOException
+	{
+		if (remove(link.recordingId, link.ownerKey)) { return null; }
+		ClipLinks.Kept visible = checkLink(link);
+		if (visible != null && visible.ownerKey != null) { throw new IOException("This link is still on. Try again."); }
+		return visible;
 	}
 
 	/** Whether this game is connected to an Embertide account, until when, and how full the account is. */
@@ -454,7 +558,7 @@ final class ClipShare
 
 	private static final class StatusResponse
 	{
-		boolean connected;
+		JsonElement connected;
 		@SerializedName("used_bytes") Long usedBytes;
 		@SerializedName("quota_bytes") Long quotaBytes;
 		@SerializedName("expires_at") long expiresAt;
@@ -464,11 +568,15 @@ final class ClipShare
 	synchronized Status status() throws IOException
 	{
 		StatusResponse status = asDevice("/media/guest/devices/status", new Empty(), StatusResponse.class);
-		if (status.connected && (status.usedBytes == null || status.quotaBytes == null))
+		if (status.connected == null || !status.connected.isJsonPrimitive() || !status.connected.getAsJsonPrimitive().isBoolean())
+		{
+			throw new IOException("Could not confirm this game's Embertide connection. Try again.");
+		}
+		if (status.connected.getAsBoolean() && (status.usedBytes == null || status.quotaBytes == null))
 		{
 			throw new IOException("The service gave no account storage details.");
 		}
-		connected = status.connected;
+		connected = status.connected.getAsBoolean();
 		return new Status(connected, connected ? status.usedBytes : 0, connected ? status.quotaBytes : 0, status.expiresAt * 1000);
 	}
 
@@ -543,11 +651,13 @@ final class ClipShare
 	private static final class Refusal extends IOException
 	{
 		final String code;
+		final int status;
 
 		Refusal(String code, int status)
 		{
 			super(refusal(code, status));
 			this.code = code;
+			this.status = status;
 		}
 	}
 

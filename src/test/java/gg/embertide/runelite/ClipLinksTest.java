@@ -46,6 +46,35 @@ public class ClipLinksTest
 	}
 
 	@Test
+	public void aMissingLinkNeedsAnExplicitReplacementAndTransientFailuresKeepTheOriginal()
+	{
+		ClipLinks.Kept old = new ClipLinks.Kept("clip", "Boss", 15, URL, 10, "example", "owner");
+		links.ready(old);
+		assertEquals(ClipLinks.Kind.EXPIRED, links.existingOrBegin("clip", 11, false).kind);
+		assertEquals(old, links.verifying("clip"));
+		assertNull(links.verifying("clip"));
+		assertEquals(ClipLinks.Kind.VERIFYING, links.state("clip", 11).kind);
+		links.cancel("clip");
+		assertEquals(old, links.verifying("clip"));
+		links.checked(old, null);
+		assertEquals(ClipLinks.Kind.UNAVAILABLE, links.existingOrBegin("clip", 11, false).kind);
+		assertNull(links.existingOrBegin("clip", 11, true));
+		assertEquals(ClipLinks.Kind.CHECKING, links.state("clip", 11).kind);
+	}
+
+	@Test
+	public void permanentShareKeepsItsUrlAfterRestartAndNeverShowsYear9999()
+	{
+		ClipLinks.Kept guest = new ClipLinks.Kept("clip", "Boss", 15, URL, 10, "example", "owner");
+		links.ready(guest);
+		links.checked(links.verifying("clip"), guest.asShare("example", ClipShare.PERMANENT));
+		links.read(links.toJson(gson), gson);
+		assertNull(links.kept("clip").ownerKey);
+		assertEquals(URL, links.kept("clip").url);
+		assertEquals("Link stays on", EmbertidePanel.linkWords(links.state("clip", 11), 11));
+	}
+
+	@Test
 	public void legacyLinksSurviveInvalidNeighborsAndMissingTitles()
 	{
 		links.read("{\"links\":[null,42,"
@@ -54,13 +83,13 @@ public class ClipLinksTest
 			+ "{\"name\":\"c\",\"seconds\":4,\"url\":\"http://embertide.gg/c\",\"expires_at\":40},"
 			+ "{\"name\":\"d\",\"url\":\"https://embertide.gg/d\",\"expires_at\":50},"
 			+ "{\"name\":\"e\",\"title\":null,\"seconds\":6,\"url\":\"https://embertide.gg/e\",\"expires_at\":60}]}", gson);
-		assertEquals(2, links.live(0).size());
-		assertEquals("a", links.live(0).get(0).title);
-		assertEquals("e", links.live(0).get(1).title);
+		assertEquals(2, links.saved().size());
+		assertEquals("a", links.saved().get(0).title);
+		assertEquals("e", links.saved().get(1).title);
 		assertNull(links.kept("e").recordingId);
 		assertNull(links.kept("e").ownerKey);
 		assertEquals(links.kept("e").url, links.kept("e").ownLink());
 		links.read("{", gson);
-		assertTrue(links.live(0).isEmpty());
+		assertTrue(links.saved().isEmpty());
 	}
 }

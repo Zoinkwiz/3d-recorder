@@ -312,10 +312,11 @@ seven days. Links already issued can work for up to a minute, and stopping
 sharing cannot recall copies already downloaded.
 
 Press **Upload** beside a clip or use **Upload last clip hotkey** to send one
-clip to embertide.gg and copy a link. **Copy link** reuses a working link
-without uploading again. To watch it in your browser, open **…** and choose
-**Open link**. Anyone with the link can watch the clip from any angle and
-pass the link on.
+clip to embertide.gg and copy a link. **Copy link** and the hotkey check an
+existing link with Embertide before copying it. To replace a link that
+you turned off, choose **Upload again** in the panel. To watch the clip
+in your browser, open **…** and choose **Open link**. Anyone with the link
+can watch the clip from any angle and pass the link on.
 
 Before the first upload, the side panel asks you to confirm unless you
 already agreed when connecting your account or enabling **Upload every clip**.
@@ -339,9 +340,12 @@ Under **Always clip** in the plugin settings, you can choose how uploads work.
   confirmation.
 
 You can upload without an account. Guest links expire 7 days after the
-upload starts. Opening the link again leaves the deadline unchanged.
+upload starts unless you save the clip to your account. Opening the link
+again leaves the deadline unchanged.
 Open **…** on a guest clip and choose **Save to account** for the option
-to keep it. To take the upload down early, choose **Delete link…** and
+to keep it. If you save it, the original link can keep working for the
+same shared clip. You can turn sharing off in your account.
+To take a guest upload down early, choose **Delete link…** and
 confirm with **Delete link**. **Keep** cancels the deletion. Either way, the
 local clip stays on your computer. The plugin keeps the key for these actions
 on your computer, separate from the link you copy.
@@ -350,18 +354,20 @@ on your computer, separate from the link you copy.
 embertide.gg, where you sign in and confirm. The connection lasts 90 days.
 If you have yet to agree to an upload, the plugin first explains what it
 sends. While connected, clips you upload by link are kept in your account
-(1 GB in all, shown in the panel), and their links last 30 days and can be
-turned off from your account. **Disconnect** switches back to guest uploads.
+(1 GB in all, shown in the panel). Their links stay on until you turn them
+off in your account. **Disconnect** switches back to guest uploads.
 The game's key for this is kept in `embertide-device.key` in the plugin's
 folder. After you upload or connect, the plugin uses that key to check
-your connection status when it starts.
+your connection status when it starts and before each clip upload.
+If Embertide cannot confirm the connection status, the upload stops.
+Choose **Retry** to try again.
 
-The panel shows when a clip is uploading, how many days a working link has
-left and when it expires. Hover over the time left for the exact deadline.
-Choose **Retry** after a failed upload.
-A short line on the game screen says the same while a link is made. The links
-are kept in `clip-links.json` in the plugin's folder, so a clip keeps its link
-after the client closes. That file stays on your computer.
+The panel shows **Link stays on** for a link with no deadline. Hover over
+the time left on a temporary link for its exact deadline. If that date has
+passed, choose **Check link** to copy it if it still works. A short message
+on the game screen tells you when a link is ready. The plugin keeps the
+links in `clip-links.json` in its folder so you can copy them after
+restarting RuneLite. That file stays on your computer.
 
 Studio runs in your browser and keeps the recording on your computer unless
 you make a share link. You don't need an account.
