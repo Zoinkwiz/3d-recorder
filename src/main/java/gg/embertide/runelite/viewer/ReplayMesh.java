@@ -59,18 +59,49 @@ final class ReplayMesh
 
 		private final Texture smaller;
 		private final boolean filtered;
+		private final int flowX, flowY;
+		private final float uOffset, vOffset;
 
 		Texture(int side, int[] pixels)
 		{
-			this(side, pixels, false);
+			this(side, pixels, 0, 0);
 		}
 
-		private Texture(int side, int[] pixels, boolean filtered)
+		Texture(int side, int[] pixels, int direction, int speed)
+		{
+			this(side, pixels, false, direction == 2 ? -speed : direction == 4 ? speed : 0,
+				direction == 1 ? -speed : direction == 3 ? speed : 0);
+		}
+
+		private Texture(int side, int[] pixels, boolean filtered, int dx, int dy)
 		{
 			this.side = side;
 			this.pixels = pixels;
 			this.filtered = filtered;
-			smaller = side >= 16 && side % 2 == 0 ? new Texture(side / 2, downsample(), true) : null;
+			flowX = dx;
+			flowY = dy;
+			uOffset = vOffset = 0;
+			smaller = side >= 16 && side % 2 == 0 ? new Texture(side / 2, downsample(), true, 0, 0) : null;
+		}
+
+		// Only the coordinate offsets vary. A worker may still be sampling the
+		// preceding frame, so share the immutable mipmaps and never shift pixels.
+		private Texture(Texture source, float u, float v)
+		{
+			side = source.side;
+			pixels = source.pixels;
+			filtered = source.filtered;
+			flowX = source.flowX;
+			flowY = source.flowY;
+			uOffset = u;
+			vOffset = v;
+			smaller = source.smaller == null ? null : new Texture(source.smaller, u, v);
+		}
+
+		Texture at(int cycle)
+		{
+			if (flowX == 0 && flowY == 0) return this;
+			return new Texture(this, (cycle * flowX % side) / (float) side, (cycle * flowY % side) / (float) side);
 		}
 
 		// Keep coverage across levels. Transparent texels must not darken leaf edges.
@@ -117,6 +148,8 @@ final class ReplayMesh
 
 		int sample(float u, float v)
 		{
+			u += uOffset;
+			v += vOffset;
 			int x = Math.min(side - 1, (int) ((u - Math.floor(u)) * side));
 			int y = Math.min(side - 1, (int) ((v - Math.floor(v)) * side));
 			int pixel = pixels[y * side + x];

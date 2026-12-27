@@ -34,13 +34,14 @@ public final class PartyClip
 	{
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		try (BufferedReader in = new BufferedReader(new InputStreamReader(
-			new RecordingReader.LimitedInput(new GZIPInputStream(file)), StandardCharsets.UTF_8));
+			new RecordingReader.LimitedInput(new GZIPInputStream(file, 16384)), StandardCharsets.UTF_8));
 			GZIPOutputStream zip = new GZIPOutputStream(out))
 		{
 			int count = 0;
 			double time = 0, written = 0;
 			JsonParser parser = new JsonParser();
-			for (String line; (line = RecordingReader.line(in)) != null; )
+			RecordingReader.Lines lines = new RecordingReader.Lines(in);
+			for (String line; (line = lines.next()) != null; )
 			{
 				if (Thread.currentThread().isInterrupted() || ++count > 250_000 || out.size() > MAX_BYTES)
 				{

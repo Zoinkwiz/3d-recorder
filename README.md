@@ -86,10 +86,16 @@ of your game camera. Click **Camera controls** to show or hide the gestures.
 
 The window draws the recorded player's floor, nearby actors and scenery,
 and Sailing boats when the recording includes their deck and motion data.
+Local replays also show recorded projectiles, ground effects, dropped
+items and sky colours. These extra records stay out of party clips.
+Foreground scenery fades when it would hide the recorded player.
+
 When several people or NPCs stop on a tile, the window shows the one with
 the lowest recorded client slot. It uses the nearest to the camera when a
 slot is missing. Walkers and the recorded player stay visible.
 
+The viewer prepares nearby scenery ahead of teleports. Jumping directly
+to a new area can briefly show **Loading scene…** while the floor loads.
 The window limits how much it draws in busy areas. For more camera options,
 you can [edit the recording in your browser](#edit-in-your-browser-optional).
 
@@ -126,8 +132,11 @@ the host's window also ends sharing. The size limit is 32 MiB per file.
 ## What the plugin shows in game
 
 The floating window plays saved recordings. It shows the recorded figures,
-scenery and ground. It leaves out prayers, hits, health bars, interfaces, chat and
-clicks. The plugin adds no information about live players or NPCs.
+effects such as level-up fireworks, scenery and ground. It leaves out prayers,
+hits, health bars, interfaces, chat and clicks. The plugin adds no information
+about live players or NPCs. For older recordings that missed scenery under
+bridges, the viewer can fill gaps from the local map when the game revision
+matches the recording. This applies only outside instances.
 
 ## What is recorded
 

@@ -12,9 +12,35 @@ final class ReplayFloor
 	final List<Triangle> triangles = new ArrayList<>();
 	final Set<Integer> textures = new HashSet<>();
 
+	// Only the single render worker materialises deferred patches. The client reads
+	// the separate texture set, which is complete when the patch is published.
+	private Runnable deferred;
+
 	ReplayFloor() {}
 
 	ReplayFloor(Terrain terrain, int startX, int startY, int plane)
+	{
+		populate(terrain, startX, startY, plane);
+	}
+
+	static ReplayFloor deferred(Terrain terrain, int x, int y, int plane)
+	{
+		ReplayFloor patch = new ReplayFloor();
+		terrain.patchTextures(x, y, plane, patch.textures);
+		patch.deferred = () -> patch.populate(terrain, x, y, plane);
+		return patch;
+	}
+
+	void prepare()
+	{
+		if (deferred != null)
+		{
+			deferred.run();
+			deferred = null;
+		}
+	}
+
+	private void populate(Terrain terrain, int startX, int startY, int plane)
 	{
 		for (int x = startX; x < startX + SIZE; x++)
 		{
@@ -42,7 +68,7 @@ final class ReplayFloor
 			if (hsl != null)
 			{
 				int texture = tile.texture(i);
-				if (texture >= 0)
+				if (texture >= 0 && deferred == null)
 				{
 					textures.add(texture);
 				}

@@ -42,6 +42,8 @@ final class ReplayRaster
 	static final float FOCAL = 840;
 	static final double DEFAULT_BRIGHTNESS = .8;
 	private static final float NEAR = 48;
+	private static final float HALF_X = WIDTH * .5f / FOCAL, HALF_Y = HEIGHT * .5f / FOCAL;
+	private static final float SIDE_X = (float) Math.hypot(1, HALF_X), SIDE_Y = (float) Math.hypot(1, HALF_Y);
 	private static final float PRIORITY_STEP = .6f;
 	// RuneLite adds bias/128 to clip-space Z, whose numerator is twice the 50-unit near plane.
 	private static final float CLIENT_BIAS = 1f / (128 * 100);
@@ -94,11 +96,18 @@ final class ReplayRaster
 
 	private static float mix(float a, float b, float f) { return a + (b - a) * f; }
 
+	static final int BACKGROUND = 0x171b22;
+
 	void reset(BufferedImage image, float x, float y, float height, float yaw, float pitch, float distance)
+	{
+		reset(image, x, y, height, yaw, pitch, distance, BACKGROUND);
+	}
+
+	void reset(BufferedImage image, float x, float y, float height, float yaw, float pitch, float distance, int sky)
 	{
 		rgb = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
 		overflow = translucentPass = false;
-		Arrays.fill(rgb, 0x171b22);
+		Arrays.fill(rgb, sky);
 		Arrays.fill(depth, 0);
 		clearFaces();
 		focusX = x * 128;
@@ -157,6 +166,7 @@ final class ReplayRaster
 	void ground(ReplayFloor ground, Map<Integer, ReplayMesh.Texture> textures)
 	{
 		if (translucentPass) return;
+		ground.prepare();
 		for (ReplayFloor.Triangle tile : ground.triangles)
 		{
 			float[][] p = tile.points;
@@ -192,18 +202,34 @@ final class ReplayRaster
 		float x = instance.x, y = instance.y, h = instance.height, yaw = instance.yaw;
 		float floorLift = instance.decoration ? 2 : 0;
 		project(x * 128, y * 128, h, a);
-		float margin = 2 * mesh.radius * FOCAL * a[2];
-		if (a[2] > 0 && (a[0] < -margin || a[0] > WIDTH + margin || a[1] < -margin || a[1] > HEIGHT + margin)) return;
+		// A sphere entirely outside one view plane cannot cover any pixels.
+		// Contouring moves individual vertices off the sphere, so leave those alone.
+		if (instance.contour == null)
+		{
+			float r = mesh.radius + 1;
+			if (a[5] + r < NEAR || Math.abs(a[3]) > a[5] * HALF_X + SIDE_X * r
+				|| Math.abs(a[4]) > a[5] * HALF_Y + SIDE_Y * r) return;
+			if (subject != null && !nearSubject(a, r, subject)) subject = null;
+		}
 		float sin = (float) Math.sin(yaw * ANGLE), cos = (float) Math.cos(yaw * ANGLE);
+		float tilt = instance.pitch * ANGLE;
+		float st = tilt == 0 ? 0 : (float) Math.sin(tilt), ct = tilt == 0 ? 1 : (float) Math.cos(tilt);
 		int vertices = mesh.vertexCount();
 		if (projected.length < vertices) projected = new float[vertices][6];
 		for (int i = 0; i < vertices; i++)
 		{
 			int offset = i * 3;
 			float vx = mesh.vertices[offset], vy = mesh.vertices[offset + 1], vz = mesh.vertices[offset + 2];
+			if (tilt != 0)
+			{
+				float yTilt = vy * ct + vz * st;
+				vz = vz * ct - vy * st;
+				vy = yTilt;
+			}
 			project(x * 128 + vx * cos + vz * sin, y * 128 + vz * cos - vx * sin, instance.ground(vx, vz) - vy, projected[i]);
 		}
-		if (subject != null && obscuresSubject(mesh, textures, subject)) return;
+		// Keep the shape of foreground arches while letting the player show through.
+		boolean fade = subject != null && obscuresSubject(mesh, textures, subject);
 		// A cape emblem can sit several units inside the cloth. Paint a layered body
 		// in client order against the scene, then commit its nearest actual surface.
 		paintingActor = actor && mesh.layered && !translucentPass;
@@ -212,6 +238,7 @@ final class ReplayRaster
 		{
 			int i = paintingActor ? order.face(index) : index;
 			int alpha = mesh.transparency(i), material = mesh.material(i);
+			if (fade) alpha = Math.max(alpha, 196);
 			if ((translucentPass && alpha == 0) || (overflow && alpha != 0)) continue;
 			ReplayMesh.Texture texture = material < 0 ? null : textures.get(material);
 			mesh.colors(i, faceColors);
@@ -228,6 +255,20 @@ final class ReplayRaster
 		}
 	}
 
+	// Only test individual faces for occlusion if the bounding sphere could
+	// intersect a ray from the camera to a sample point on the recorded player.
+	private static boolean nearSubject(float[] centre, float radius, float[][] subject)
+	{
+		for (float[] p : subject)
+		{
+			if (p[2] <= 0 || (centre[5] - radius) * p[2] > 1) continue;
+			float dx = (p[0] - WIDTH * .5f) / FOCAL, dy = (HEIGHT * .5f - p[1]) / FOCAL;
+			if (Math.abs(centre[3] - dx * centre[5]) <= radius * (1 + Math.abs(dx))
+				&& Math.abs(centre[4] - dy * centre[5]) <= radius * (1 + Math.abs(dy))) return true;
+		}
+		return false;
+	}
+
 	private boolean obscuresSubject(ReplayMesh mesh, Map<Integer, ReplayMesh.Texture> textures, float[][] subject)
 	{
 		int coverage = 0;
@@ -238,7 +279,7 @@ final class ReplayRaster
 			if (a[2] == 0 || b[2] == 0 || c[2] == 0) continue;
 			float uX = b[1] - c[1], uY = c[0] - b[0], vX = c[1] - a[1], vY = a[0] - c[0];
 			float det = uX * (a[0] - c[0]) + uY * (a[1] - c[1]);
-			if (Math.abs(det) < .01f) continue;
+			if (det > -.01f) continue;
 			float near = Math.max(a[2], Math.max(b[2], c[2]));
 			ReplayMesh.Texture texture = null;
 			boolean checkedTexture = false;
@@ -323,13 +364,14 @@ final class ReplayRaster
 	private void submit(float[] a, float[] b, float[] c, int[] colors, ReplayMesh.Texture texture,
 			float[][] uv, int transparency, float lift, float bias)
 	{
-		if (paintingActor && determinant(a, b, c) >= 0) return;
+		// Cull after clipping. Some scenery has a black underside that crosses sloping ground.
+		if (determinant(a, b, c) > -.01f) return;
 		if (transparency == 0)
 		{
 			triangle(a, b, c, colors, texture, uv, 0, lift, bias);
 			return;
 		}
-		if (overflow || Math.abs(determinant(a, b, c)) < .01f
+		if (overflow
 				|| Math.max(a[0], Math.max(b[0], c[0])) <= 0 || Math.min(a[0], Math.min(b[0], c[0])) >= WIDTH
 				|| Math.max(a[1], Math.max(b[1], c[1])) <= 0 || Math.min(a[1], Math.min(b[1], c[1])) >= HEIGHT) return;
 		if (faceCount == MAX_TRANSLUCENT_FACES)

@@ -49,6 +49,7 @@ public class Viewer
 	private ExecutorService worker;
 	private Future<?> loadTask;
 	private final AtomicLong generation = new AtomicLong();
+	private final AtomicLong drag = new AtomicLong();
 	private final AtomicLong lifecycle = new AtomicLong();
 	private final PlaybackClock clock = new PlaybackClock();
 	private long controls;
@@ -326,8 +327,11 @@ public class Viewer
 
 	private void seek(double time, boolean pause)
 	{
+		long request = drag.incrementAndGet();
 		onClient(() ->
 		{
+			// Mouse drags can arrive faster than the client thread drains its queue.
+			if (pause && request != drag.get()) return;
 			if (loading || recording == null || (pause && floating == null))
 			{
 				return;

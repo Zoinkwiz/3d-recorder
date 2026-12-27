@@ -10,9 +10,13 @@ final class FloatingFrame
 {
 	private final float x, y, height;
 	private final ReplayCamera camera;
+	int sky = ReplayRaster.BACKGROUND;
+	boolean loadingGround;
+	final List<Instance> drops = new ArrayList<>();
 	final List<ReplayFloor> floor = new ArrayList<>();
 	final List<ReplayBoat.Placement> decks = new ArrayList<>();
-	final List<Instance> actors = new ArrayList<>(), scenery = new ArrayList<>();
+	final List<Instance> underBridge = new ArrayList<>();
+	final List<Instance> actors = new ArrayList<>(), effects = new ArrayList<>(), scenery = new ArrayList<>();
 	private final Map<Integer, ReplayMesh.Texture> textures;
 	private final double brightness;
 
@@ -26,10 +30,12 @@ final class FloatingFrame
 		this.brightness = brightness;
 	}
 
+	int objectCount() { return scenery.size() + underBridge.size(); }
+
 	void render(ReplayRaster raster, BufferedImage image)
 	{
 		raster.setBrightness(brightness);
-		raster.reset(image, x + camera.x, y + camera.y, height + 90, camera.yaw, camera.pitch, camera.distance);
+		raster.reset(image, x + camera.x, y + camera.y, height + 90, camera.yaw, camera.pitch, camera.distance, sky);
 		// Let the camera see the recorded player through foreground walls.
 		float[][] subject = {raster.project(x * 128, y * 128, height + 45),
 			raster.project(x * 128, y * 128, height + 100), raster.project(x * 128, y * 128, height + 155)};
@@ -41,15 +47,25 @@ final class FloatingFrame
 		{
 			raster.deck(deck, textures);
 		}
-		for (Instance actor : actors)
-		{
-			raster.contactShadow(actor.x, actor.y, actor.height);
-		}
 		do
 		{
+			// The displaced ground can include the paving beneath the actors' feet.
+			for (Instance object : underBridge)
+			{
+				raster.mesh(object, textures, subject, false);
+			}
+			for (Instance actor : actors)
+			{
+				raster.contactShadow(actor.x, actor.y, actor.height);
+			}
 			for (Instance actor : actors)
 			{
 				raster.mesh(actor, textures, null, true);
+			}
+			for (Instance item : drops) raster.mesh(item, textures, null, false);
+			for (Instance effect : effects)
+			{
+				raster.mesh(effect, textures, null, false);
 			}
 			for (Instance object : scenery)
 			{
@@ -64,9 +80,10 @@ final class FloatingFrame
 	{
 		final ReplayMesh mesh;
 		final float x, y, height;
-		final int yaw;
+		// Pitch uses the same 2048 units per turn as yaw. Positive points up.
+		final int yaw, pitch;
 		final boolean decoration, onBoat;
-		private final Terrain.Tile contour;
+		final Terrain.Tile contour;
 
 		Instance(ReplayMesh mesh, double x, double y, double height, int yaw)
 		{
@@ -74,6 +91,17 @@ final class FloatingFrame
 		}
 
 		Instance(ReplayMesh mesh, double x, double y, double height, int yaw, boolean decoration, boolean onBoat, Terrain.Tile contour)
+		{
+			this(mesh, x, y, height, yaw, 0, decoration, onBoat, contour);
+		}
+
+		Instance(ReplayMesh mesh, double x, double y, double height, int yaw, int pitch)
+		{
+			this(mesh, x, y, height, yaw, pitch, false, false, null);
+		}
+
+		private Instance(ReplayMesh mesh, double x, double y, double height, int yaw, int pitch,
+			boolean decoration, boolean onBoat, Terrain.Tile contour)
 		{
 			this.contour = contour;
 			this.decoration = decoration;
@@ -83,6 +111,7 @@ final class FloatingFrame
 			this.y = (float) y;
 			this.height = (float) height;
 			this.yaw = yaw;
+			this.pitch = pitch;
 		}
 
 		float ground(float dx, float dz)

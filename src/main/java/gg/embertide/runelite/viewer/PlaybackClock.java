@@ -8,7 +8,7 @@ final class PlaybackClock
 	private double speed = 1;
 	private boolean playing;
 	private boolean loop = true;
-	private long lastNanos;
+	private long lastNanos, seekVersion;
 
 	void load(double length, long now)
 	{
@@ -43,7 +43,9 @@ final class PlaybackClock
 
 	void seek(double value, long now)
 	{
-		time = Math.max(0, Math.min(duration, value));
+		double target = Math.max(0, Math.min(duration, value));
+		if (target != time) seekVersion++;
+		time = target;
 		lastNanos = now;
 	}
 
@@ -52,7 +54,7 @@ final class PlaybackClock
 		tick(now);
 		if (value && time >= duration)
 		{
-			time = 0;
+			seek(0, now);
 		}
 		playing = value;
 	}
@@ -66,6 +68,7 @@ final class PlaybackClock
 	void loop(boolean value) { loop = value; }
 	boolean looping() { return loop; }
 	double speed() { return speed; }
+	long seekVersion() { return seekVersion; }
 	double time() { return time; }
 	double duration() { return duration; }
 	boolean playing() { return playing; }

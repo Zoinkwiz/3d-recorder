@@ -40,8 +40,8 @@ public class FloatingSceneTest
 		when(model.getVerticesZ()).thenReturn(new float[]{0, 0, 0});
 		when(model.getFaceCount()).thenReturn(1);
 		when(model.getFaceIndices1()).thenReturn(new int[]{0});
-		when(model.getFaceIndices2()).thenReturn(new int[]{1});
-		when(model.getFaceIndices3()).thenReturn(new int[]{2});
+		when(model.getFaceIndices2()).thenReturn(new int[]{2});
+		when(model.getFaceIndices3()).thenReturn(new int[]{1});
 		when(model.getFaceColors1()).thenReturn(new int[]{960});
 		when(model.getFaceColors2()).thenReturn(new int[]{950});
 		when(model.getFaceColors3()).thenReturn(new int[]{940});
@@ -199,6 +199,70 @@ public class FloatingSceneTest
 		assertEquals(158, scene.height(63.75, 63.9, 0), .001);
 		assertEquals(0, scene.height(62.5, 62.5, 0), 0);
 		assertEquals(0, scene.height(63.5, 61.5, 0), 0);
+	}
+
+	@Test
+	public void bridgePavingUsesTheLowerFloorAndLeavesOtherTopStoreysAlone() throws Exception
+	{
+		// The Grand Exchange has paving on the displaced ground, 56 units below the player.
+		String rest = ",0".repeat(GroundRows.SIZE - 1);
+		Recording recording = ReplayActorsTest.read(
+			"{'type':'osrs.poses','payload':{'poses':[['player',10,10,0,0,0,-1,-1,0,0,-1]]}}",
+			"{'type':'osrs.object','payload':{'objects':[{'id':8,'x':10,'y':10,'plane':3,'type':10},"
+				+ "{'id':8,'x':11,'y':10,'plane':3,'type':10}]}}",
+			"{'type':'osrs.ground','payload':{'base_x':10,'base_y':10,'plane':0,'heights':[[-240,0],[-240,0]],"
+				+ "'tiles':[[[38,0,0,0]" + rest + "]]}}",
+			"{'type':'osrs.ground','payload':{'base_x':10,'base_y':10,'plane':1,'bridges':[0,0],'heights':[[-296,0],[-296,0]],"
+				+ "'tiles':[[[" + GroundRows.HIDDEN + ",0,0,0]" + rest + "]]}}");
+		Recording.Scene scene = recording.sceneAt(0);
+		assertEquals(296, scene.height(10.5, 10.5, 0), 0);
+		assertEquals(1, scene.nearby.get(Recording.Scene.block(1, 1, 3)).size());
+		Client client = mock(Client.class);
+		IndexDataBase config = mock(IndexDataBase.class);
+		ModelData data = mock(ModelData.class);
+		Model paving = triangle();
+		when(paving.getVerticesX()).thenReturn(new float[]{-128, 0, 128});
+		when(paving.getVerticesY()).thenReturn(new float[]{-52, -52, -52});
+		when(paving.getVerticesZ()).thenReturn(new float[]{-128, 128, -128});
+		when(client.getIndexConfig()).thenReturn(config);
+		when(config.loadData(Definitions.OBJECT, 8)).thenReturn(new byte[]{5, 1, 0, 9, 0});
+		when(client.loadModelData(9)).thenReturn(data);
+		when(client.mergeModels(data)).thenReturn(data);
+		when(data.light(64, 768, -50, -10, -50)).thenReturn(paving);
+		FloatingFrame frame = new FloatingScene(client).capture(recording, 0, ReplayCamera.HOME);
+		assertEquals(1, frame.objectCount());
+		assertEquals(10.5, frame.underBridge.get(0).x, 0);
+		assertEquals(240, frame.underBridge.get(0).height, 0);
+		// An empty actor contributes only its shadow. The paving must receive it.
+		int[] lit = pixels(frame);
+		frame.actors.add(new FloatingFrame.Instance(new ReplayMesh(mock(Model.class), 128, 128), 10.5, 10.5, 296, 0));
+		assertFalse(Arrays.equals(lit, pixels(frame)));
+	}
+
+	@Test
+	public void undersideOfSceneryDoesNotPaintBlackOverASlope()
+	{
+		// A bush has two downward-facing triangles at its base. The downhill side pokes out of the ground.
+		Model base = triangle();
+		when(base.getVerticesX()).thenReturn(new float[]{128, 128, -128, -128});
+		when(base.getVerticesY()).thenReturn(new float[4]);
+		when(base.getVerticesZ()).thenReturn(new float[]{128, -128, -128, 128});
+		when(base.getVerticesCount()).thenReturn(4);
+		when(base.getFaceCount()).thenReturn(2);
+		when(base.getFaceIndices1()).thenReturn(new int[]{0, 0});
+		when(base.getFaceIndices2()).thenReturn(new int[]{1, 2});
+		when(base.getFaceIndices3()).thenReturn(new int[]{2, 3});
+		when(base.getFaceColors1()).thenReturn(new int[]{2, 2});
+		when(base.getFaceColors2()).thenReturn(new int[]{2, 2});
+		when(base.getFaceColors3()).thenReturn(new int[]{2, 2});
+		FloatingFrame frame = new FloatingFrame(0, 0, 0, ReplayCamera.HOME, Collections.emptyMap(), .8);
+		int[] empty = pixels(frame);
+		frame.scenery.add(new FloatingFrame.Instance(new ReplayMesh(base, 128, 128), 0, 0, 0, 0));
+		assertArrayEquals(empty, pixels(frame));
+		when(base.getFaceIndices2()).thenReturn(new int[]{2, 3});
+		when(base.getFaceIndices3()).thenReturn(new int[]{1, 2});
+		frame.scenery.set(0, new FloatingFrame.Instance(new ReplayMesh(base, 128, 128), 0, 0, 0, 0));
+		assertFalse(Arrays.equals(empty, pixels(frame)));
 	}
 
 	@Test
