@@ -26,7 +26,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 
-/** Keep local file checks and queued HTTP work separate. No test runs the network task. */
+/** Keep local file checks and queued HTTP work separate. Link checks use a fake server. */
 @RunWith(MockitoJUnitRunner.class)
 public class ClipConsentTest
 {
@@ -71,6 +71,33 @@ public class ClipConsentTest
 		ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
 		verify(executor).execute(task.capture());
 		task.getValue().run();
+	}
+
+	@Test
+	public void staleLinkNeverTriggersAnUploadFromTheHotkeyOrAutomaticSharing() throws Exception
+	{
+		String url = ClipShare.SITE + "/watch/?share=" + "v".repeat(43);
+		ClipLinks links = new ClipLinks();
+		links.ready(new ClipLinks.Kept(FILE, TITLE, 10, url, ClipShare.PERMANENT, "example", null));
+		set("links", links);
+		set("clipShare", new ClipShare((method, to, headers, body) ->
+		{
+			assertEquals("GET", method);
+			return new ClipShare.Answer(404, "{\"error\":\"share_not_found\"}");
+		}, new Gson()));
+		plugin.shareClip(FILE, TITLE, false);
+		assertEquals(ClipLinks.Kind.VERIFYING, plugin.linkState(FILE).kind);
+		ArgumentCaptor<Runnable> check = ArgumentCaptor.forClass(Runnable.class);
+		verify(network).execute(check.capture());
+		check.getValue().run();
+		plugin.shareClip(FILE, TITLE, false);
+		plugin.shareClip(FILE, TITLE, true);
+		assertEquals(ClipLinks.Kind.UNAVAILABLE, plugin.linkState(FILE).kind);
+		verifyNoInteractions(executor);
+		verify(network).execute(any(Runnable.class));
+		plugin.shareClip(FILE, TITLE);
+		assertEquals(ClipLinks.Kind.CHECKING, plugin.linkState(FILE).kind);
+		verify(executor).execute(any(Runnable.class));
 	}
 
 	@Test

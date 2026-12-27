@@ -120,7 +120,7 @@ public class RecordingFoldersTest
 		RecordingPin pin = (RecordingPin) field("pin").get(plugin);
 		pin.save(root, gson, new SavedFile("pin.e4d", 2, "Boss").at(child.joinSegment("pin.e4d")));
 		ClipLinks links = (ClipLinks) field("links").get(plugin);
-		links.existingOrBegin("checking.e4d", 0);
+		links.existingOrBegin("checking.e4d", 0, false);
 		links.asking("asking.e4d", ClipLinks.Screen.OMIT, false);
 		links.uploading("uploading.e4d", 10);
 
@@ -243,7 +243,7 @@ public class RecordingFoldersTest
 		assertThrows(IOException.class, () -> plugin.deleteRecording(file, file.size() + 1, stamp));
 		assertThrows(IOException.class, () -> plugin.deleteRecording(file, file.size(), FileTime.fromMillis(0)));
 		ClipLinks links = (ClipLinks) field("links").get(plugin);
-		links.existingOrBegin(name, 0);
+		links.existingOrBegin(name, 0, false);
 		assertThrows(IOException.class, () -> plugin.deleteRecording(file, file.size(), stamp));
 		links.asking(name, ClipLinks.Screen.OMIT, true);
 		assertThrows(IOException.class, () -> plugin.deleteRecording(file, file.size(), stamp));

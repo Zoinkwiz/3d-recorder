@@ -413,12 +413,17 @@ public class WorldHopTest
 		assertTrue(plugin.panelState().clips.isEmpty());
 	}
 
+	private static final String GUEST_RECORDING = "00000000-0000-4000-8000-000000000001";
+
 	private void fakeGuestUploads(List<String> uploadSteps, List<byte[]> uploaded) throws Exception
 	{
 		set("clipShare", new ClipShare((method, url, headers, body) -> {
 			uploadSteps.add(method);
 			if (url.endsWith("/devices")) { return new ClipShare.Answer(200, "{\"device_token\":\"device\"}"); }
-			if (url.endsWith("/uploads")) { return new ClipShare.Answer(200, "{\"recording_id\":\"recording\",\"upload_id\":\"up\"}"); }
+			if (url.endsWith("/devices/status")) { return new ClipShare.Answer(200, "{\"connected\":false,\"expires_at\":9}"); }
+			if (url.endsWith("/uploads")) { return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_RECORDING + "\",\"upload_id\":\"up\"}"); }
+			if (url.endsWith("/read")) { return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_RECORDING
+				+ "\",\"part\":\"archive\",\"expires_in\":60,\"url\":\"signed\"}"); }
 			if (url.endsWith("/parts")) { return new ClipShare.Answer(200,
 				"{\"url\":\"https://embertide-media.s3.us-east-1.amazonaws.com/part\",\"headers\":{}}"); }
 			if ("PUT".equals(method)) { uploaded.add(body); return new ClipShare.Answer(200, null); }
@@ -538,9 +543,11 @@ public class WorldHopTest
 		assertEquals(ClipLinks.Kind.READY, plugin.linkState("clip.e4d").kind);
 		assertEquals("uploaded", replies.get(1).get("status"));
 		assertEquals("pb", replies.get(1).get("requestId"));
-		assertEquals("recording", replies.get(1).get("recordingId"));
+		assertEquals(GUEST_RECORDING, replies.get(1).get("recordingId"));
 		assertEquals(plugin.linkState("clip.e4d").url, replies.get(1).get("url"));
 		plugin.shareLastClip();
+		assertEquals(ClipLinks.Kind.READY, plugin.linkState("clip.e4d").kind);
+		assertEquals(1, java.util.Collections.frequency(uploadSteps, "PUT"));
 		assertEquals(1, sent.size());
 		assertEquals("/plugins", sent.get(0).url().encodedPath());
 		okio.Buffer body = new okio.Buffer();

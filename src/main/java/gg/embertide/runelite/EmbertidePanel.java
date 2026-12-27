@@ -372,7 +372,13 @@ public final class EmbertidePanel extends PluginPanel
 			drawn = "";
 		}
 		key.append("|d").append(deleting).append("|m").append(expanded);
-		for (ClipLinks.Kept link : panel.linksOnly) key.append("|link").append(link.name);
+		for (ClipLinks.Kept link : panel.linksOnly)
+		{
+			ClipLinks.State state = plugin.linkState(link.name);
+			if (link.name.equals(deleting) && (state.kind != ClipLinks.Kind.READY || link.ownerKey == null)) deleting = null;
+			key.append("|link").append(link.name).append(':').append(linkWords(state, now))
+				.append(link.ownerKey != null).append(link.voiceIncluded);
+		}
 		key.append("|party").append(partyView == null ? "" : partyView.stage).append(confirming);
 		String next = key.toString();
 		if (next.equals(drawn)) { return; }
@@ -389,10 +395,19 @@ public final class EmbertidePanel extends PluginPanel
 			EmbertidePlugin.SavedFile entry = new EmbertidePlugin.SavedFile(link.name, link.seconds, link.title);
 			JPanel card = column();
 			card.add(titleLine(entry));
-			card.add(links(link("Copy link", () -> plugin.copyExistingLink(link.name, link.title)),
-				link("Open link", () -> plugin.openLink(link.name))));
-			if (link.voiceIncluded) card.add(words("Link includes voice", ColorScheme.BRAND_ORANGE));
-			if (link.ownerKey != null) guestActions(card, entry);
+			ClipLinks.State state = plugin.linkState(link.name);
+			if (state.kind == ClipLinks.Kind.READY)
+			{
+				card.add(links(link("Copy link", () -> plugin.copyExistingLink(link.name, link.title)),
+					link("Open link", () -> plugin.openLink(link.name))));
+				if (link.voiceIncluded) card.add(words("Link includes voice", ColorScheme.BRAND_ORANGE));
+				if (link.ownerKey != null) guestActions(card, entry);
+			}
+			else if (state.kind == ClipLinks.Kind.EXPIRED)
+			{
+				card.add(link("Check link", () -> plugin.copyExistingLink(link.name, link.title)));
+			}
+			card.add(new JLabel(linkWords(state, now)));
 			files.add(fitHeight(card));
 			files.add(Box.createVerticalStrut(5));
 		}
@@ -556,7 +571,7 @@ public final class EmbertidePanel extends PluginPanel
 		if (state.connected)
 		{
 			accountText.setText(gigabytes(state.usedBytes) + " of " + gigabytes(state.quotaBytes) + " GB used");
-			accountText.setToolTipText("Clips shared by link are kept in your Embertide account. Their links last 30 days and can be turned off there.");
+			accountText.setToolTipText("Clips you upload are kept in your Embertide account. You can turn their links off there.");
 			accountAction.setText("Disconnect");
 			accountAction.setToolTipText("Switch to guest uploads. Also remove the game from Connected games on embertide.gg.");
 		}
@@ -588,8 +603,11 @@ public final class EmbertidePanel extends PluginPanel
 			case CHECKING: return "Checking clip…";
 			case ASKING: return "Confirm upload";
 			case UPLOADING: return "Uploading " + state.percent + "%";
-			case READY: return "Link expires in " + state.left(now).replace("less than an hour", "<1 hour").replace(" left", "");
-			case EXPIRED: return "Link expired";
+			case READY: return state.permanent() ? "Link stays on" :
+				"Link expires in " + state.left(now).replace("less than an hour", "<1 hour").replace(" left", "");
+			case EXPIRED: return "Link may have expired";
+			case VERIFYING: return "Checking link…";
+			case UNAVAILABLE: return "Link unavailable";
 			case FAILED: return "Didn't upload";
 			default: return "";
 		}
@@ -682,7 +700,17 @@ public final class EmbertidePanel extends PluginPanel
 		{
 			primary = link("Copy link", () -> plugin.copyExistingLink(file.name, file.title));
 		}
-		else if (state != null && (failed || state.kind == ClipLinks.Kind.NONE || state.kind == ClipLinks.Kind.EXPIRED))
+		else if (state != null && state.kind == ClipLinks.Kind.EXPIRED)
+		{
+			primary = link("Check link", () -> plugin.copyExistingLink(file.name, file.title));
+			primary.setToolTipText("Check if the link still works and copy it if it does.");
+		}
+		else if (state != null && state.kind == ClipLinks.Kind.UNAVAILABLE)
+		{
+			primary = link("Upload again", () -> plugin.shareClip(file.name, file.title));
+			primary.setToolTipText("Upload a new copy and create a new link anyone can open.");
+		}
+		else if (state != null && (failed || state.kind == ClipLinks.Kind.NONE))
 		{
 			primary = link(failed ? "Retry" : "Upload", () -> plugin.shareClip(file.name, file.title));
 			primary.setToolTipText(failed ? state.reason : "Upload this clip to embertide.gg and copy a link anyone can open.");
@@ -710,8 +738,13 @@ public final class EmbertidePanel extends PluginPanel
 			meta.setAlignmentX(LEFT_ALIGNMENT);
 			meta.setForeground(failed ? ColorScheme.PROGRESS_ERROR_COLOR : ColorScheme.LIGHT_GRAY_COLOR);
 			if (ready) { meta.setIcon(PanelIcon.LINK); }
-			meta.setToolTipText(failed ? state.reason : ready ? "Anyone with the link can watch until "
-				+ DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(state.expiresAt)) + "." : null);
+			if (failed) { meta.setToolTipText(state.reason); }
+			if (ready)
+			{
+				meta.setToolTipText(state.permanent() ? "Anyone with the link can watch until you turn it off in your account."
+					: "Anyone with the link can watch until "
+					+ DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(state.expiresAt)) + ".");
+			}
 			card.add(meta);
 			if (ready && state.hasMicrophone)
 			{

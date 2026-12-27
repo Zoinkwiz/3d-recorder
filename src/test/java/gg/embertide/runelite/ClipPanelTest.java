@@ -164,6 +164,37 @@ public class ClipPanelTest
 	}
 
 	@Test
+	public void linksWithNoDeadlineCanBeCheckedAndRevokedLinksOfferAnExplicitUpload() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		EmbertidePlugin.SavedFile file = new EmbertidePlugin.SavedFile("clip.e4d", 15, "Boss");
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("", "", "", List.of(), false, false, false);
+		state.clips = List.of(file);
+		when(plugin.panelState()).thenReturn(state);
+		when(plugin.linkState(file.name)).thenReturn(new ClipLinks.State(ClipLinks.Kind.READY, 100, "url", ClipShare.PERMANENT, null));
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				assertNotNull(find(panel, JLabel.class, "Link stays on"));
+				press(panel, "Copy link");
+				verify(plugin).copyExistingLink(file.name, file.title);
+				when(plugin.linkState(file.name)).thenReturn(new ClipLinks.State(ClipLinks.Kind.UNAVAILABLE, 0, null, 0, null));
+				panel.showUploads();
+				assertNull(find(panel, JButton.class, "Copy link"));
+				verify(plugin, never()).shareClip(file.name, file.title);
+				press(panel, "Upload again");
+				verify(plugin).shareClip(file.name, file.title);
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
 	public void recordTabCanArmAndDisarmManualClipsWithAMicrophoneReminder() throws Exception
 	{
 		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
@@ -381,6 +412,9 @@ public class ClipPanelTest
 		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("", "", "", List.of(), false, false, false);
 		state.linksOnly = List.of(new ClipLinks.Kept("clip.e4d", "Boss", 25, "https://embertide.gg/replay/example",
 			Long.MAX_VALUE, "example", "owner", true, true));
+		ClipLinks links = new ClipLinks();
+		links.ready(state.linksOnly.get(0));
+		when(plugin.linkState("clip.e4d")).thenAnswer(call -> links.state("clip.e4d", 11));
 		when(plugin.panelState()).thenReturn(state);
 		SwingUtilities.invokeAndWait(() ->
 		{
@@ -399,6 +433,18 @@ public class ClipPanelTest
 				press(panel, "Delete link…");
 				press(panel, "Delete link");
 				verify(plugin).deleteLink("clip.e4d", "Boss");
+				ClipLinks.Kept guest = links.verifying("clip.e4d");
+				links.checked(guest, guest.asShare("example", 10));
+				state.linksOnly = links.saved();
+				panel.showUploads();
+				assertNull(find(panel, JButton.class, "Save to account"));
+				assertNull(find(panel, JButton.class, "Open link"));
+				press(panel, "Check link");
+				links.checked(links.verifying("clip.e4d"), null);
+				panel.showUploads();
+				assertNotNull(find(panel, JLabel.class, "Link unavailable"));
+				assertNull(find(panel, JButton.class, "Upload again"));
+				assertNull(find(panel, JButton.class, "Copy link"));
 			}
 			finally { panel.dispose(); }
 		});

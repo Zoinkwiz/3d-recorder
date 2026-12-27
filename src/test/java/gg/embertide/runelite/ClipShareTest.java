@@ -40,6 +40,12 @@ public class ClipShareTest
 	private final List<JsonObject> uploads = new ArrayList<>();
 	private final ClipShare share = new ClipShare(this::respond, gson);
 	private int completions;
+	private boolean paired;
+	private int checks;
+	private static final String RECORDING = "11111111-2222-4333-8444-555555555555";
+	private static final String VIEWER = "v".repeat(43);
+	private static final String PREVIEW = ClipShare.SITE + "/replay/" + RECORDING + "#claim=" + VIEWER;
+	private static final String WATCH = ClipShare.SITE + "/watch/?share=" + VIEWER;
 
 	/** A clip file as the recorder writes one: gzipped lines. */
 	private static byte[] zipped(String text)
@@ -91,6 +97,8 @@ public class ClipShareTest
 		{
 			case API + "devices/status":
 				assertTrue(request.entrySet().isEmpty());
+				checks++;
+				if (!paired) { return new ClipShare.Answer(200, "{\"connected\":false,\"expires_at\":9}"); }
 				return new ClipShare.Answer(200, "{\"connected\":true,\"expires_at\":9,\"used_bytes\":12,\"quota_bytes\":8000000000}");
 			case API + "uploads":
 				assertEquals(Set.of("kind", "bytes", "target", "content_sha256"), request.keySet());
@@ -109,7 +117,7 @@ public class ClipShareTest
 				assertEquals(uploads.get(0).get("target"), request);
 				if (voice)
 				{
-					return new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\",\"voice_included\":true}");
+					return new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\",\"expires_at\":253402214400,\"voice_included\":true}");
 				}
 				return new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\",\"expires_at\":85}");
 			default:
@@ -147,6 +155,7 @@ public class ClipShareTest
 	@Test
 	public void connectedUploadSharesTheArchiveAndItsCopy() throws IOException
 	{
+		paired = true;
 		ClipShare.Status status = share.status();
 		assertTrue(status.connected);
 		assertEquals(9000, status.expiresAt);
@@ -205,10 +214,11 @@ public class ClipShareTest
 			uploads.get(0).getAsJsonObject("target").get("preview_token_hash").getAsString());
 
 		uploads.clear();
-		share.status();
+		paired = true;
 		file = framed(HEADER + VOICE + END, jpeg);
 		ClipShare.Link watch = share.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(false, true), jpeg, percent -> {});
 		assertEquals(3, completions);
+		assertEquals(ClipShare.PERMANENT, watch.expiresAt);
 		assertEquals(ClipShare.SITE + "/watch/?share=share", watch.url);
 		assertEquals(ClipShare.contentHash(zipped(HEADER + VOICE + END)), uploads.get(0).get("content_sha256").getAsString());
 		assertArrayEquals(framed(original, new byte[]{1, 2, 3}), local);
@@ -224,6 +234,18 @@ public class ClipShareTest
 			ClipShare.Link link = share.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(true, true), image, percent -> {});
 			assertTrue(link.url.startsWith(ClipShare.SITE + "/replay/r#claim="));
 		}
+		assertEquals(3, completions);
+	}
+
+	@Test
+	public void browserPairingAndDisconnectionOverrideTheLastKnownState() throws IOException
+	{
+		assertFalse(share.status().connected);
+		paired = true;
+		assertEquals(ClipShare.SITE + "/watch/?share=share", share.share(file, "Boss", "clip.gz"));
+		paired = false;
+		assertTrue(share.share(file, "Boss", "next.gz").startsWith(ClipShare.SITE + "/replay/r#claim="));
+		assertEquals(3, checks);
 		assertEquals(3, completions);
 	}
 
@@ -254,6 +276,156 @@ public class ClipShareTest
 		}
 		assertEquals(replies.length, attempts.size());
 		assertEquals(replies.length, completions);
+	}
+
+	@Test
+	public void unknownConnectionNeverUploadsAsGuest() throws IOException
+	{
+		for (String result : List.of("{}", "{\"connected\":null}", "{\"connected\":\"false\"}", "{\"connected\":true}"))
+		{
+			ClipShare client = new ClipShare((method, url, headers, body) ->
+			{
+				if (url.equals(API + "devices/status")) { return new ClipShare.Answer(200, result); }
+				return respond(method, url, headers, body);
+			}, gson);
+			assertThrows(IOException.class, () -> client.share(file, "Boss", "clip.gz"));
+		}
+		assertTrue(uploads.isEmpty());
+	}
+
+	@Test
+	public void retriesOnlyTheRefusedArchiveAfterPairingAndOnlyOnce() throws IOException
+	{
+		ClipShare client = new ClipShare((method, url, headers, body) ->
+		{
+			if (url.equals(API + "uploads") && !paired)
+			{
+				paired = true;
+				return new ClipShare.Answer(409, "{\"error\":\"device_already_connected\"}");
+			}
+			if (url.equals(API + "shares"))
+			{
+				return new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\",\"expires_at\":253402214400}");
+			}
+			return respond(method, url, headers, body);
+		}, gson);
+		ClipShare.Link link = client.upload(file, "Boss", "clip.gz", 12, ignored -> {});
+		assertEquals(ClipShare.SITE + "/watch/?share=share", link.url);
+		assertEquals(ClipShare.PERMANENT, link.expiresAt);
+		assertEquals(2, checks);
+		assertEquals(2, completions);
+
+		ClipShare refused = new ClipShare((method, url, headers, body) ->
+		{
+			if (url.equals(API + "uploads")) { return new ClipShare.Answer(403, "{\"error\":\"device_not_connected\"}"); }
+			return respond(method, url, headers, body);
+		}, gson);
+		assertThrows(IOException.class, () -> refused.share(file, "Boss", "clip.gz"));
+		assertEquals(4, checks);
+		assertEquals(2, completions);
+	}
+
+	@Test
+	public void aRefusalAfterUploadingNeverRestartsTheUpload()
+	{
+		paired = true;
+		ClipShare client = new ClipShare((method, url, headers, body) ->
+		{
+			if (url.equals(API + "uploads") && completions == 1) { return new ClipShare.Answer(403, "{\"error\":\"device_not_connected\"}"); }
+			return respond(method, url, headers, body);
+		}, gson);
+		assertThrows(IOException.class, () -> client.share(file, "Boss", "clip.gz"));
+		assertEquals(1, checks);
+		assertEquals(1, completions);
+	}
+
+	private ClipLinks.Kept kept(String url)
+	{
+		return new ClipLinks.Kept("test", "Boss", 12, url, 10, RECORDING, url.equals(PREVIEW) ? "private" : null);
+	}
+
+	@Test
+	public void guestCheckPreservesTheViewerUrlAfterClaimAndDropsGuestActions() throws IOException
+	{
+		ClipShare client = new ClipShare((method, url, headers, body) ->
+		{
+			assertEquals("POST", method);
+			assertEquals(API + "read", url);
+			assertEquals(Map.of("content-type", "application/json"), headers);
+			assertEquals(Map.of("recording_id", RECORDING, "part", "archive", "preview_token", VIEWER),
+				gson.fromJson(new String(body, UTF_8), Map.class));
+			String grant = "{\"recording_id\":\"" + RECORDING + "\",\"part\":\"archive\",\"expires_in\":60,\"url\":\"signed\"";
+			return new ClipShare.Answer(200, grant + (paired ? ",\"claimed\":true,\"expires_at\":253402214400}" : "}"));
+		}, gson);
+		ClipLinks.Kept guest = kept(PREVIEW);
+		assertEquals(guest, client.checkLink(guest));
+		paired = true;
+		ClipLinks.Kept saved = client.checkLink(guest);
+		assertEquals(PREVIEW, saved.url);
+		assertNull(saved.ownerKey);
+		assertEquals(ClipShare.PERMANENT, saved.expiresAt);
+		String posterUrl = PREVIEW.replace("#claim=", "?poster=" + POSTER + "#claim=");
+		ClipLinks.Kept withPoster = new ClipLinks.Kept("test", "Boss", 12, posterUrl, 10, RECORDING, "private", true, true);
+		ClipLinks.Kept claimed = client.checkLink(withPoster);
+		assertEquals(posterUrl, claimed.ownLink());
+		assertNull(claimed.ownerKey);
+		assertTrue(claimed.voiceIncluded);
+	}
+
+	@Test
+	public void missingGuestUploadDoesNotMeanTheSavedShareWasDeleted() throws IOException
+	{
+		ClipShare client = new ClipShare((method, url, headers, body) ->
+		{
+			if (url.equals(API + "recordings/" + RECORDING + "/remove"))
+			{
+				return new ClipShare.Answer(404, "{\"error\":\"recording_not_found\"}");
+			}
+			assertEquals(API + "read", url);
+			return new ClipShare.Answer(200, "{\"recording_id\":\"" + RECORDING + "\",\"part\":\"archive\","
+				+ "\"expires_in\":60,\"url\":\"signed\",\"claimed\":true,\"expires_at\":253402214400}");
+		}, gson);
+		ClipLinks.Kept saved = client.removeGuestLink(kept(PREVIEW));
+		assertEquals(PREVIEW, saved.url);
+		assertNull(saved.ownerKey);
+	}
+
+	@Test
+	public void accountCheckGetsOnlyTheShareGrantAndRespectsUpdatedExpiry() throws IOException
+	{
+		ClipShare client = new ClipShare((method, url, headers, body) ->
+		{
+			assertEquals("GET", method);
+			assertEquals(ClipShare.API + "/media/shares/" + VIEWER, url);
+			assertTrue(headers.isEmpty());
+			assertNull(body);
+			return new ClipShare.Answer(200, "{\"recording_id\":\"" + RECORDING
+				+ "\",\"copy\":{\"url\":\"signed\"},\"expires_at\":253402214400}");
+		}, gson);
+		ClipLinks.Kept saved = client.checkLink(kept(WATCH));
+		assertEquals(WATCH, saved.url);
+		assertEquals(ClipShare.PERMANENT, saved.expiresAt);
+	}
+
+	@Test
+	public void checksDistinguishRevocationFromTemporaryErrorsAndRejectUnexpectedUrls() throws IOException
+	{
+		ClipShare missing = new ClipShare((method, url, headers, body) -> new ClipShare.Answer(404,
+			method.equals("GET") ? "{\"error\":\"share_not_found\"}" : "{\"error\":\"recording_not_found\"}"), gson);
+		assertNull(missing.checkLink(kept(PREVIEW)));
+		assertNull(missing.checkLink(kept(WATCH)));
+		for (String invalid : List.of(PREVIEW + "&key=private", WATCH + "/elsewhere", "https://example.org/" + VIEWER))
+		{
+			ClipShare client = new ClipShare((method, url, headers, body) -> { throw new AssertionError(); }, gson);
+			assertNull(client.checkLink(kept(invalid)));
+		}
+		for (ClipShare.Answer answer : List.of(new ClipShare.Answer(503, "{}"), new ClipShare.Answer(404, "{}"),
+			new ClipShare.Answer(200, "{}"), new ClipShare.Answer(200, "bad response")))
+		{
+			ClipShare client = new ClipShare((method, url, headers, body) -> answer, gson);
+			assertThrows(IOException.class, () -> client.checkLink(kept(PREVIEW)));
+			assertThrows(IOException.class, () -> client.checkLink(kept(WATCH)));
+		}
 	}
 
 	@Test
@@ -289,6 +461,8 @@ public class ClipShareTest
 			return new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"part\":\"archive\",\"expires_in\":60,\"url\":\"" + STORAGE + "\"}");
 		}, gson);
 		assertEquals(STORAGE, host.partyRead(guest));
+		assertEquals(0, checks);
+		paired = true;
 		share.status();
 		assertThrows(IOException.class, () -> share.party(file));
 		assertEquals(1, uploads.size());
@@ -380,7 +554,7 @@ public class ClipShareTest
 		{
 			ClipShare client = new ClipShare((method, url, headers, body) ->
 			{
-				if (url.equals(API + "devices")) { return respond(method, url, headers, body); }
+				if (url.equals(API + "devices") || url.equals(API + "devices/status")) { return respond(method, url, headers, body); }
 				assertEquals(API + "uploads", url);
 				return answer;
 			}, gson);
@@ -428,7 +602,7 @@ public class ClipShareTest
 		share.upload(local, "Boss", "clip.e4d", 2, choice, percent -> {});
 		assertEquals(ClipShare.contentHash(file), uploads.get(0).get("content_sha256").getAsString());
 		uploads.clear();
-		share.status();
+		paired = true;
 		share.upload(local, "Boss", "clip.e4d", 2, choice, percent -> {});
 		assertEquals(3, completions);
 		assertEquals(ClipShare.contentHash(file), uploads.get(0).get("content_sha256").getAsString());
@@ -450,7 +624,7 @@ public class ClipShareTest
 				if (url.equals(API + "uploads/u/abort")) { return new ClipShare.Answer(200, "{}"); }
 				return respond(method, url, headers, body);
 			}, gson);
-			older.status();
+			paired = true;
 			IOException failed = assertThrows(IOException.class, () -> older.upload(zipped(TEXT + VOICE), "Boss",
 				"clip.e4d", 2, new ClipShare.Parts(false, true), percent -> {}));
 			assertTrue(failed.getMessage().contains("without microphone audio"));
@@ -469,7 +643,7 @@ public class ClipShareTest
 		// The HTTP fake checks every byte of the uploaded archive and each share copy.
 		share.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(false, false), percent -> {});
 		uploads.clear();
-		share.status();
+		paired = true;
 		share.upload(zipped(TEXT + voice), "Boss", "clip.e4d", 2, new ClipShare.Parts(true, false), percent -> {});
 		assertEquals(3, completions);
 		assertArrayEquals(zipped(TEXT + screen + voice), local);

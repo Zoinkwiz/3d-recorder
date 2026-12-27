@@ -50,7 +50,10 @@ public class ClipLinksTest
 	public void localTrackAndLinkAudioSurviveRestartIndependently()
 	{
 		links.ready(new ClipLinks.Kept("local.e4d", "Local", 20, URL, 12345, "a", "key", true, false));
-		links.ready(new ClipLinks.Kept("shared.e4d", null, 15, URL, 12345, "b", null, true, true));
+		ClipLinks.Kept shared = new ClipLinks.Kept("shared.e4d", null, 15, URL, 12345, "b", null, true, true);
+		shared.subfolder = "clips";
+		shared.hidden = true;
+		links.ready(shared);
 		ClipLinks restored = new ClipLinks();
 		restored.read(links.toJson(gson), gson);
 		assertTrue(restored.state("local.e4d", 1).hasMicrophone);
@@ -58,6 +61,61 @@ public class ClipLinksTest
 		assertTrue(restored.state("shared.e4d", 1).hasMicrophone);
 		assertTrue(restored.state("shared.e4d", 1).voiceIncluded);
 		assertEquals("shared.e4d", restored.kept("shared.e4d").title);
+		assertEquals("clips", restored.kept("shared.e4d").subfolder);
+		assertTrue(restored.kept("shared.e4d").hidden);
+	}
+
+	@Test
+	public void aMissingLinkNeedsAnExplicitReplacementAndTransientFailuresKeepTheOriginal()
+	{
+		ClipLinks.Kept old = new ClipLinks.Kept("clip", "Boss", 15, URL, 10, "example", "owner");
+		links.ready(old);
+		assertEquals(ClipLinks.Kind.EXPIRED, links.existingOrBegin("clip", 11, false).kind);
+		assertEquals(old, links.verifying("clip"));
+		assertNull(links.verifying("clip"));
+		assertEquals(ClipLinks.Kind.VERIFYING, links.state("clip", 11).kind);
+		links.cancel("clip");
+		assertEquals(old, links.verifying("clip"));
+		links.checked(old, null);
+		assertEquals(ClipLinks.Kind.UNAVAILABLE, links.existingOrBegin("clip", 11, false).kind);
+		assertNull(links.existingOrBegin("clip", 11, true));
+		assertEquals(ClipLinks.Kind.CHECKING, links.state("clip", 11).kind);
+	}
+
+	@Test
+	public void cancellingOrFailingAReplacementNeverReactivatesTheRevokedLink()
+	{
+		ClipLinks.Kept old = new ClipLinks.Kept("clip", "Boss", 15, URL, 1000, "example", "owner");
+		links.ready(old);
+		links.checked(links.verifying("clip"), null);
+		assertNull(links.existingOrBegin("clip", 11, true));
+		links.asking("clip", ClipLinks.Screen.ASK, true);
+		links.cancel("clip");
+		assertEquals(ClipLinks.Kind.UNAVAILABLE, links.state("clip", 11).kind);
+		assertNull(links.existingOrBegin("clip", 11, true));
+		links.failed("clip", "offline");
+		assertEquals(ClipLinks.Kind.UNAVAILABLE, links.existingOrBegin("clip", 11, false).kind);
+		assertNull(links.existingOrBegin("clip", 11, true));
+		links.ready(new ClipLinks.Kept("clip", "Boss", 15, "https://embertide.gg/new", 2000, "new", null));
+		assertEquals(ClipLinks.Kind.READY, links.state("clip", 11).kind);
+	}
+
+	@Test
+	public void permanentShareKeepsItsUrlAfterRestartAndNeverShowsYear9999()
+	{
+		ClipLinks.Kept guest = new ClipLinks.Kept("clip", "Boss", 15, URL, 10, "example", "owner", true, true);
+		guest.hidden = true;
+		guest.subfolder = "clips";
+		links.ready(guest);
+		links.checked(links.verifying("clip"), guest.asShare("example", ClipShare.PERMANENT));
+		links.read(links.toJson(gson), gson);
+		assertTrue(links.kept("clip").hidden);
+		assertTrue(links.kept("clip").voiceIncluded);
+		assertTrue(links.kept("clip").hasMicrophone);
+		assertEquals("clips", links.kept("clip").subfolder);
+		assertNull(links.kept("clip").ownerKey);
+		assertEquals(URL, links.kept("clip").url);
+		assertEquals("Link stays on", EmbertidePanel.linkWords(links.state("clip", 11), 11));
 	}
 
 	@Test
@@ -69,15 +127,15 @@ public class ClipLinksTest
 			+ "{\"name\":\"c\",\"seconds\":4,\"url\":\"http://embertide.gg/c\",\"expires_at\":40},"
 			+ "{\"name\":\"d\",\"url\":\"https://embertide.gg/d\",\"expires_at\":50},"
 			+ "{\"name\":\"e\",\"title\":null,\"seconds\":6,\"url\":\"https://embertide.gg/e\",\"expires_at\":60}]}", gson);
-		assertEquals(2, links.live(0).size());
-		assertEquals("a", links.live(0).get(0).title);
-		assertEquals("e", links.live(0).get(1).title);
+		assertEquals(2, links.saved().size());
+		assertEquals("a", links.saved().get(0).title);
+		assertEquals("e", links.saved().get(1).title);
 		assertNull(links.kept("e").recordingId);
 		assertNull(links.kept("e").ownerKey);
 		assertFalse(links.state("e", 1).hasMicrophone);
 		assertFalse(links.state("e", 1).voiceIncluded);
 		assertEquals(links.kept("e").url, links.kept("e").ownLink());
 		links.read("{", gson);
-		assertTrue(links.live(0).isEmpty());
+		assertTrue(links.saved().isEmpty());
 	}
 }
