@@ -329,7 +329,7 @@ open.
 ## Always clip
 
 **Always clip** can save your deaths, drops worth at least an amount you
-choose, level-ups, pets, collection log slots and boss kills. Only deaths
+choose, level-ups, pets, collection log slots, boss kills and PvP kills. Only deaths
 are on by default. Any active trigger or **Allow clips from other plugins**
 also keeps **Save clip** and **Clip that hotkey** ready.
 
@@ -368,6 +368,28 @@ connection clears the buffer and finishes any clip already being saved.
 
 Drops, pets, collection log slots and boss kills come from the drops and
 milestones the plugin records, so they need **Record drops and milestones** on.
+
+### PvP kills
+
+Tick **Always clip → PvP kills** to save up to five minutes of play before
+each credited kill, plus **Seconds after**. This works on its own, even
+with **Record drops and milestones** off. **Seconds before** still applies
+to your manual clips and other triggers. Soon after login, only the play
+already in memory is available.
+
+In the Wilderness and on PvP worlds, the plugin checks for another
+player's death in your loaded scene and an increase in your own server
+kill count within a few game ticks. When several players die together,
+the recorder prefers your target's death time. A hit, an assist or
+dropped loot alone won't trigger a save. A kill can be missed if you
+leave the scene before credit arrives or the game doesn't update your
+count. Minigame scores such as Last Man Standing aren't used. You can
+always press **Save clip**.
+
+The title is **PvP kill**. The trigger uses neither chat nor the opponent's
+name. The usual recording settings and upload choices apply, including
+**Upload every clip**. Select **PvP kills** separately for each webhook
+that should receive these links.
 
 ### Clips from other plugins
 

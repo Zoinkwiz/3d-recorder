@@ -392,6 +392,16 @@ public interface EmbertideConfig extends Config
 		return false;
 	}
 
+	@ConfigItem(keyName = "clipPvpKills", name = "PvP kills",
+		description = "Save up to five minutes before a kill<br>"
+			+ "credited to you in the Wilderness or<br>"
+			+ "on a PvP world. Requires a nearby death<br>"
+			+ "and an increase in your kill count.", position = 6, section = CLIPS)
+	default boolean clipPvpKills()
+	{
+		return false;
+	}
+
 	@ConfigItem(keyName = "clipPlugins", name = "Allow clips from other plugins", position = 7, section = CLIPS,
 		description = "Let any RuneLite plugin request a clip.<br>"
 			+ "Your before and after times still apply.",

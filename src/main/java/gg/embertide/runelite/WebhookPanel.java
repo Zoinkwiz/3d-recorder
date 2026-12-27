@@ -23,7 +23,8 @@ final class WebhookPanel extends JPanel
 {
 	private static final Map<String, String> LABELS = Map.of(
 		"clip_key", "Manual clips", "death", "Deaths", "drop", "Big drops", "level", "Level-ups",
-		"pet", "Pets", "collection_log", "Collection log", "kill", "Boss kills", "plugin", "Other plugins");
+		"pet", "Pets", "collection_log", "Collection log", "kill", "Boss kills",
+		ClipTriggers.PVP_KILL, "PvP kills", "plugin", "Other plugins");
 
 	private final ClipWebhooks routes;
 	private final JPanel list = new JPanel();
