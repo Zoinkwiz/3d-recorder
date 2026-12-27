@@ -53,6 +53,7 @@ public final class EmbertidePanel extends PluginPanel
 	private static final int PREVIEW_COUNT = 3;
 	private boolean allParts, allClips, allRecent;
 	private List<EmbertidePlugin.SavedFile> recentClips = List.of();
+	private EmbertidePlugin.SavedFile pin;
 	private final JButton retry = new JButton("Retry saving");
 	private final JButton discard = new JButton("Discard unsaved recording");
 	private final Timer refresh;
@@ -229,7 +230,7 @@ public final class EmbertidePanel extends PluginPanel
 		status.setVisible(!state.text.isEmpty());
 		showRecover(plugin.canRecover());
 		drawAccount(state);
-		drawFiles(state.saved, state.clips);
+		drawFiles(state.saved, state.clips, state.pin);
 	}
 
 	private void drawParty()
@@ -288,12 +289,15 @@ public final class EmbertidePanel extends PluginPanel
 		partyCard.add(Box.createVerticalStrut(4));
 	}
 
-	private void drawFiles(List<EmbertidePlugin.SavedFile> saved, List<EmbertidePlugin.SavedFile> clips)
+	private void drawFiles(List<EmbertidePlugin.SavedFile> saved, List<EmbertidePlugin.SavedFile> clips,
+		EmbertidePlugin.SavedFile pinned)
 	{
-		if (!clips.equals(recentClips))
+		if (pin != pinned || !clips.equals(recentClips))
 		{
+			pin = pinned;
 			recentClips = clips;
 			drawRecent();
+			drawn = "";
 		}
 		PartyReplay party = plugin.partyReplay();
 		if (confirming != null && (party == null || party.audience() != confirmed)) { confirming = null; }
@@ -302,6 +306,7 @@ public final class EmbertidePanel extends PluginPanel
 		for (EmbertidePlugin.SavedFile file : saved) { key.append('|').append(file.name); }
 		for (EmbertidePlugin.SavedFile file : clips)
 		{
+			if (file == pin) { continue; }
 			ClipLinks.State state = plugin.linkState(file.name);
 			if (file.name.equals(deleting) && state.kind != ClipLinks.Kind.READY) { deleting = null; }
 			key.append("|c").append(file.name).append(':').append(linkWords(state, now)).append(state.screen);
@@ -326,7 +331,7 @@ public final class EmbertidePanel extends PluginPanel
 		for (int i = group.size() - 1; i >= 0; i--)
 		{
 			EmbertidePlugin.SavedFile file = group.get(i);
-			ClipLinks.State state = file.title == null ? null : plugin.linkState(file.name);
+			ClipLinks.State state = file.title == null || file == pin ? null : plugin.linkState(file.name);
 			// A new clip must never hide a decision in progress.
 			if (!all && i < group.size() - PREVIEW_COUNT && !file.name.equals(confirming)
 				&& !file.name.equals(deleting) && !file.name.equals(expanded)
@@ -504,13 +509,18 @@ public final class EmbertidePanel extends PluginPanel
 		card.add(link("Cancel", () -> { confirming = null; render(); }));
 	}
 
-	private static JPanel titleLine(EmbertidePlugin.SavedFile file)
+	private JPanel titleLine(EmbertidePlugin.SavedFile file)
 	{
 		JLabel title = new JLabel();
 		title.putClientProperty("html.disable", true);
 		title.setText(file.title != null ? file.title : partName(file.name, "Part"));
 		title.setForeground(Color.WHITE);
-		JLabel length = new JLabel(clock(file.seconds));
+		if (pin != null && pin.name.equals(file.name))
+		{
+			title.setIcon(PanelIcon.PIN);
+			title.setToolTipText("Pinned to Recent clips");
+		}
+		JLabel length = new JLabel(file.seconds > 0 ? clock(file.seconds) : "");
 		length.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		return ends(title, length);
 	}
@@ -527,6 +537,14 @@ public final class EmbertidePanel extends PluginPanel
 		card.add(title);
 		JButton open = link("Watch", () -> watch(file));
 		open.setToolTipText("Watch in a floating window.");
+		// A shortcut added from disk has no upload or party history.
+		if (file == pin)
+		{
+			JButton unpin = link("Unpin", () -> plugin.togglePin(file.name, file.title));
+			unpin.setToolTipText("Remove the shortcut and keep the recording.");
+			card.add(ends(open, unpin));
+			return fitHeight(card);
+		}
 		boolean ready = state != null && state.kind == ClipLinks.Kind.READY;
 		boolean failed = state != null && state.kind == ClipLinks.Kind.FAILED;
 		JButton primary = null;

@@ -61,10 +61,13 @@ side panel says when it is waiting for one of your bosses.
 
 ## Watch in RuneLite
 
-On the **Watch** tab, press **Open recording…** to pick a file from your
-recordings folder. If you have recent clips, you can pick one directly below
-the button. You can also press **Watch** beside a saved clip or finished part
-on the **Record** tab.
+On the **Watch** tab, press **Open recording…** to search by title, date or
+file name. Filter the list to see just clips or full recordings. You can also
+press **Watch** beside a saved clip or finished part on the **Record** tab.
+
+Pin one file to the top of **Recent clips** on both tabs. Pinning a different
+file replaces the shortcut. Unpinning keeps the original file. The pin stays
+on this computer and never uploads a recording.
 
 Playback controls appear once a recording loads. Hover over its title for the
 file name. When you're logged in, the replay starts in a floating window

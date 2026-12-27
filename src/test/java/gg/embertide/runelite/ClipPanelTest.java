@@ -156,6 +156,39 @@ public class ClipPanelTest
 		});
 	}
 
+	@Test
+	public void pinnedLocalRecordingIsFirstOnBothTabsAndCannotBeUploaded() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("Ready", "", "", List.of(), false, true, false);
+		EmbertidePlugin.SavedFile pin = new EmbertidePlugin.SavedFile("Boss.embertide", 512, "My boss");
+		state.pin = pin;
+		state.clips = List.of(new EmbertidePlugin.SavedFile("latest.e4d", 25, "Latest"), pin);
+		when(plugin.panelState()).thenReturn(state);
+		when(plugin.linkState("latest.e4d")).thenReturn(ClipLinks.State.NONE);
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				assertEquals(PanelIcon.PIN, find(panel, JLabel.class, "My boss").getIcon());
+				assertNotNull(find(panel, JLabel.class, "8:32"));
+				press(panel, "Watch");
+				verify(viewer).load(pin.name, pin.title);
+				press(panel, "Watch My boss");
+				verify(viewer, org.mockito.Mockito.times(2)).load(pin.name, pin.title);
+				panel.showUploads();
+				press(panel, "Unpin");
+				verify(plugin).togglePin(pin.name, pin.title);
+				verify(plugin, never()).linkState(pin.name);
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
 	private static void press(Container panel, String label)
 	{
 		JButton action = find(panel, JButton.class, label);

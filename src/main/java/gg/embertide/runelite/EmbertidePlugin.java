@@ -136,6 +136,8 @@ public class EmbertidePlugin extends Plugin
 		final boolean askLoginChoice;
 		/** Always clip: the clips saved since the plugin started, what it saves, and whether Save a clip can save one now. */
 		List<SavedFile> clips = List.of();
+		/** The local shortcut, or null. A matching session clip retains its own actions. */
+		SavedFile pin;
 		boolean canClip;
 		/** Seconds a clip keeps before and after what set it off. */
 		int clipBefore, clipAfter;
@@ -239,6 +241,7 @@ public class EmbertidePlugin extends Plugin
 	private Set<String> fightNames = Set.of();
 	private final List<SavedFile> saved = new CopyOnWriteArrayList<>();
 	private final List<SavedFile> savedClips = new CopyOnWriteArrayList<>();
+	private final RecordingPin pin = new RecordingPin();
 	private final HotkeyListener hotkey = new HotkeyListener(() -> config.recordHotkey())
 	{
 		@Override
@@ -283,6 +286,7 @@ public class EmbertidePlugin extends Plugin
 		});
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
 		viewer.startUp();
+		viewer.onPin(pin::matches, this::togglePin);
 		eventBus.register(viewer);
 		partyWorker = Executors.newSingleThreadExecutor(task -> {
 			Thread thread = new Thread(task, "Embertide party clips");
@@ -864,8 +868,11 @@ public class EmbertidePlugin extends Plugin
 		{
 			try
 			{
-				folder = getPluginDirectory();
-				viewer.folder(folder);
+				Filepath into = getPluginDirectory();
+				try { pin.read(into, gson); }
+				catch (IOException | RuntimeException e) { log.warn("Could not read the pinned recording", e); }
+				folder = into;
+				viewer.folder(into);
 				readLinks(folder);
 				refreshAccount();
 				notice = READY;
@@ -1006,6 +1013,7 @@ public class EmbertidePlugin extends Plugin
 	private PanelState withClips(PanelState state)
 	{
 		state.clips = new ArrayList<>(savedClips);
+		state.pin = pin.promote(state.clips);
 		state.canClip = clips.running();
 		state.clipBefore = config.clipBefore();
 		state.clipAfter = config.clipAfter();
@@ -1015,6 +1023,26 @@ public class EmbertidePlugin extends Plugin
 		state.usedBytes = account == null ? 0 : account.usedBytes;
 		state.quotaBytes = account == null ? 0 : account.quotaBytes;
 		return state;
+	}
+
+	void togglePin(String name, String title)
+	{
+		Filepath into = folder;
+		if (!enabled || into == null) { return; }
+		SavedFile next = pin.matches(name) ? null : new SavedFile(name, secondsOf(name), title);
+		executor.execute(() ->
+		{
+			try
+			{
+				pin.save(into, gson, next);
+				toast.show(next == null ? "Recording unpinned" : "Pinned to Recent clips", ClipToast.GREEN);
+			}
+			catch (IOException | RuntimeException e)
+			{
+				log.warn("Could not update the pinned recording", e);
+				toast.show("Could not update Recent clips", RecordingLight.RED);
+			}
+		});
 	}
 
 	/** A clip's file is written: listed in the panel, and said in the game's chat unless the player turned that off. */
