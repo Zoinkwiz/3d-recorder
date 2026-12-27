@@ -99,9 +99,13 @@ fields that identify how to read it.
   Overlapping triggers can share one file, with the first choosing the title
   and reason. Later events can extend the tail. Loading, a short buffer or
   logging out can change the actual coverage. Use the rows for event timing.
-- Reasons include `death`, `drop`, `level`, `pet`, `collection_log`, `kill`,
-  `clip_key` and `plugin`. A hotkey can also add an `osrs.clip_mark` row to a
-  full recording without creating a separate file.
+- Reasons include `death`, `drop`, `level`, `pet`, `collection_log`, `kill`
+  (boss kill), `pvp_kill`, `clip_key` and `plugin`. A hotkey can also add an
+  `osrs.clip_mark` row to a full recording without creating a separate file.
+- Each `pvp_kill` has its own clip and sharing route. Its `at_s` is the
+  observed player death time. The recorder matches the death against an
+  increase in the local server kill counter and doesn't add a player name,
+  counter value or chat message to the clip header.
 
 ## Timeline and actors
 

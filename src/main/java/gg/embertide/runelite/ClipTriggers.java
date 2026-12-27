@@ -10,6 +10,9 @@ import java.util.Locale;
 /** Which recorded rows are worth a clip of their own, and what the clip is called. */
 final class ClipTriggers
 {
+	static final String PVP_KILL = "pvp_kill";
+	private static final int PVP_SECONDS = 300;
+
 	/** What sets a clip off: the reason a clip file's header names, and a title for it. */
 	static final class Trigger
 	{
@@ -30,12 +33,17 @@ final class ClipTriggers
 			this.title = title;
 			this.fileTag = fileTag;
 		}
+
+		public int beforeSeconds(int beforeS) { return PVP_KILL.equals(reason) ? PVP_SECONDS : beforeS; }
+
+		/** Each confirmed kill owns its event time and sharing route, even during another save. */
+		public boolean separate() { return PVP_KILL.equals(reason); }
 	}
 
 	/** The kinds the player ticked. */
 	static final class Wanted
 	{
-		final boolean deaths, drops, levels, pets, kills, plugins, manual;
+		final boolean deaths, drops, levels, pets, kills, pvpKills, plugins, manual;
 		final long dropValue;
 
 		Wanted(EmbertideConfig config)
@@ -47,14 +55,17 @@ final class ClipTriggers
 			levels = config.clipLevels();
 			pets = config.clipPets() && moments;
 			kills = config.clipKills() && moments;
+			pvpKills = config.clipPvpKills();
 			plugins = config.clipPlugins();
 			manual = config.clipManual();
 		}
 
 		boolean hasTriggers()
 		{
-			return deaths || drops || levels || pets || kills || plugins;
+			return deaths || drops || levels || pets || kills || pvpKills || plugins;
 		}
+
+		public int beforeSeconds(int beforeS) { return pvpKills ? Math.max(beforeS, PVP_SECONDS) : beforeS; }
 
 		boolean any() { return manual || hasTriggers(); }
 	}

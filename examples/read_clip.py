@@ -12,7 +12,7 @@ FORMAT = "mccr/0.1"
 PROFILE = "e4d.osrs/7"
 MAX_LINE = 2 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
-REASONS = ("death", "drop", "level", "pet", "collection_log", "kill", "clip_key", "plugin")
+REASONS = ("death", "drop", "level", "pet", "collection_log", "kill", "pvp_kill", "clip_key", "plugin")
 
 # Select numeric fields explicitly. In particular, never copy a whole payload,
 # an actor's original ID (which can contain a name), or a clip title.

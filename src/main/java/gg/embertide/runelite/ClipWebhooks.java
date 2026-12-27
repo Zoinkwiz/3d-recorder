@@ -38,7 +38,8 @@ final class ClipWebhooks
 {
 	static final int LIMIT = 4;
 	private static final int MAX_PENDING = 16;
-	static final List<String> REASONS = List.of("clip_key", "death", "drop", "level", "pet", "collection_log", "kill", "plugin");
+	static final List<String> REASONS = List.of("clip_key", "death", "drop", "level", "pet", "collection_log", "kill",
+		ClipTriggers.PVP_KILL, "plugin");
 	private static final Pattern WATCH = Pattern.compile(Pattern.quote(ClipShare.SITE)
 		+ "/(?:watch/\\?share=[A-Za-z0-9_-]+|replay/[A-Za-z0-9_-]+(?:\\?poster=" + ClipShare.POSTER_PATTERN + ")?#claim=[A-Za-z0-9_-]+)");
 

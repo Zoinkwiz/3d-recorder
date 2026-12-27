@@ -54,6 +54,7 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.SoundEffectPlayed;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
@@ -362,6 +363,153 @@ public class WorldHopTest
 		tick(2);
 		tick(6);
 		assertEquals("death", rows().get(0).getAsJsonObject("clip").get("reason").getAsString());
+	}
+
+	@Test
+	public void pvpAloneSavesOnlyCreditedKillsAtTheDeathTime() throws IOException
+	{
+		when(config.clipDeaths()).thenReturn(false);
+		tick(1);
+		assertFalse(plugin.panelState().canClip);
+		when(config.clipPvpKills()).thenReturn(true);
+		when(client.getVarbitValue(VarbitID.INSIDE_WILDERNESS)).thenReturn(1);
+		when(client.getServerVarbitValue(VarbitID.KDR_TRANSMIT_KILLS)).thenReturn(8);
+		tick(2);
+		tick(3);
+		assertTrue(plugin.panelState().canClip);
+		assertFalse(plugin.panelState().showManualBuffer);
+		assertFalse(plugin.panelState().recording);
+		plugin.onActorDeath(new ActorDeath(player));
+		plugin.onActorDeath(new ActorDeath(mock(Player.class)));
+		tick(4);
+		tick(5);
+		assertEquals(0, file.size());
+		Player opponent = mock(Player.class);
+		plugin.onActorDeath(new ActorDeath(opponent));
+		plugin.onActorDeath(new ActorDeath(opponent));
+		tick(6);
+		when(client.getServerVarbitValue(VarbitID.KDR_TRANSMIT_KILLS)).thenReturn(9);
+		tick(7);
+		tick(9);
+		assertTrue(plugin.panelState().clips.isEmpty());
+		tick(10);
+		tick(15);
+		List<JsonObject> result = rows();
+		JsonObject clip = result.get(0).getAsJsonObject("clip");
+		assertEquals("pvp_kill", clip.get("reason").getAsString());
+		assertEquals("PvP kill", clip.get("title").getAsString());
+		assertEquals(3, clip.get("at_s").getAsDouble(), 0.001);
+		assertEquals(5, clip.get("after_s").getAsInt());
+		assertEquals("PvP kill", plugin.panelState().clips.get(0).title);
+		assertEquals(8, plugin.panelState().clips.get(0).seconds, 0.001);
+		assertEquals(1, count(result, "mccr.capture_end"));
+		verify(folder).joinSegment(matches("osrs-.*-clip-pvp-kill-[a-f0-9-]{36}\\.e4d"));
+	}
+
+	@Test
+	public void simultaneousPvpKillAndManualClipKeepTheirOwnHistoryAndEventTimes() throws Exception
+	{
+		// This integration scenario needs the recorder's long history as well as the kill detector.
+		org.junit.Assume.assumeTrue("Requires a five-minute clip buffer",
+			EmbertideConfig.class.getMethod("clipBefore").getAnnotation(net.runelite.client.config.Range.class).max() >= 300);
+		List<ByteArrayOutputStream> files = new ArrayList<>();
+		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenAnswer(call ->
+		{
+			ByteArrayOutputStream output = new ByteArrayOutputStream();
+			files.add(output);
+			return output;
+		});
+		when(config.clipDeaths()).thenReturn(false);
+		when(config.clipPvpKills()).thenReturn(true);
+		when(client.getVarbitValue(VarbitID.INSIDE_WILDERNESS)).thenReturn(1);
+		when(client.getServerVarbitValue(VarbitID.KDR_TRANSMIT_KILLS)).thenReturn(12);
+		for (int at = 1; at <= 310; at++)
+		{
+			tick(at);
+			// The first stat predates both windows. Only the five-minute replay should contain the second.
+			if (at == 3 || at == 12) { plugin.onStatChanged(new StatChanged(Skill.FISHING, 100, at, 2)); }
+		}
+		assertTrue(files.isEmpty());
+		plugin.clipThat();
+		Player opponent = mock(Player.class);
+		plugin.onActorDeath(new ActorDeath(opponent));
+		plugin.onActorDeath(new ActorDeath(opponent));
+		tick(311);
+		when(client.getServerVarbitValue(VarbitID.KDR_TRANSMIT_KILLS)).thenReturn(13);
+		tick(312);
+		tick(314);
+		assertTrue(plugin.panelState().clips.isEmpty());
+		tick(315);
+		assertEquals(2, plugin.panelState().clips.size());
+		tick(322);
+		assertEquals(2, files.size());
+		Map<String, List<JsonObject>> clips = new HashMap<>();
+		for (ByteArrayOutputStream output : files)
+		{
+			// Read both gzip files through RuneLite's replay parser as well as checking the event rows.
+			new gg.embertide.runelite.viewer.PartyClip(output.toByteArray());
+			List<JsonObject> events = rows(output);
+			JsonObject clip = events.get(0).getAsJsonObject("clip");
+			String reason = clip.get("reason").getAsString();
+			clips.put(reason, events);
+			double before = "pvp_kill".equals(reason) ? 300 : 20;
+			assertEquals(before, clip.get("at_s").getAsDouble(), 0.001);
+			assertEquals(5, clip.get("after_s").getAsInt());
+			assertEquals(1, count(events, "osrs.clip_mark"));
+			JsonObject mark = events.stream().filter(row -> "osrs.clip_mark".equals(row.get("type").getAsString())).findFirst().orElseThrow();
+			assertEquals(before, mark.get("elapsed_s").getAsDouble(), 0.001);
+			assertEquals(1, count(events, "mccr.capture_end"));
+			assertEquals(before + 5, events.get(events.size() - 1).get("elapsed_s").getAsDouble(), 0.001);
+		}
+		assertEquals(java.util.Set.of("pvp_kill", "clip_key"), clips.keySet());
+		assertEquals(0, count(clips.get("clip_key"), "osrs.stat"));
+		assertEquals(1, count(clips.get("pvp_kill"), "osrs.stat"));
+		JsonObject stat = clips.get("pvp_kill").stream().filter(row -> "osrs.stat".equals(row.get("type").getAsString())).findFirst().orElseThrow();
+		assertEquals(2, stat.get("elapsed_s").getAsDouble(), 0.001);
+	}
+
+	@Test
+	public void fullRecordingAndMultipleRollingCapturesDoNotMultiplyCredits() throws IOException
+	{
+		ByteArrayOutputStream recording = new ByteArrayOutputStream();
+		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(recording, file);
+		plugin.startRecording();
+		when(config.clipPvpKills()).thenReturn(true);
+		when(client.getVarbitValue(VarbitID.INSIDE_WILDERNESS)).thenReturn(1);
+		tick(1);
+		tick(2);
+		tick(22);
+		plugin.onActorDeath(new ActorDeath(mock(Player.class)));
+		when(client.getServerVarbitValue(VarbitID.KDR_TRANSMIT_KILLS)).thenReturn(1);
+		tick(23);
+		tick(27);
+		plugin.stopRecording();
+		assertFalse(rows(recording).get(0).has("clip"));
+		assertEquals("pvp_kill", rows().get(0).getAsJsonObject("clip").get("reason").getAsString());
+	}
+
+	@Test
+	public void hoppingOrTurningPvpOffDropsPendingKillEvidence()
+	{
+		when(config.clipPvpKills()).thenReturn(true);
+		when(client.getVarbitValue(VarbitID.INSIDE_WILDERNESS)).thenReturn(1);
+		tick(1);
+		tick(2);
+		plugin.onActorDeath(new ActorDeath(mock(Player.class)));
+		state(GameState.HOPPING);
+		state(GameState.LOGGED_IN);
+		when(client.getServerVarbitValue(VarbitID.KDR_TRANSMIT_KILLS)).thenReturn(1);
+		tick(3);
+		tick(4);
+		plugin.onActorDeath(new ActorDeath(mock(Player.class)));
+		when(config.clipPvpKills()).thenReturn(false);
+		tick(5);
+		when(config.clipPvpKills()).thenReturn(true);
+		when(client.getServerVarbitValue(VarbitID.KDR_TRANSMIT_KILLS)).thenReturn(2);
+		tick(6);
+		tick(12);
+		assertTrue(plugin.panelState().clips.isEmpty());
+		assertEquals(0, file.size());
 	}
 
 	@Test

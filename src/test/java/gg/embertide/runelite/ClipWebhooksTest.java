@@ -66,6 +66,19 @@ public class ClipWebhooksTest
 	}
 
 	@Test
+	public void pvpAndBossKillsHaveSeparateDestinations()
+	{
+		assertTrue(hooks.add(HOOK, Set.of("kill")));
+		assertNull(hooks.plan("pvp_kill"));
+		assertTrue(hooks.add("https://second.example.org/pvp", Set.of("pvp_kill")));
+		hooks.send(hooks.plan("pvp_kill"), GUEST, completed::add);
+		hooks.send(hooks.plan("kill"), GUEST, completed::add);
+		assertEquals(2, calls.size());
+		assertEquals("second.example.org", calls.get(0).request().url().host());
+		assertEquals("hooks.example.org", calls.get(1).request().url().host());
+	}
+
+	@Test
 	public void onlyMatchingRoutesAtSaveTimeGetExactlyTheWatchLinkOnce() throws IOException
 	{
 		assertNull(hooks.plan("death"));

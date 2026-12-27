@@ -42,6 +42,13 @@ class ReadClipTest(unittest.TestCase):
         self.clip.write_bytes(gzip.compress(encoded(HEADER, *rows, END)))
         return list(read_clip(self.clip, positions=positions))
 
+    def test_pvp_kill_is_separate_from_boss_kills_and_anonymous(self):
+        head = {**HEADER, "clip": {**HEADER["clip"], "reason": "pvp_kill"}}
+        self.clip.write_bytes(gzip.compress(encoded(head, END)))
+        events = list(read_clip(self.clip))
+        self.assertEqual(events[0]["clip"], {"reason": "pvp_kill", "at_s": 1.8, "after_s": 5})
+        self.assertNotIn("private", json.dumps(events))
+
     def test_hit_and_death_at_same_time_keep_order_and_actor_identity(self):
         events = self.events(
             row("mccr.capture_start", 0),

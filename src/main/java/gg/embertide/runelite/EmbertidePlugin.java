@@ -230,6 +230,7 @@ public class EmbertidePlugin extends Plugin
 
 	private EmbertidePanel panel;
 	private NavigationButton navigationButton;
+	private final PvpKillCredits pvpKills = new PvpKillCredits();
 	private volatile OsrsCapture capture;
 	/** Always clip: recent play in memory, saved as a clip when something the player ticked happens. Client thread. */
 	private final ClipBuffers clips = new ClipBuffers(() -> this.nanos.getAsLong(),
@@ -389,6 +390,7 @@ public class EmbertidePlugin extends Plugin
 		{
 			clips.stop("plugin stopped");
 			endCapture("plugin stopped", false);
+			pvpKills.reset();
 		});
 		PartyReplay ending = partyReplay;
 		partyReplay = null;
@@ -487,7 +489,11 @@ public class EmbertidePlugin extends Plugin
 	public void onGameStateChanged(GameStateChanged event)
 	{
 		loggedIn = event.getGameState() == GameState.LOGGED_IN;
-		if (!loggedIn) { stopMicrophone(); }
+		if (!loggedIn)
+		{
+			pvpKills.reset();
+			stopMicrophone();
+		}
 		if (loggedIn && clips.hopping() && clips.resumeHop(accountKey()))
 		{
 			// Even a hop to the same surface tile replaces the actors and scenery.
@@ -634,6 +640,11 @@ public class EmbertidePlugin extends Plugin
 		boolean available = enabled && folder != null && wanted.any();
 		if (available && clips.hopping()) { return; }
 		boolean can = available && loggedIn;
+		if (can && wanted.pvpKills)
+		{
+			pvpKills.tick(client, at -> clips.queue(new ClipTriggers.Trigger(ClipTriggers.PVP_KILL, "PvP kill"), at));
+		}
+		else { pvpKills.reset(); }
 		if (can && clips.running() && !SceneIdentity.of(client.getTopLevelWorldView()).equals(sceneIdentity))
 		{
 			// Before the captures in memory tick: with no recording running, nothing else would tell them.
@@ -749,6 +760,10 @@ public class EmbertidePlugin extends Plugin
 	@Subscribe
 	public void onActorDeath(ActorDeath event)
 	{
+		if (clips.running() && enabled && loggedIn && config.clipPvpKills())
+		{
+			pvpKills.died(event.getActor(), client.getLocalPlayer(), nanos.getAsLong());
+		}
 		forSceneCaptures(c -> c.actorDied(event.getActor(), client.getLocalPlayer()));
 	}
 
@@ -930,6 +945,7 @@ public class EmbertidePlugin extends Plugin
 	public void onClientShutdown(ClientShutdown event)
 	{
 		enabled = false;
+		pvpKills.reset();
 		stopSharingAndListening();
 		clips.stop("client closed");
 		event.waitFor(endCapture("client closed", false));
@@ -1467,6 +1483,7 @@ public class EmbertidePlugin extends Plugin
 			clipResults.clear();
 		}
 		if ("clipPluginFiles".equals(event.getKey())) { clipResults.revokeFiles(); }
+		if ("clipPvpKills".equals(event.getKey())) { clientThread.invoke(pvpKills::reset); }
 		if ("clipManual".equals(event.getKey()) && !"true".equals(event.getNewValue()))
 		{
 			clientThread.invoke(() ->
