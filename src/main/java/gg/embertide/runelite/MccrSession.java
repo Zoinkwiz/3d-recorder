@@ -58,6 +58,8 @@ public final class MccrSession
 		startedNanos = nanos.getAsLong();
 	}
 
+	long startNanos() { return startedNanos; }
+
 	public double time()
 	{
 		double seconds = elapsed(nanos.getAsLong());

@@ -432,7 +432,7 @@ public final class OsrsCapture
 	void microphone(Microphone.Block block)
 	{
 		if (!opened()) { return; }
-		JsonObject payload = block.forSession(session, micTiming);
+		JsonObject payload = block.forSession(session, micTiming, recorder instanceof ClipHistory);
 		if (payload != null && emit(RowTypes.MICROPHONE, session.time(), payload, PLAYER)) { hasMicrophone = true; }
 	}
 
@@ -1532,6 +1532,12 @@ public final class OsrsCapture
 	{
 		if (clipMotion == null) { clipMotion = new ClipMotion(); }
 		clipMotion.cover(seconds() + remainingS);
+	}
+
+	void coverHistory(int seconds, int samples)
+	{
+		if (clipMotion == null) { clipMotion = new ClipMotion(); }
+		clipMotion.coverHistory(seconds, samples, crowdActors.size());
 	}
 
 	public void clientTick()

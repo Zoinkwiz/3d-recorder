@@ -41,6 +41,7 @@ public final class EmbertidePanel extends PluginPanel
 	private final JPanel files = column();
 	private final JPanel recent = column();
 	private final JLabel timing = new JLabel(" ", JLabel.CENTER);
+	private final JLabel history = new JLabel(" ", JLabel.CENTER);
 	private final JPanel partyCard = new JPanel();
 	private PartyReplay.View partyView;
 	private String confirming;
@@ -107,11 +108,14 @@ public final class EmbertidePanel extends PluginPanel
 		clip.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
 		clip.addActionListener(e -> plugin.clipThat());
 		top.add(clip);
-		timing.setAlignmentX(LEFT_ALIGNMENT);
-		timing.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		timing.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-		timing.setMaximumSize(new Dimension(Integer.MAX_VALUE, timing.getPreferredSize().height));
-		top.add(timing);
+		for (JLabel label : List.of(timing, history))
+		{
+			label.setAlignmentX(LEFT_ALIGNMENT);
+			label.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+			label.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
+			label.setMaximumSize(new Dimension(Integer.MAX_VALUE, label.getPreferredSize().height));
+			top.add(label);
+		}
 		audio = new RecordingAudioPanel(plugin);
 		top.add(audio);
 		JPanel record = new JPanel(new BorderLayout(0, 8));
@@ -281,9 +285,17 @@ public final class EmbertidePanel extends PluginPanel
 		clip.setEnabled(state.canClip);
 		boolean off = state.showManualBuffer && !state.manualBuffer;
 		int before = state.canClip ? state.clipHistory : state.clipBefore;
-		timing.setText(off ? "Clip buffer off" : before + "s before · " + state.clipAfter + "s after");
+		String length = before >= 60 ? clock(before) : before + "s";
+		timing.setText(off ? "Clip buffer off" : length + " before · " + state.clipAfter + "s after");
 		timing.setToolTipText(off ? null : "<html>You asked for " + state.clipBefore + "s before the event.<br>"
 			+ (state.canClip ? "You can save " + state.clipHistory + "s of recent play." : "Buffering starts when you play.") + "</html>");
+		boolean filling = state.canClip && state.clipAvailable >= 0 && state.clipAvailable < state.clipTarget;
+		history.setVisible(filling);
+		if (filling)
+		{
+			history.setText("Buffer " + clock(state.clipAvailable) + " / " + clock(state.clipTarget));
+			history.setToolTipText("Available play for the longest enabled clip. Busy scenes can shorten the history.");
+		}
 		String action = state.canClip ? "Save recent play from the clip buffer."
 			: off ? "Turn on Manual clip buffer first." : "Waiting for login and buffered play.";
 		String shortcut = state.clipHotkey == null || Keybind.NOT_SET.equals(state.clipHotkey)

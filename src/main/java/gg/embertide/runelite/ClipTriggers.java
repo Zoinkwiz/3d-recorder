@@ -11,7 +11,7 @@ import java.util.Locale;
 final class ClipTriggers
 {
 	/** What sets a clip off: the reason a clip file's header names, and a title for it. */
-	static final class Trigger
+	static final class Trigger implements Window
 	{
 		final String reason;
 		final String title;
@@ -33,7 +33,7 @@ final class ClipTriggers
 	}
 
 	/** The kinds the player ticked. */
-	static final class Wanted
+	static final class Wanted implements Window
 	{
 		final boolean deaths, drops, levels, pets, kills, plugins, manual;
 		final long dropValue;
@@ -57,6 +57,13 @@ final class ClipTriggers
 		}
 
 		boolean any() { return manual || hasTriggers(); }
+	}
+
+	/** The enabled triggers choose how much to retain. One event chooses what to save from it. */
+	interface Window
+	{
+		default int beforeSeconds(int configured) { return configured; }
+		default boolean separate() { return false; }
 	}
 
 	private ClipTriggers() {}

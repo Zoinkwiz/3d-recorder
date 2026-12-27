@@ -341,6 +341,38 @@ public class ClipPanelTest
 	}
 
 	@Test
+	public void showsTheAvailableBufferSeparatelyFromTheManualSaveLength() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("", "", "", List.of(), false, true, false);
+		state.canClip = true;
+		state.clipBefore = 20;
+		state.clipAfter = 5;
+		state.clipHistory = 20;
+		state.clipTarget = 300;
+		state.clipAvailable = 98;
+		when(plugin.panelState()).thenReturn(state);
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				assertNotNull(find(panel, JLabel.class, "20s before · 5s after"));
+				JLabel progress = find(panel, JLabel.class, "Buffer 1:38 / 5:00");
+				assertTrue(progress.isVisible());
+				state.clipBefore = state.clipHistory = state.clipTarget = state.clipAvailable = 600;
+				panel.showUploads();
+				assertFalse(progress.isVisible());
+				assertNotNull(find(panel, JLabel.class, "10:00 before · 5s after"));
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
 	public void recordingAndRecentClipsWorkFromBothTabs() throws Exception
 	{
 		EmbertidePlugin plugin = mock(EmbertidePlugin.class);

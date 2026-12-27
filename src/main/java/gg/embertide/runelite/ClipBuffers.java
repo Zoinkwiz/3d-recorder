@@ -1,26 +1,32 @@
 package gg.embertide.runelite;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import net.runelite.api.WorldView;
 
 /**
  * Always clip: recent play kept in memory, and a clip file saved when something the player ticked happens, whether or
  * not they are recording.
  *
- * Overlapping captures normally start one look-back apart. Long settings need a shorter interval so a full
- * look-back plus the time after the trigger fits in two minutes. A trigger keeps the oldest suitable capture:
+ * LongClips keeps one rolling history for longer saves. For shorter ones, staggered captures keep room
+ * for both the requested look-back and the tail. A trigger keeps the oldest suitable capture:
  * what it holds is written to a file and it carries on into that file until `after` seconds past the last trigger,
  * then seals as an ordinary recording with a `clip` header. Each clip is a whole recording that opens on its own,
  * made by the same code that makes every recording. Nothing reaches the disk without a trigger.
  */
 final class ClipBuffers
 {
-	/** The longest one clip runs, triggers that keep coming included. */
+	/** The longest staggered short clip, including extensions. Also bounds the tail of a long clip. */
 	static final double MAX_CLIP_S = 120;
 	/** Two triggers of one kind this close are one event, seen by both captures. */
 	static final double SAME_EVENT_S = 1.5;
@@ -47,18 +53,37 @@ final class ClipBuffers
 		boolean kept() { return keepUntilNanos >= 0; }
 	}
 
+	static final class Saved
+	{
+		final String id;
+		final double seconds;
+		final boolean microphone;
+
+		Saved(String id, double seconds, boolean microphone)
+		{
+			this.id = id;
+			this.seconds = seconds;
+			this.microphone = microphone;
+		}
+	}
+
 	/** A completed save, usually on the file worker. A null file means the clip could not be saved. */
 	interface Completed
 	{
-		void accept(ClipTriggers.Trigger trigger, Recorder file, OsrsCapture capture);
+		void accept(ClipTriggers.Trigger trigger, Recorder file, Saved saved);
 	}
 
 	/** Makes a capture into memory: the buffer to write into, and the capture, already started. */
 	interface Factory
 	{
-		OsrsCapture make(ClipBuffer buffer);
+		OsrsCapture make(Recorder buffer, Map<String, String> names);
 	}
 
+	private LongClips history;
+	private final Supplier<Gson> gson;
+	private final Executor worker;
+	private final Supplier<Executor> assembler;
+	private final List<CompletableFuture<Void>> writing = new ArrayList<>();
 	private final List<Slot> slots = new ArrayList<>();
 	private final LongSupplier nanos;
 	/** Makes a buffer whose rows the given watcher sees. */
@@ -78,14 +103,20 @@ final class ClipBuffers
 	private long hopStartedNanos;
 	/** Playable seconds at the last game tick. The sidebar never walks the client thread's slot list. */
 	private volatile int historyS = -1;
+	private volatile int bufferedS = -1;
+
+	int bufferedSeconds() { return bufferedS; }
 
 	int historySeconds() { return Math.max(0, historyS); }
 
 	boolean ready() { return !hopping && historyS >= 0; }
 
 	ClipBuffers(LongSupplier nanos, Function<Consumer<JsonObject>, ClipBuffer> buffers, Factory factory,
-		Function<String, Recorder> files, Completed completed)
+		Function<String, Recorder> files, Completed completed, Supplier<Gson> gson, Executor worker, Supplier<Executor> assembler)
 	{
+		this.gson = gson;
+		this.worker = worker;
+		this.assembler = assembler;
 		this.nanos = nanos;
 		this.buffers = buffers;
 		this.factory = factory;
@@ -110,6 +141,7 @@ final class ClipBuffers
 	/** Every capture in memory that has its scene, for the plugin's events. */
 	void each(Consumer<OsrsCapture> action)
 	{
+		if (history != null) { history.each(action); return; }
 		for (Slot slot : new ArrayList<>(slots))
 		{
 			if (!slot.rediscover && slot.capture.recording()) { action.accept(slot.capture); }
@@ -120,6 +152,7 @@ final class ClipBuffers
 	void all(Consumer<OsrsCapture> action)
 	{
 		if (hopping) { return; }
+		if (history != null) { history.all(action); return; }
 		for (Slot slot : new ArrayList<>(slots)) { action.accept(slot.capture); }
 	}
 
@@ -139,6 +172,7 @@ final class ClipBuffers
 	/** Rows and plugin requests use the same overlap rules. Called on the client thread. */
 	void queue(ClipTriggers.Trigger trigger, long now)
 	{
+		if (history != null) { history.queue(trigger, now); return; }
 		if (pending == null)
 		{
 			pending = trigger;
@@ -154,7 +188,7 @@ final class ClipBuffers
 
 	PluginClipRequests pluginRequests() { return pluginRequests; }
 
-	boolean running() { return !hopping && !slots.isEmpty(); }
+	boolean running() { return !hopping && (history != null ? history.running() : !slots.isEmpty()); }
 
 	boolean hopping() { return hopping; }
 
@@ -174,7 +208,7 @@ final class ClipBuffers
 	boolean resumeHop(String account)
 	{
 		// Compare with the owner at capture time. The client may already have cleared it at HOPPING.
-		if (slots.stream().anyMatch(slot -> !slot.capture.belongsTo(account)))
+		if (history != null && !history.belongsTo(account) || slots.stream().anyMatch(slot -> !slot.capture.belongsTo(account)))
 		{
 			stop("logged out");
 			return false;
@@ -182,6 +216,11 @@ final class ClipBuffers
 		hopping = false;
 		long now = nanos.getAsLong();
 		long pause = now - hopStartedNanos;
+		if (history != null)
+		{
+			history.resume(hopStartedNanos, now);
+			return running();
+		}
 		for (Slot slot : new ArrayList<>(slots))
 		{
 			if (slot.kept())
@@ -199,6 +238,7 @@ final class ClipBuffers
 	/** The scene changed or a load began: every capture in memory finds its scene again. */
 	void sceneChanged(WorldView view)
 	{
+		if (history != null) { history.sceneChanged(view); return; }
 		for (Slot slot : slots)
 		{
 			slot.capture.sceneChanged(view);
@@ -208,6 +248,7 @@ final class ClipBuffers
 
 	void rediscover()
 	{
+		if (history != null) { history.rediscover(); return; }
 		for (Slot slot : slots) { slot.rediscover = true; }
 	}
 
@@ -225,6 +266,22 @@ final class ClipBuffers
 			stop("clips off");
 			return;
 		}
+		// A short capture can be twice the lookback plus the entire 30-second tail.
+		int retain = Math.max(5, Math.min(600, wanted.beforeSeconds(beforeS)));
+		if (retain > 45)
+		{
+			if (history == null)
+			{
+				stop("buffer length changed");
+				history = new LongClips(gson.get(), worker, assembler.get(), factory, files, this::watch, completed, writing);
+			}
+			history.tick(now, beforeS, afterS, retain);
+			bufferedS = history.running() ? history.available() : -1;
+			historyS = Math.min(beforeS, bufferedS);
+			updateRequests(wanted);
+			return;
+		}
+		if (history != null) { stop("buffer length changed"); }
 		takeTrigger(now, afterS);
 		double interval = spacing(beforeS, afterS);
 		double period = interval + Math.max(10, beforeS);
@@ -250,11 +307,11 @@ final class ClipBuffers
 				active++;
 			}
 		}
-		// At the longest settings (60 before and 30 after), up to four windows overlap.
+		// Bound the number of overlapping short captures, even after a settings change.
 		if (active < 4 && newestAge >= interval)
 		{
 			ClipBuffer buffer = buffers.apply(this::watch);
-			OsrsCapture capture = factory.make(buffer);
+			OsrsCapture capture = factory.make(buffer, new HashMap<>());
 			if (capture != null) { slots.add(new Slot(capture, buffer, now)); }
 		}
 		for (Slot slot : new ArrayList<>(slots))
@@ -270,12 +327,18 @@ final class ClipBuffers
 		}
 		Slot available = source(afterS);
 		historyS = available == null ? -1 : (int) Math.max(0, (now - available.startedNanos) / 1e9);
+		updateRequests(wanted);
+	}
+
+	private void updateRequests(ClipTriggers.Wanted wanted)
+	{
 		if (!wanted.plugins || !running()) { pluginRequests = null; }
 		else if (pluginRequests == null) { pluginRequests = new PluginClipRequests(); }
 	}
 
 	void clientTick()
 	{
+		if (history != null) { history.each(OsrsCapture::clientTick); return; }
 		for (Slot slot : slots)
 		{
 			if (!slot.rediscover && slot.capture.recording()) { slot.capture.clientTick(); }
@@ -290,9 +353,13 @@ final class ClipBuffers
 	}
 
 	/** Seals a clip being kept and drops every capture in memory. */
-	void stop(String why)
+	CompletableFuture<Void> stop(String why)
 	{
+		if (history != null) { history.stop(nanos.getAsLong()); }
+		writing.removeIf(CompletableFuture::isDone);
+		history = null;
 		pluginRequests = null;
+		bufferedS = -1;
 		historyS = -1;
 		hopping = false;
 		if (pending != null) { completed.accept(pending, null, null); }
@@ -303,6 +370,8 @@ final class ClipBuffers
 			if (slot.kept()) { seal(slot, why); }
 			else { drop(slot); }
 		}
+		return writing.isEmpty() ? CompletableFuture.completedFuture(null)
+			: CompletableFuture.allOf(writing.toArray(new CompletableFuture<?>[0]));
 	}
 
 	private void takeTrigger(long now, int afterS)
@@ -375,7 +444,8 @@ final class ClipBuffers
 		ClipTriggers.Trigger trigger = slot.trigger;
 		slot.capture.finish(why, false, true).whenComplete((ignored, failed) ->
 		{
-			completed.accept(trigger, failed == null ? file : null, slot.capture);
+			completed.accept(trigger, failed == null ? file : null,
+				new Saved(slot.capture.session().id, slot.capture.seconds(), slot.capture.hasMicrophone()));
 		});
 	}
 

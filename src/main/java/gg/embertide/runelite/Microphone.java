@@ -62,14 +62,19 @@ final class Microphone
 
 		JsonObject forSession(MccrSession session, int timingMs)
 		{
-			// Even when delaying playback, never include samples from before this file began.
+			return forSession(session, timingMs, false);
+		}
+
+		JsonObject forSession(MccrSession session, int timingMs, boolean rolling)
+		{
+			// A rolling checkpoint is not the beginning of a file. ClipWindow trims both ends at save time.
 			long shift = timingMs * 1_000_000L;
 			double offset = session.elapsed(start + shift);
-			int skip = Math.max(0, (int) Math.ceil(-session.elapsed(start + Math.min(0, shift)) * RATE));
+			int skip = rolling ? 0 : Math.max(0, (int) Math.ceil(-session.elapsed(start + Math.min(0, shift)) * RATE));
 			if (skip >= pcm.length / 2) { return null; }
 			JsonObject payload = new JsonObject();
 			if (timingMs != 0) { payload.addProperty("timing_ms", timingMs); }
-			payload.addProperty("start_s", Math.max(0, offset + skip / (double) RATE));
+			payload.addProperty("start_s", rolling ? offset : Math.max(0, offset + skip / (double) RATE));
 			payload.addProperty("pcm16le", Base64.getEncoder().encodeToString(
 				skip == 0 ? pcm : Arrays.copyOfRange(pcm, skip * 2, pcm.length)));
 			return payload;

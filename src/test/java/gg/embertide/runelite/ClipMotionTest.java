@@ -44,4 +44,27 @@ public class ClipMotionTest
 			assertEquals(0, motion.allowance(120, OsrsCapture.MAX_MOTION, boats));
 		}
 	}
+
+	@Test
+	public void tenMinuteHistorySharesOneMotionBudgetAcrossCheckpoints()
+	{
+		int actors = 50, total = 0;
+		for (int minute = 0; minute < 11; minute++)
+		{
+			ClipMotion motion = new ClipMotion();
+			motion.coverHistory(695, 290_000, actors);
+			int used = 0;
+			for (int tick = 0; tick < 60 * 50; tick++)
+			{
+				int count = Math.min(actors, motion.allowance(tick / 50.0, used, false));
+				assertTrue(count > 0);
+				motion.sampled(count);
+				used += 1 + count;
+				if (tick % 30 == 0) { total += actors + 1; }
+			}
+			total += used;
+		}
+		assertTrue(total <= 290_000);
+		assertTrue(total > 220_000);
+	}
 }

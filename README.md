@@ -343,22 +343,28 @@ between clips. Turn off **Record microphone** to capture gameplay alone.
 The buffer keeps recent play in memory using your recording settings. It
 starts collecting play when enabled and writes a clip only when requested
 or triggered. **Seconds before** and **Seconds after** default to 20 and
-5 seconds. The time shown under **Save clip** grows as you play and
-can exceed **Seconds before** while two windows overlap. Hover over it to
-see your requested history. A fresh login or another recent save can
-leave less history available.
+5 seconds. Choose 5 to 600 seconds (10 minutes) before the event and 2 to
+30 seconds after. **Clip reaches back** marks a moment in a full recording.
 
-In a very busy scene, clips keep tracking your movement every client
-tick and spread extra position updates for nearby actors across ticks
-to keep room for the whole clip. Replays interpolate between updates.
-Studio opens the file like any recording. Turn off
-**Tell me in chat** to hide the saved file message.
+The time under **Save clip** shows how much recent play you can save.
+Hover over it to see the requested time. Short clips can keep extra play
+while windows overlap. For longer clips, **Buffer** shows progress toward
+the longest enabled clip. Switching between short and long histories
+(above 45 seconds) starts a fresh buffer.
+
+In busy scenes, clips keep tracking your movement every client tick
+and spread extra updates for nearby actors across ticks. Replays
+interpolate between updates. If a crowded scene or microphone audio
+fills the buffer early, the oldest play drops out first. The saved
+clip shows its actual duration. The 32 MiB party limit still applies.
+
+Studio opens the file like any recording. Turn off **Tell me in chat**
+to hide the saved file message.
 
 After a world hop on the same account, you can save a clip that includes play
 from both worlds. The **Seconds before** and **Seconds after** timers pause
-during the hop. The whole clip, including loading time, can last up to two
-minutes. Logging out or losing connection clears the buffer and finishes any
-clip already being saved.
+during the hop, within the recording limits. Logging out or losing
+connection clears the buffer and finishes any clip already being saved.
 
 Drops, pets, collection log slots and boss kills come from the drops and
 milestones the plugin records, so they need **Record drops and milestones** on.

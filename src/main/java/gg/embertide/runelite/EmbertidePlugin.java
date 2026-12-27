@@ -166,7 +166,7 @@ public class EmbertidePlugin extends Plugin
 		boolean showManualBuffer, manualBuffer, microphoneEnabled, gameEffectsEnabled, audioReady;
 		int micTiming;
 		/** Seconds a clip keeps before and after what set it off. */
-		int clipBefore, clipAfter, clipHistory;
+		int clipBefore, clipAfter, clipHistory, clipTarget, clipAvailable = -1;
 		/** The Embertide account this game uploads to: connected, waiting for the browser, and how full it is. */
 		boolean connected, connecting;
 		long usedBytes, quotaBytes;
@@ -186,6 +186,8 @@ public class EmbertidePlugin extends Plugin
 	@Inject private WSClient partySocket;
 	private volatile PartyReplay partyReplay;
 	private ExecutorService partyWorker;
+	/** Rebuilding a large replay must not delay RuneLite's shared worker or the next live batch. */
+	private volatile ExecutorService clipAssembler;
 	@Inject
 	private EmbertideConfig config;
 	@Inject
@@ -233,7 +235,8 @@ public class EmbertidePlugin extends Plugin
 	private volatile OsrsCapture capture;
 	/** Always clip: recent play in memory, saved as a clip when something the player ticked happens. Client thread. */
 	private final ClipBuffers clips = new ClipBuffers(() -> this.nanos.getAsLong(),
-		watcher -> new ClipBuffer(watcher, gson, executor), this::clipCapture, this::clipFile, this::clipCompleted);
+		watcher -> new ClipBuffer(watcher, gson, executor), this::clipCapture, this::clipFile, this::clipCompleted,
+		() -> gson, task -> executor.execute(task), () -> clipAssembler != null ? clipAssembler : executor);
 	static final String READY = "Ready to record.";
 	private volatile String notice = READY;
 	private boolean rediscover = true;
@@ -320,6 +323,12 @@ public class EmbertidePlugin extends Plugin
 	{
 		webhooks = new ClipWebhooks(okHttpClient);
 		enabled = true;
+		clipAssembler = Executors.newSingleThreadExecutor(task ->
+		{
+			Thread thread = new Thread(task, "Embertide clip assembly");
+			thread.setDaemon(true);
+			return thread;
+		});
 		network = Executors.newSingleThreadScheduledExecutor(task ->
 		{
 			Thread thread = new Thread(task, "Embertide uploads");
@@ -385,9 +394,13 @@ public class EmbertidePlugin extends Plugin
 			if (closingButton != null) { clientToolbar.removeNavigation(closingButton); }
 			if (closingPanel != null) { closingPanel.dispose(); }
 		});
+		ExecutorService assembly = clipAssembler;
 		clientThread.invoke(() ->
 		{
-			clips.stop("plugin stopped");
+			clips.stop("plugin stopped").whenComplete((ignored, error) ->
+			{
+				if (assembly != null) { assembly.shutdown(); }
+			});
 			endCapture("plugin stopped", false);
 		});
 		PartyReplay ending = partyReplay;
@@ -643,14 +656,14 @@ public class EmbertidePlugin extends Plugin
 	}
 
 	/** A capture into memory for Always clip, started; null before there is a player and a scene. */
-	private OsrsCapture clipCapture(ClipBuffer buffer)
+	private OsrsCapture clipCapture(Recorder buffer, Map<String, String> names)
 	{
 		Player me = client.getLocalPlayer();
 		WorldView view = client.getTopLevelWorldView();
 		if (me == null || view == null) { return null; }
 		if (sceneIdentity == null) { sceneIdentity = SceneIdentity.of(view); }
 		OsrsCapture next = new OsrsCapture(client, buffer, config, SceneIdentity.of(view).dimension(), me.getName(), client.getWorld(),
-			UUID.randomUUID().toString(), 1, new HashMap<>(), ClipBuffers.MAX_CLIP_S);
+			UUID.randomUUID().toString(), 1, names, ClipBuffers.MAX_CLIP_S);
 		next.session().clock(nanos, Instant::now);
 		next.account(accountKey());
 		next.start();
@@ -662,11 +675,10 @@ public class EmbertidePlugin extends Plugin
 	{
 		Filepath into = recordingFolder();
 		if (into == null) { return null; }
-		return new MccrFileRecorder(gson, into, () ->
-		{
-			Player who = client.getLocalPlayer();
-			return fileStem(who == null ? null : who.getName(), "clip-" + fileTag);
-		}, executor);
+		// The rolling history finishes off-thread. Read the player only here on the game thread.
+		Player who = client.getLocalPlayer();
+		String stem = fileStem(who == null ? null : who.getName(), "clip-" + fileTag);
+		return new MccrFileRecorder(gson, into, () -> stem, executor);
 	}
 
 	/** State changes and actor spawns reach both the full recording and the rolling clips, even before a scene opens. */
@@ -931,7 +943,7 @@ public class EmbertidePlugin extends Plugin
 	{
 		enabled = false;
 		stopSharingAndListening();
-		clips.stop("client closed");
+		event.waitFor(clips.stop("client closed"));
 		event.waitFor(endCapture("client closed", false));
 	}
 
@@ -1176,6 +1188,8 @@ public class EmbertidePlugin extends Plugin
 		state.clipBefore = config.clipBefore();
 		state.clipHistory = clips.historySeconds();
 		state.clipAfter = config.clipAfter();
+		state.clipTarget = wanted.beforeSeconds(state.clipBefore);
+		state.clipAvailable = clips.bufferedSeconds();
 		ClipShare.Status account = accountStatus;
 		state.connected = account != null && account.connected;
 		state.connecting = connectingUntil > System.currentTimeMillis();
@@ -1300,24 +1314,25 @@ public class EmbertidePlugin extends Plugin
 	}
 
 	/** Only a finished file can be listed, uploaded or announced to other plugins. */
-	private void clipCompleted(ClipTriggers.Trigger trigger, Recorder file, OsrsCapture finished)
+	private void clipCompleted(ClipTriggers.Trigger trigger, Recorder file, ClipBuffers.Saved finished)
 	{
 		if (file == null)
 		{
 			clipResults.saveFailed(trigger);
+			if (enabled) { toast.show("Could not save clip. Check available history and disk space.", ClipToast.AMBER); }
 			return;
 		}
 		// A clip from the hotkey has no event to name it; the time tells one from the next.
 		String title = trigger.title;
 		if ("clip_key".equals(trigger.reason)) { title = "Clip · " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")); }
 		String name = fileName(file, title);
-		SavedFile savedClip = new SavedFile(name, finished.seconds(), title, finished.hasMicrophone());
+		SavedFile savedClip = new SavedFile(name, finished.seconds, title, finished.microphone);
 		if (file instanceof MccrFileRecorder) savedClip.at(((MccrFileRecorder) file).path());
 		ClipWebhooks routes = webhooks;
 		if (routes != null) { savedClip.delivery = routes.plan(trigger.reason); }
 		savedClips.add(savedClip);
 		Filepath path = file.state() == Recorder.State.COMPLETE ? savedClip.path : null;
-		clipResults.saved(trigger, name, finished.session().id, path);
+		clipResults.saved(trigger, name, finished.id, path);
 		if (enabled && path != null && config.clipChatMessage() && chatMessageManager != null)
 		{
 			chatMessageManager.queue(clipChat.saved(path, title));
