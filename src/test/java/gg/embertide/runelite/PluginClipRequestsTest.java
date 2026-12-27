@@ -15,6 +15,8 @@ public class PluginClipRequestsTest
 	public void requestsAreOffByDefault()
 	{
 		assertFalse(mock(EmbertideConfig.class, CALLS_REAL_METHODS).clipPlugins());
+		assertFalse(mock(EmbertideConfig.class, CALLS_REAL_METHODS).clipPluginResults());
+		assertFalse(mock(EmbertideConfig.class, CALLS_REAL_METHODS).clipPluginFiles());
 	}
 
 	@Test

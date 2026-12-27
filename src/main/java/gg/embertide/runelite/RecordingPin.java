@@ -22,6 +22,24 @@ final class RecordingPin
 		return pin != null && pin.name.equals(name);
 	}
 
+	boolean matches(SavedFile file)
+	{
+		return matches(current, file);
+	}
+
+	static boolean matches(SavedFile pin, SavedFile file)
+	{
+		return pin != null && pin.name.equals(file.name)
+			&& (file.path == null || pin.path == null || pin.path.equals(file.path));
+	}
+
+	boolean matches(Filepath where, String name)
+	{
+		SavedFile pin = current;
+		return pin != null && pin.name.equals(name) && where != null
+			&& (pin.path == null || pin.path.equals(where.joinSegment(name)));
+	}
+
 	/** Both sidebar tabs display the last entry first. Retain a real clip's actions when pinning it. */
 	SavedFile promote(List<SavedFile> display)
 	{
@@ -30,7 +48,8 @@ final class RecordingPin
 		SavedFile existing = null;
 		for (int i = display.size() - 1; i >= 0; i--)
 		{
-			if (pin.name.equals(display.get(i).name))
+			SavedFile file = display.get(i);
+			if (matches(pin, file))
 			{
 				existing = display.remove(i);
 				break;
@@ -45,8 +64,15 @@ final class RecordingPin
 		if (pin == null || pin.name == null || pin.title == null || pin.title.isBlank()
 			|| pin.title.length() > 512 || !Double.isFinite(pin.seconds) || pin.seconds < 0) { return false; }
 		String name = pin.name;
-		return (name.endsWith(MccrFileRecorder.EXTENSION) || name.endsWith(".embertide") || name.endsWith(".mccr"))
-			&& name.indexOf('/') < 0 && name.indexOf('\\') < 0 && folder.joinSegment(name).isFile();
+		if (!(name.endsWith(MccrFileRecorder.EXTENSION) || name.endsWith(".embertide") || name.endsWith(".mccr"))
+			|| name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) return false;
+		if (pin.path == null)
+		{
+			Filepath where = RecordingFolders.resolve(folder, pin.subfolder);
+			if (where == null) return false;
+			pin.at(where.joinSegment(name));
+		}
+		return pin.path.isFile();
 	}
 
 	synchronized void read(Filepath folder, Gson gson) throws IOException
@@ -68,9 +94,15 @@ final class RecordingPin
 		Filepath draft = folder.joinSegment(FILE + ".draft");
 		try (OutputStream out = draft.openOutputStream())
 		{
-			out.write(gson.toJson(next).getBytes(StandardCharsets.UTF_8));
+			boolean temporary = next != null && RecordingFolders.EXTERNAL.equals(next.subfolder);
+			out.write(gson.toJson(temporary ? null : next).getBytes(StandardCharsets.UTF_8));
 		}
 		draft.moveTo(folder.joinSegment(FILE), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 		current = next;
+	}
+
+	synchronized void deleted(Filepath file)
+	{
+		if (current != null && file.equals(current.path)) current = null;
 	}
 }

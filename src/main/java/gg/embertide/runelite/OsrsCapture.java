@@ -149,6 +149,8 @@ public final class OsrsCapture
 	private int projectileCount;
 	private int clickCount;
 	private int soundCount;
+	private final int micTiming;
+	private boolean hasMicrophone;
 	/** Projectiles already written: RuneLite reports each one on every frame it moves. */
 	private final Map<Projectile, Boolean> projectilesSeen = new WeakHashMap<>();
 	private final Map<GraphicsObject, Integer> sceneGraphics = new IdentityHashMap<>();
@@ -219,6 +221,7 @@ public final class OsrsCapture
 		this.maxSeconds = Math.max(60, Math.min(MAX_SECONDS, maxSeconds));
 		this.session = new MccrSession(dimension, this.maxSeconds);
 		this.radius = Math.max(4, Math.min(26, config.captureRadius()));
+		this.micTiming = Math.min(1000, Math.max(-1000, config.micTiming()));
 		this.config = config;
 		this.playerName = playerName == null || playerName.isEmpty() ? "You" : playerName;
 		this.world = world;
@@ -362,7 +365,7 @@ public final class OsrsCapture
 			payload.addProperty("health_scale", scale);
 		}
 		payload.addProperty("dimension", session.dimension);
-		if (emit("osrs.hit", t, payload, targetId))
+		if (emit(RowTypes.HIT, t, payload, targetId))
 		{
 			hitCount++;
 		}
@@ -422,6 +425,16 @@ public final class OsrsCapture
 		payload.addProperty("dimension", session.dimension);
 		if (emit("osrs.sound", now, payload, sourceId == null ? PLAYER : sourceId)) { soundCount++; }
 	}
+
+	/** The row goes at the current time. Its samples may predate other rows written since the last client tick. */
+	void microphone(Microphone.Block block)
+	{
+		if (!opened()) { return; }
+		JsonObject payload = block.forSession(session, micTiming);
+		if (payload != null && emit(RowTypes.MICROPHONE, session.time(), payload, PLAYER)) { hasMicrophone = true; }
+	}
+
+	boolean hasMicrophone() { return hasMicrophone; }
 
 	/** The id an event row names actor by, null when it is not recorded. */
 	private String eventId(Actor actor, Player me)
@@ -1187,6 +1200,7 @@ public final class OsrsCapture
 			+ "and osrs.game_message {kind, fields} for a closed list of the game's own milestone messages, never their text; "
 			+ "osrs.projectile {graphic, source, target, from, to, start_in, end_in, start_height, end_height, slope, start_pos} once per projectile, times in seconds after the row; "
 			+ "osrs.sound {sound, delay, source, at, range} for every sound effect the client played, at [x, y, plane] with range for an area sound; "
+			+ "optional osrs.microphone {start_s, pcm16le, timing_ms} for review, time of the first sample in seconds (includes any timing_ms adjustment) and Base64 signed 16-bit little-endian mono PCM at 16000 Hz; "
 			+ "osrs.audio {master, sounds, area_sounds} at the start and on any change, the game's volumes from 0 to 100: "
 			+ "the client plays no sound effect while round(127 x sounds/100 x master/100) is 0 and no area sound while the same with area_sounds is 0, "
 			+ "so a volume of 0, or two whose product is under 40, leaves no osrs.sound row; "
@@ -2206,6 +2220,7 @@ public final class OsrsCapture
 	/** The game's volumes, 0 to 100, on change; the client neither plays nor reports a sound its volumes round to silence. */
 	private void audio(double t)
 	{
+		if (!config.recordGameSounds()) { lastAudio = null; return; }
 		Preferences preferences = client.getPreferences();
 		if (preferences == null) { return; }
 		int[] now = {

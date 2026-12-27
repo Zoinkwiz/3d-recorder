@@ -11,7 +11,7 @@ import net.runelite.client.ui.ColorScheme;
 /** RuneLite's font lacks even a solid recording dot. Draw at the display's scale. */
 enum PanelIcon implements Icon
 {
-	RECORD(12), CUT(16), PLAY(12), MORE(24), LINK(15), PIN(14);
+	RECORD(12), CUT(16), PLAY(12), MORE(24), LINK(15), PIN(14), DISMISS(20);
 
 	private final int width;
 
@@ -33,6 +33,10 @@ enum PanelIcon implements Icon
 		g.setColor(c.isEnabled() ? c.getForeground() : ColorScheme.LIGHT_GRAY_COLOR);
 		switch (this)
 		{
+			case DISMISS:
+				g.drawLine(6, 4, 14, 12);
+				g.drawLine(6, 12, 14, 4);
+				break;
 			case RECORD:
 				g.setColor(RecordingLight.RED);
 				g.fillOval(1, 3, 10, 10);

@@ -3,6 +3,8 @@ package gg.embertide.runelite;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** Which recorded rows are worth a clip of their own, and what the clip is called. */
@@ -14,6 +16,8 @@ final class ClipTriggers
 		final String reason;
 		final String title;
 		final String fileTag;
+		/** All plugin requests covered by this trigger, even when a different event named the file. */
+		final List<PluginClipResults.Request> requests = new ArrayList<>();
 
 		Trigger(String reason, String title)
 		{
@@ -31,24 +35,28 @@ final class ClipTriggers
 	/** The kinds the player ticked. */
 	static final class Wanted
 	{
-		final boolean deaths, drops, levels, pets, kills, plugins;
+		final boolean deaths, drops, levels, pets, kills, plugins, manual;
 		final long dropValue;
 
-		Wanted(boolean deaths, boolean drops, long dropValue, boolean levels, boolean pets, boolean kills, boolean plugins)
+		Wanted(EmbertideConfig config)
 		{
-			this.deaths = deaths;
-			this.drops = drops;
-			this.dropValue = dropValue;
-			this.levels = levels;
-			this.pets = pets;
-			this.kills = kills;
-			this.plugins = plugins;
+			boolean moments = config.recordMoments();
+			deaths = config.clipDeaths();
+			drops = config.clipDrops() && moments;
+			dropValue = config.clipDropValue();
+			levels = config.clipLevels();
+			pets = config.clipPets() && moments;
+			kills = config.clipKills() && moments;
+			plugins = config.clipPlugins();
+			manual = config.clipManual();
 		}
 
-		boolean any()
+		boolean hasTriggers()
 		{
 			return deaths || drops || levels || pets || kills || plugins;
 		}
+
+		boolean any() { return manual || hasTriggers(); }
 	}
 
 	private ClipTriggers() {}
@@ -94,7 +102,7 @@ final class ClipTriggers
 				return null;
 			}
 			case "osrs.clip_mark":
-				// The key works whenever any of the selected triggers keeps a buffer running.
+				// The button and hotkey work whenever the buffer is running.
 				return new Trigger("clip_key", "Clip");
 			default:
 				return null;

@@ -17,6 +17,7 @@ final class FloatingFrame
 	final List<ReplayBoat.Placement> decks = new ArrayList<>();
 	final List<Instance> underBridge = new ArrayList<>();
 	final List<Instance> actors = new ArrayList<>(), effects = new ArrayList<>(), scenery = new ArrayList<>();
+	final List<ReplayHit.Marker> hits = new ArrayList<>();
 	private final Map<Integer, ReplayMesh.Texture> textures;
 	private final double brightness;
 

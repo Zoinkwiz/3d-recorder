@@ -22,7 +22,7 @@ public class RecordingPinTest
 	private final Filepath draft = mock(Filepath.class);
 	private final Filepath replay = mock(Filepath.class);
 	private final RecordingPin pin = new RecordingPin();
-	private final SavedFile boss = new SavedFile("My boss kill.embertide", 512, "Boss kill");
+	private final SavedFile boss = new SavedFile("My boss kill.embertide", 512, "Boss kill", true);
 	private final SavedFile recent = new SavedFile("new.e4d", 20, "My clip");
 	private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 
@@ -50,6 +50,7 @@ public class RecordingPinTest
 		assertSame(top, display.get(1));
 		assertEquals(boss.title, top.title);
 		assertEquals(boss.seconds, top.seconds, 0);
+		assertTrue(top.hasMicrophone);
 		restored.save(folder, gson, null);
 		pin.read(folder, gson);
 		assertFalse(pin.matches(boss.name));

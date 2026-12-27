@@ -4,12 +4,15 @@ import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import com.google.gson.annotations.SerializedName;
+import gg.embertide.runelite.viewer.ClipThumbnail;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -35,6 +38,7 @@ final class ClipShare
 {
 	static final String API = "https://api.embertide.gg";
 	static final String SITE = "https://embertide.gg";
+	static final String POSTER_PATTERN = "[a-z0-9]{1,8}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]{64,512}";
 	/**
 	 * Embertide's own storage, the only hosts a clip is sent to: the bucket in use, and the one that replaces it when
 	 * the service moves to its new AWS account.
@@ -54,21 +58,30 @@ final class ClipShare
 		String type;
 	}
 
-	private static boolean screenRow(String line, Gson gson)
+	private static String rowType(String line, Gson gson)
 	{
 		try
 		{
 			Row row = gson.fromJson(line, Row.class);
-			return row != null && row.type != null && SCREEN_ROWS.contains(row.type);
+			return row != null && row.type != null ? row.type : "";
 		}
-		catch (JsonParseException e) { return false; }
+		catch (JsonParseException e) { return ""; }
 	}
 
-	/**
-	 * The same clip without the player's own screen, for a link that shows the scene and not what was open in it.
-	 * A clip file is gzipped lines, one row each; a line that is not a row is kept as it is.
-	 */
-	static byte[] withoutScreen(byte[] file, Gson gson) throws IOException
+	/** The optional parts of a recording. Detect them locally, then filter by the player's choices before hashing. */
+	@AllArgsConstructor
+	static final class Parts
+	{
+		final boolean screen;
+		final boolean microphone;
+	}
+
+	static byte[] forUpload(byte[] file, Gson gson, Parts include) throws IOException
+	{
+		return forUpload(file, gson, include, null);
+	}
+
+	private static byte[] forUpload(byte[] file, Gson gson, Parts include, byte[] thumbnail) throws IOException
 	{
 		ByteArrayOutputStream out = new ByteArrayOutputStream(file.length);
 		try (BufferedReader in = new BufferedReader(new InputStreamReader(new GZIPInputStream(new ByteArrayInputStream(file)), StandardCharsets.UTF_8));
@@ -76,25 +89,40 @@ final class ClipShare
 		{
 			for (String line; (line = in.readLine()) != null; )
 			{
-				if (screenRow(line, gson)) { continue; }
+				String type = rowType(line, gson);
+				if ((!include.microphone && RowTypes.MICROPHONE.equals(type)) || (type.isEmpty() && line.contains("\"pcm16le\""))
+					|| (!include.screen && SCREEN_ROWS.contains(type))) { continue; }
 				zip.write(line.getBytes(StandardCharsets.UTF_8));
 				zip.write('\n');
 			}
 		}
-		return out.toByteArray();
+		byte[] gzip = out.toByteArray();
+		// RFC 1952 FEXTRA, one ET subfield. GZIPOutputStream emits a ten-byte header
+		// without flags. Only change that layout. A fresh gzip drops any imported image,
+		// and the still never enters the recording rows, their hash or a Studio edit.
+		if (thumbnail == null || gzip[3] != 0) { return gzip; }
+		ByteBuffer framed = ByteBuffer.allocate(gzip.length + 6 + thumbnail.length).order(ByteOrder.LITTLE_ENDIAN);
+		framed.put(gzip, 0, 10).put(3, (byte) 4);
+		framed.putShort((short) (thumbnail.length + 4)).put((byte) 'E').put((byte) 'T');
+		framed.putShort((short) thumbnail.length).put(thumbnail).put(gzip, 10, gzip.length - 10);
+		return framed.array();
 	}
 
-	/** Stop at the first interface row. No need to keep whole files in memory while waiting for confirmation. */
-	static boolean holdsScreen(InputStream file, Gson gson) throws IOException
+	/** The two kinds of rows may appear in either order. Do not retain the file while awaiting consent. */
+	static Parts contents(InputStream file, Gson gson) throws IOException
 	{
+		boolean screen = false, microphone = false;
 		try (BufferedReader in = new BufferedReader(new InputStreamReader(new GZIPInputStream(file), StandardCharsets.UTF_8)))
 		{
 			for (String line; (line = in.readLine()) != null; )
 			{
-				if (screenRow(line, gson)) { return true; }
+				String type = rowType(line, gson);
+				screen |= SCREEN_ROWS.contains(type);
+				microphone |= RowTypes.MICROPHONE.equals(type);
+				if (screen && microphone) { break; }
 			}
 		}
-		return false;
+		return new Parts(screen, microphone);
 	}
 
 	/** One HTTP request, so the upload can be tested without a network. A body of null is an empty one. */
@@ -234,12 +262,31 @@ final class ClipShare
 		}
 	}
 
+	private static final class VoiceShare extends Archive
+	{
+		@SerializedName("voice_included") final boolean voiceIncluded = true;
+
+		VoiceShare(Archive target)
+		{
+			super(target.clientId, target.card);
+		}
+	}
+
 	private static final class ShareResponse
 	{
 		@SerializedName("recording_id") String recordingId;
+		@SerializedName("voice_included") JsonElement voiceIncluded;
 		String generation;
 		String token;
 		@SerializedName("expires_at") Long expiresAt;
+
+		boolean confirmsVoice(boolean requested)
+		{
+			// Older servers omit this field. Gson's boolean adapter would also accept a string.
+			if (voiceIncluded == null) { return !requested; }
+			return voiceIncluded.isJsonPrimitive() && voiceIncluded.getAsJsonPrimitive().isBoolean()
+				&& voiceIncluded.getAsBoolean() == requested;
+		}
 	}
 
 	@AllArgsConstructor
@@ -261,13 +308,26 @@ final class ClipShare
 	 */
 	synchronized Link upload(byte[] file, String title, String fileName, double seconds, Progress progress) throws IOException
 	{
+		return upload(file, title, fileName, seconds, new Parts(true, false), progress);
+	}
+
+	synchronized Link upload(byte[] file, String title, String fileName, double seconds, Parts include, Progress progress) throws IOException
+	{
+		return upload(file, title, fileName, seconds, include, null, progress);
+	}
+
+	synchronized Link upload(byte[] file, String title, String fileName, double seconds, Parts include,
+		byte[] thumbnail, Progress progress) throws IOException
+	{
 		if (file.length == 0) { throw new IOException("The clip is empty."); }
+		if (thumbnail != null && (thumbnail.length == 0 || thumbnail.length > ClipThumbnail.MAX_BYTES)) { thumbnail = null; }
+		file = forUpload(file, gson, include, thumbnail);
 		Card card = new Card(clip(title, 200), clip(fileName, 255),
 			Double.isFinite(seconds) && seconds > 0 ? seconds : null);
 		for (int attempt = 0; ; attempt++)
 		{
 			boolean paired = status().connected;
-			try { return upload(card, file, progress, paired); }
+			try { return upload(card, file, progress, paired, include, thumbnail != null); }
 			catch (ConnectionChanged e)
 			{
 				if (attempt != 0) { throw e; }
@@ -275,25 +335,74 @@ final class ClipShare
 		}
 	}
 
-	private Link upload(Card card, byte[] file, Progress progress, boolean paired) throws IOException
+	private Link upload(Card card, byte[] file, Progress progress, boolean paired,
+		Parts include, boolean hasThumbnail) throws IOException
 	{
 		if (paired)
 		{
 			Archive target = new Archive(clientId(), card);
-			String recording = send("archive", target, file, contentHash(file), percent -> progress.at(percent / 2));
-			ShareResponse shared = asDevice("/media/guest/shares", target, ShareResponse.class);
-			if (!recording.equals(shared.recordingId) || empty(shared.generation) || empty(shared.token))
+			UploadResponse archive = begin("archive", target, file, contentHash(file));
+			// Reserve the recording first so archive limits apply, but send no audio until the
+			// service confirms that this exact share generation is marked as including voice.
+			ShareResponse shared;
+			long expires;
+			try
 			{
-				throw new IOException("The service gave no share link.");
+				shared = asDevice("/media/guest/shares", include.microphone ? new VoiceShare(target) : target, ShareResponse.class);
+				if (!archive.recordingId.equals(shared.recordingId) || empty(shared.generation) || empty(shared.token))
+				{
+					throw new IOException("The service gave no matching share link.");
+				}
+				if (!shared.confirmsVoice(include.microphone))
+				{
+					throw new IOException("Microphone sharing was not confirmed. Try again without microphone audio.");
+				}
+				expires = expiry(shared.expiresAt);
 			}
+			catch (IOException e)
+			{
+				try { asDevice("/media/guest/uploads/" + archive.uploadId + "/abort", new Empty(), Empty.class); }
+				catch (IOException cleanup) { e.addSuppressed(cleanup); }
+				if (include.microphone && e instanceof Refusal && "media_invalid_request".equals(((Refusal) e).code))
+				{
+					throw new IOException("Microphone sharing is unavailable. Try again without microphone audio.", e);
+				}
+				throw e;
+			}
+			send(archive, file, percent -> progress.at(percent / 2));
 			ShareCopy copy = new ShareCopy(shared.recordingId, shared.generation);
-			send("share_copy", copy, file, null, percent -> progress.at(50 + percent / 2));
+			send(begin("share_copy", copy, file, null), file, percent -> progress.at(50 + percent / 2));
 			progress.at(100);
-			return new Link(SITE + "/watch/?share=" + shared.token, expiry(shared.expiresAt), recording, null);
+			return new Link(SITE + "/watch/?share=" + shared.token, expires, shared.recordingId, null);
 		}
 		long started = System.currentTimeMillis();
 		Guest guest = guest(card, file, progress);
-		return new Link(SITE + "/replay/" + guest.id + "#claim=" + guest.preview, started + LINK_MILLIS, guest.id, guest.owner);
+		String poster = hasThumbnail ? posterQuery(guest) : "";
+		return new Link(SITE + "/replay/" + guest.id + poster + "#claim=" + guest.preview, started + LINK_MILLIS, guest.id, guest.owner);
+	}
+
+	private static final class PosterResponse
+	{
+		String poster;
+	}
+
+	/** The fragment stays private. Only an image-specific ticket may go before it. */
+	private String posterQuery(Guest guest)
+	{
+		if (!guest.id.matches("[A-Za-z0-9_-]{1,64}")) { return ""; }
+		try
+		{
+			Answer answer = sender.send("POST", SITE + "/api/recordings/" + guest.id + "/poster",
+				Map.of("content-type", "application/json", "Origin", SITE), bytes(Map.of("token", guest.preview)));
+			if (answer.status != 200 || answer.body.length() > 1024) { return ""; }
+			PosterResponse result = gson.fromJson(answer.body, PosterResponse.class);
+			if (result != null && result.poster != null && result.poster.matches(POSTER_PATTERN))
+			{
+				return "?poster=" + result.poster;
+			}
+		}
+		catch (IOException | RuntimeException ignored) { /* A preview failure must never lose a working link. */ }
+		return "";
 	}
 
 	@AllArgsConstructor
@@ -312,9 +421,10 @@ final class ClipShare
 	{
 		String preview = token(), owner = token();
 		GuestArchive target = new GuestArchive(clientId(), card, preview, owner);
-		String recording = send("archive", target, file, contentHash(file), progress);
+		UploadResponse archive = begin("archive", target, file, contentHash(file));
+		send(archive, file, progress);
 		progress.at(100);
-		return new Guest(recording, preview, owner);
+		return new Guest(archive.recordingId, preview, owner);
 	}
 
 	@AllArgsConstructor
@@ -482,8 +592,7 @@ final class ClipShare
 		ConnectionChanged() { super("The account connection changed. Try uploading again."); }
 	}
 
-	/** One file up: begin, each part straight to storage, complete. Answers the recording it belongs to. */
-	private String send(String kind, UploadTarget target, byte[] file, String contentSha256, Progress progress) throws IOException
+	private UploadResponse begin(String kind, UploadTarget target, byte[] file, String contentSha256) throws IOException
 	{
 		BeginUpload begin = new BeginUpload(kind, file.length, contentSha256, target);
 		UploadResponse begun;
@@ -498,6 +607,12 @@ final class ClipShare
 		}
 		if ("already_uploaded".equals(begun.status)) { throw new IOException("This clip already has a link."); }
 		if (empty(begun.recordingId) || empty(begun.uploadId)) { throw new IOException("The upload did not start."); }
+		return begun;
+	}
+
+	/** Send each part straight to storage, then mark the upload complete. */
+	private void send(UploadResponse begun, byte[] file, Progress progress) throws IOException
+	{
 		String path = "/media/guest/uploads/" + begun.uploadId;
 		progress.at(0);
 		for (int number = 1, at = 0; at < file.length; number++, at += PART)
@@ -518,7 +633,6 @@ final class ClipShare
 		{
 			if (!completionAsked || !"upload_not_found".equals(e.code)) { throw e; }
 		}
-		return begun.recordingId;
 	}
 
 	@AllArgsConstructor

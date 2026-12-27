@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -28,10 +29,24 @@ final class RecordingEntry
 
 	final String name, title, date;
 	final boolean clip;
+	final Filepath file;
+	final long bytes;
+	final FileTime modified;
 	private final String search;
 
-	private RecordingEntry(String name, String title, String date, boolean clip)
+	private RecordingEntry(Filepath file, String name, String title, String date, boolean clip)
 	{
+		this.file = file;
+		long size = -1;
+		FileTime time = null;
+		try
+		{
+			size = file.size();
+			time = file.getLastModifiedTime();
+		}
+		catch (IOException | RuntimeException ignored) { /* A missing size or timestamp disables deletion. */ }
+		bytes = size;
+		modified = time;
 		this.name = name;
 		this.title = title;
 		this.date = date;
@@ -98,7 +113,7 @@ final class RecordingEntry
 			catch (java.time.format.DateTimeParseException ignored) { /* Keep the original name below. */ }
 		}
 		if (label.isBlank()) label = stem;
-		return new RecordingEntry(name, label, date, clip);
+		return new RecordingEntry(file, name, label, date, clip);
 	}
 
 	/** Read at most one short header per file on the viewer worker, without loading the replay. */

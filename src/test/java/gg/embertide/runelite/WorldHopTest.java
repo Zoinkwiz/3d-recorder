@@ -1,14 +1,19 @@
 package gg.embertide.runelite;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,18 +22,24 @@ import com.google.gson.JsonObject;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import javax.sound.sampled.TargetDataLine;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.IndexedObjectSet;
@@ -37,17 +48,24 @@ import net.runelite.api.Skill;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ActorDeath;
+import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.SoundEffectPlayed;
 import net.runelite.api.events.StatChanged;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.chat.ChatMessageManager;
+import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.util.Filepath;
+import net.runelite.client.util.HotkeyListener;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
@@ -149,6 +167,132 @@ public class WorldHopTest
 	}
 
 	@Test
+	public void watchReplayAppearsOnlyAfterEachSaveRegardlessOfTrigger() throws Exception
+	{
+		ChatMessageManager chat = mock(ChatMessageManager.class);
+		set("chatMessageManager", chat);
+		when(config.clipChatMessage()).thenReturn(true);
+		when(config.clipPlugins()).thenReturn(true);
+		tick(1);
+		plugin.clipThat();
+		tick(2);
+		org.mockito.Mockito.verifyNoInteractions(chat);
+		tick(6);
+		tick(7);
+		plugin.onActorDeath(new ActorDeath(player));
+		tick(8);
+		tick(12);
+		tick(13);
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "clip", Map.of("title", "New best")));
+		tick(14);
+		tick(18);
+		when(config.clipChatMessage()).thenReturn(false);
+		tick(19);
+		plugin.clipThat();
+		tick(20);
+		tick(24);
+		List<EmbertidePlugin.SavedFile> clips = plugin.panelState().clips;
+		assertEquals(4, clips.size());
+		ArgumentCaptor<QueuedMessage> notices = ArgumentCaptor.forClass(QueuedMessage.class);
+		verify(chat, org.mockito.Mockito.times(3)).queue(notices.capture());
+		for (int i = 0; i < 3; i++)
+		{
+			String text = notices.getAllValues().get(i).getRuneLiteFormattedMessage();
+			assertTrue(text.contains("Watch replay"));
+			assertTrue(text.endsWith(clips.get(i).title));
+		}
+	}
+
+	@Test
+	public void manualBufferAloneKeepsRecentPlayForTheHotkey() throws Exception
+	{
+		assertFalse(mock(EmbertideConfig.class, org.mockito.Mockito.CALLS_REAL_METHODS).clipManual());
+		when(config.clipDeaths()).thenReturn(false);
+		tick(1);
+		assertFalse(plugin.panelState().canClip);
+		assertTrue(plugin.panelState().showManualBuffer);
+		plugin.setManualBuffer(true);
+		verify(config).setClipManual(true);
+		when(config.clipManual()).thenReturn(true);
+		tick(2);
+		assertTrue(plugin.panelState().canClip);
+		assertTrue(plugin.panelState().manualBuffer);
+		assertFalse(plugin.panelState().recording);
+		plugin.onActorDeath(new ActorDeath(player));
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "clip"));
+		tick(3);
+		tick(8);
+		assertEquals(0, file.size());
+		Field key = EmbertidePlugin.class.getDeclaredField("clipKey");
+		key.setAccessible(true);
+		((HotkeyListener) key.get(plugin)).hotkeyPressed();
+		tick(9);
+		tick(12);
+		assertTrue(plugin.panelState().clips.isEmpty());
+		tick(13);
+		JsonObject clip = rows().get(0).getAsJsonObject("clip");
+		assertEquals("clip_key", clip.get("reason").getAsString());
+		assertEquals(6, clip.get("at_s").getAsDouble(), 0.001);
+		assertEquals(5, clip.get("after_s").getAsInt());
+		assertFalse(plugin.panelState().recording);
+	}
+
+	private void disableManualBuffer()
+	{
+		when(config.clipManual()).thenReturn(false);
+		ConfigChanged event = new ConfigChanged();
+		event.setGroup(EmbertideConfig.GROUP);
+		event.setKey("clipManual");
+		event.setNewValue("false");
+		plugin.onConfigChanged(event);
+	}
+
+	@Test
+	public void stoppingManualBufferClosesTheMicrophoneAndFinishesOnlyAnActiveClip() throws Exception
+	{
+		when(config.clipDeaths()).thenReturn(false);
+		when(config.clipManual()).thenReturn(true);
+		when(config.recordMicrophone()).thenReturn(true);
+		TargetDataLine input = mock(TargetDataLine.class);
+		when(input.isOpen()).thenReturn(true);
+		Microphone mic = new Microphone(plugin.nanos, () -> input);
+		set("microphone", mic);
+		try
+		{
+			tick(1);
+			plugin.onClientTick(new ClientTick());
+			verify(input, timeout(2000).atLeastOnce()).available();
+			assertTrue(plugin.panelState().text.contains("Microphone on for clips"));
+			plugin.clipThat();
+			tick(2);
+			disableManualBuffer();
+			verify(input, timeout(2000)).close();
+			assertFalse(plugin.panelState().canClip);
+			assertEquals(1, plugin.panelState().clips.size());
+			assertFalse(plugin.panelState().clips.get(0).hasMicrophone);
+			plugin.clipThat();
+			tick(3);
+			tick(10);
+			assertEquals(1, plugin.panelState().clips.size());
+		}
+		finally { mic.enable(false); }
+	}
+
+	@Test
+	public void disablingManualBufferLeavesOtherTriggersReady() throws IOException
+	{
+		when(config.clipManual()).thenReturn(true);
+		tick(1);
+		disableManualBuffer();
+		assertFalse(plugin.panelState().showManualBuffer);
+		assertTrue(plugin.panelState().canClip);
+		plugin.onActorDeath(new ActorDeath(player));
+		tick(2);
+		tick(6);
+		assertEquals("death", rows().get(0).getAsJsonObject("clip").get("reason").getAsString());
+	}
+
+	@Test
 	public void pluginMessagesAloneCanStartTheBufferAndNameTheSavedClip() throws IOException
 	{
 		when(config.clipDeaths()).thenReturn(false);
@@ -176,6 +320,267 @@ public class WorldHopTest
 		assertEquals("Inferno PB", saved.title);
 		assertEquals(ClipLinks.Kind.NONE, plugin.linkState(saved.name).kind);
 		assertFalse(plugin.panelState().recording);
+	}
+
+	private final List<Map<String, Object>> replies = new ArrayList<>();
+
+	@Subscribe
+	public void onPluginMessage(PluginMessage message)
+	{
+		if ("3d-recorder".equals(message.getNamespace()) && "clipResult".equals(message.getName()))
+		{
+			replies.add(message.getData());
+		}
+	}
+
+	private EventBus requestBus() throws Exception
+	{
+		EventBus bus = new EventBus();
+		set("eventBus", bus);
+		bus.register(plugin);
+		bus.register(this);
+		doAnswer(call -> { call.getArgument(0, Runnable.class).run(); return null; })
+			.when(clientThread).invokeLater(any(Runnable.class));
+		when(config.clipPlugins()).thenReturn(true);
+		when(config.clipPluginResults()).thenReturn(true);
+		tick(1);
+		return bus;
+	}
+
+	@Test
+	public void overlappingRequestsGetTheSameFinishedFileAndNeverStartAnUpload() throws Exception
+	{
+		EventBus bus = requestBus();
+		when(config.clipAfter()).thenReturn(15);
+		plugin.clipThat();
+		Map<String, Object> data = new HashMap<>(Map.of("requestId", "first", "upload", true));
+		bus.post(new PluginMessage("3d-recorder", "clip", data));
+		data.clear();
+		tick(2);
+		bus.post(new PluginMessage("3d-recorder", "clip", Map.of("requestId", "cooldown")));
+		tick(11);
+		bus.post(new PluginMessage("3d-recorder", "clip", Map.of("requestId", "second")));
+		tick(12);
+		tick(25);
+		assertTrue(replies.isEmpty());
+		tick(26);
+		List<JsonObject> recording = rows();
+		assertEquals("clip_key", recording.get(0).getAsJsonObject("clip").get("reason").getAsString());
+		assertFalse(recording.toString().contains("requestId"));
+		String clipId = recording.get(0).getAsJsonObject("session").get("id").getAsString();
+		assertEquals(List.of(
+			Map.of("requestId", "first", "status", "saved", "clipId", clipId, "fileName", "clip.e4d"),
+			Map.of("requestId", "second", "status", "saved", "clipId", clipId, "fileName", "clip.e4d")), replies);
+		assertEquals(ClipLinks.Kind.NONE, plugin.linkState("clip.e4d").kind);
+	}
+
+	@Test
+	public void pluginCanReadSavedClipUntilFileAccessChanges() throws Exception
+	{
+		EventBus bus = requestBus();
+		when(config.clipPluginFiles()).thenReturn(true);
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(file.toByteArray()));
+		bus.post(new PluginMessage("3d-recorder", "clip", Map.of("requestId", "file", "includeFile", true)));
+		tick(2);
+		assertTrue(replies.isEmpty());
+		tick(6);
+		Callable<?> access = (Callable<?>) replies.get(0).get("openFile");
+		when(client.isClientThread()).thenReturn(true);
+		assertThrows(IOException.class, access::call);
+		when(client.isClientThread()).thenReturn(false);
+		try (InputStream stream = (InputStream) access.call())
+		{
+			assertArrayEquals(file.toByteArray(), stream.readAllBytes());
+			ConfigChanged event = new ConfigChanged();
+			event.setGroup(EmbertideConfig.GROUP);
+			event.setKey("clipPluginFiles");
+			plugin.onConfigChanged(event);
+			assertThrows(IOException.class, stream::read);
+			assertThrows(IOException.class, access::call);
+		}
+		assertEquals(ClipLinks.Kind.NONE, plugin.linkState("clip.e4d").kind);
+	}
+
+	@Test
+	public void failedSaveRepliesWithoutAnExceptionMessageOrFile() throws Exception
+	{
+		EventBus bus = requestBus();
+		doThrow(new IOException("private file path")).when(folder).moveTo(folder);
+		bus.post(new PluginMessage("3d-recorder", "clip", Map.of("requestId", "wave-69")));
+		tick(2);
+		tick(6);
+		assertEquals(List.of(Map.of("requestId", "wave-69", "status", "saveFailed")), replies);
+		assertTrue(plugin.panelState().clips.isEmpty());
+	}
+
+	private static final String GUEST_RECORDING = "00000000-0000-4000-8000-000000000001";
+
+	private void fakeGuestUploads(List<String> uploadSteps, List<byte[]> uploaded) throws Exception
+	{
+		set("clipShare", new ClipShare((method, url, headers, body) -> {
+			uploadSteps.add(method);
+			if (url.endsWith("/devices")) { return new ClipShare.Answer(200, "{\"device_token\":\"device\"}"); }
+			if (url.endsWith("/devices/status")) { return new ClipShare.Answer(200, "{\"connected\":false,\"expires_at\":9}"); }
+			if (url.endsWith("/uploads")) { return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_RECORDING + "\",\"upload_id\":\"up\"}"); }
+			if (url.endsWith("/read")) { return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_RECORDING
+				+ "\",\"part\":\"archive\",\"expires_in\":60,\"url\":\"signed\"}"); }
+			if (url.endsWith("/parts")) { return new ClipShare.Answer(200,
+				"{\"url\":\"https://embertide-media.s3.us-east-1.amazonaws.com/part\",\"headers\":{}}"); }
+			if ("PUT".equals(method)) { uploaded.add(body); return new ClipShare.Answer(200, null); }
+			if (url.endsWith("/complete")) { return new ClipShare.Answer(200, "{\"status\":\"ready\"}"); }
+			throw new AssertionError("Unexpected upload step");
+		}, gson));
+	}
+
+	@Test
+	public void switchingFoldersKeepsTheSavedClipBoundToTheOriginalFile() throws Exception
+	{
+		org.junit.rules.TemporaryFolder temp = new org.junit.rules.TemporaryFolder();
+		temp.create();
+		try
+		{
+			Filepath root = Filepath.Unchecked.getRooted(temp.newFolder("plugin").toPath());
+			Filepath destination = Filepath.Unchecked.getRooted(temp.newFolder("captures").toPath());
+			RecordingFolders locations = new RecordingFolders(root);
+			locations.select(destination);
+			set("folder", root);
+			set("recordings", locations);
+			tick(1);
+			plugin.clipThat();
+			tick(2);
+			tick(6);
+			EmbertidePlugin.SavedFile first = plugin.panelState().clips.get(0);
+			assertEquals(destination.joinSegment(first.name), first.path);
+			assertTrue(first.path.isFile());
+			locations.select(root);
+			// Even with an unrelated namesake, an upload must use the original path.
+			Filepath namesake = root.joinSegment(first.name);
+			namesake.write("other");
+			List<byte[]> uploaded = new ArrayList<>();
+			fakeGuestUploads(new ArrayList<>(), uploaded);
+			set("network", executor);
+			plugin.clipboard = url -> {};
+			when(config.clipShareAgreed()).thenReturn(true);
+			plugin.shareLastClip();
+			assertEquals(1, uploaded.size());
+			try (java.io.InputStream in = first.path.openInputStream())
+			{
+				assertArrayEquals(ClipShare.forUpload(in.readAllBytes(), gson, new ClipShare.Parts(false, false)), uploaded.get(0));
+			}
+			assertTrue(root.joinSegment(ClipLinks.FILE).isFile());
+			assertFalse(destination.joinSegment(ClipLinks.FILE).exists());
+			assertEquals(RecordingFolders.EXTERNAL, plugin.keptLink(first.name).subfolder);
+			plugin.deleteRecording(namesake, namesake.size(), namesake.getLastModifiedTime());
+			assertTrue(first.path.isFile());
+			assertEquals(1, plugin.panelState().clips.size());
+		}
+		finally { temp.delete(); }
+	}
+
+	@Test
+	public void microphoneApprovalDoesNotCarryOverToTheNextAutomaticUpload() throws Exception
+	{
+		try (GZIPOutputStream clip = new GZIPOutputStream(file))
+		{
+			clip.write(("{\"type\":\"mccr.header\"}\n{\"type\":\"osrs.inventory\"}\n"
+				+ "{\"type\":\"osrs.microphone\",\"payload\":{\"start_s\":0,\"pcm16le\":\"AQACAA==\"}}\n").getBytes(StandardCharsets.UTF_8));
+		}
+		List<byte[]> uploaded = new ArrayList<>();
+		fakeGuestUploads(new ArrayList<>(), uploaded);
+		set("network", executor);
+		plugin.clipboard = url -> { };
+		when(config.clipShareAgreed()).thenReturn(true);
+		when(config.clipShareScreen()).thenReturn(true);
+		when(config.clipShareAsk()).thenReturn(true);
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(file.toByteArray()));
+		when(folder.openOutputStream()).thenAnswer(call -> new ByteArrayOutputStream());
+
+		set("savedClips", List.of(new EmbertidePlugin.SavedFile("first.e4d", 1, "First").at(folder),
+			new EmbertidePlugin.SavedFile("second.e4d", 1, "Second").at(folder)));
+		plugin.shareClip("first.e4d", "First");
+		assertTrue(plugin.linkState("first.e4d").hasMicrophone);
+		assertTrue(uploaded.isEmpty());
+		plugin.answerLink("first.e4d", "First", true, true, true);
+		plugin.shareClip("second.e4d", "Second", true);
+		assertTrue(plugin.linkState("first.e4d").hasMicrophone);
+		assertTrue(plugin.linkState("first.e4d").voiceIncluded);
+		assertTrue(plugin.linkState("second.e4d").hasMicrophone);
+		assertFalse(plugin.linkState("second.e4d").voiceIncluded);
+		assertEquals(2, uploaded.size());
+		assertArrayEquals(file.toByteArray(), uploaded.get(0));
+		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, new ClipShare.Parts(true, false)), uploaded.get(1));
+	}
+
+	@Test
+	public void approvedUploadRepliesAndSendsOnlyToMatchingHooksEvenIfClipboardIsBusy() throws Exception
+	{
+		EventBus bus = requestBus();
+		List<okhttp3.Request> sent = new ArrayList<>();
+		ClipWebhooks routes = new ClipWebhooks(request -> {
+			sent.add(request);
+			throw new IllegalStateException("webhook unavailable");
+		});
+		assertTrue(routes.add("https://hooks.example.org/manual", java.util.Set.of("clip_key")));
+		assertTrue(routes.add("https://hooks.example.org/plugins", java.util.Set.of("plugin")));
+		set("webhooks", routes);
+		set("network", executor);
+		plugin.clipboard = url -> { throw new IllegalStateException("clipboard busy"); };
+		when(config.clipShareEvery()).thenReturn(true);
+		when(config.clipShareAgreed()).thenReturn(true);
+		when(config.clipShareAlwaysAsk()).thenReturn(true);
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(file.toByteArray()));
+		when(folder.openOutputStream()).thenReturn(new ByteArrayOutputStream());
+		List<String> uploadSteps = new ArrayList<>();
+		fakeGuestUploads(uploadSteps, new ArrayList<>());
+		bus.post(new PluginMessage("3d-recorder", "clip", Map.of("requestId", "pb", "webhook", "https://other.example.org")));
+		tick(2);
+		tick(6);
+		assertEquals("saved", replies.get(0).get("status"));
+		assertTrue(sent.isEmpty());
+		assertTrue(uploadSteps.isEmpty());
+		assertEquals(ClipLinks.Kind.ASKING, plugin.linkState("clip.e4d").kind);
+		plugin.answerLink("clip.e4d", "Plugin clip", false, false, false);
+		assertEquals(ClipLinks.Kind.READY, plugin.linkState("clip.e4d").kind);
+		assertEquals("uploaded", replies.get(1).get("status"));
+		assertEquals("pb", replies.get(1).get("requestId"));
+		assertEquals(GUEST_RECORDING, replies.get(1).get("recordingId"));
+		assertEquals(plugin.linkState("clip.e4d").url, replies.get(1).get("url"));
+		plugin.shareLastClip();
+		assertEquals(ClipLinks.Kind.READY, plugin.linkState("clip.e4d").kind);
+		assertEquals(1, java.util.Collections.frequency(uploadSteps, "PUT"));
+		assertEquals(1, sent.size());
+		assertEquals("/plugins", sent.get(0).url().encodedPath());
+		okio.Buffer body = new okio.Buffer();
+		sent.get(0).body().writeTo(body);
+		assertEquals(Map.of("content", replies.get(1).get("url")), gson.fromJson(body.readUtf8(), Map.class));
+		assertEquals(2, replies.size());
+	}
+
+	@Test
+	public void laterUploadCancellationRepliesUnlessPermissionWasRevoked() throws Exception
+	{
+		EventBus bus = requestBus();
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(file.toByteArray()));
+		for (int i = 0; i < 2; i++)
+		{
+			tick(1 + 10 * i);
+			bus.post(new PluginMessage("3d-recorder", "clip", Map.of("requestId", "attempt-" + i)));
+			tick(2 + 10 * i);
+			tick(6 + 10 * i);
+			plugin.shareLastClip();
+			assertEquals(ClipLinks.Kind.ASKING, plugin.linkState("clip.e4d").kind);
+			if (i == 1)
+			{
+				ConfigChanged event = new ConfigChanged();
+				event.setGroup(EmbertideConfig.GROUP);
+				event.setKey("clipPluginResults");
+				event.setNewValue("false");
+				plugin.onConfigChanged(event);
+			}
+			plugin.answerLink("clip.e4d", "Plugin clip", null, false, false);
+		}
+		assertEquals(List.of("saved", "uploadCancelled", "saved"),
+			replies.stream().map(reply -> reply.get("status")).collect(Collectors.toList()));
 	}
 
 	@Test
@@ -314,9 +719,12 @@ public class WorldHopTest
 		when(folder.openInputStream()).thenReturn(new ByteArrayInputStream(file.toByteArray()));
 		when(config.clipShareAgreed()).thenReturn(true);
 		when(config.clipShareAlwaysAsk()).thenReturn(true);
+		plugin.clearRecentClips(List.of(clip));
+		assertTrue(plugin.panelState().clips.isEmpty());
 		plugin.shareLastClip();
 		assertEquals(ClipLinks.Kind.ASKING, plugin.linkState(clip.name).kind);
-		plugin.answerLink(clip.name, clip.title, null, false);
+		assertEquals(List.of(clip), plugin.panelState().clips);
+		plugin.answerLink(clip.name, clip.title, null, false, false);
 		assertEquals(ClipLinks.Kind.NONE, plugin.linkState(clip.name).kind);
 	}
 
@@ -499,6 +907,7 @@ public class WorldHopTest
 	@Test
 	public void recordingAndClipReceiveEachEventOnceWhenTheirSceneIsReady() throws IOException
 	{
+		when(config.recordGameSounds()).thenReturn(true);
 		ByteArrayOutputStream recording = new ByteArrayOutputStream();
 		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(recording, file);
 		plugin.startRecording();
@@ -525,6 +934,125 @@ public class WorldHopTest
 			assertEquals(List.of(10, 30), payloads(result, "osrs.sound").stream()
 				.map(payload -> payload.get("sound").getAsInt()).collect(Collectors.toList()));
 		}
+	}
+
+	@Test
+	public void gameEffectsCanBeDisabledAndNeverEchoFromTheViewer() throws Exception
+	{
+		assertTrue(mock(EmbertideConfig.class, org.mockito.Mockito.CALLS_REAL_METHODS).recordGameSounds());
+		gg.embertide.runelite.viewer.Viewer viewer = mock(gg.embertide.runelite.viewer.Viewer.class);
+		set("viewer", viewer);
+		SoundEffectPlayed sound = new SoundEffectPlayed(player);
+		sound.setSoundId(5);
+		plugin.onSoundEffectPlayed(sound);
+		when(config.recordGameSounds()).thenReturn(true);
+		when(viewer.playingEffect()).thenReturn(true);
+		plugin.onSoundEffectPlayed(sound);
+		plugin.clipThat();
+		tick(1);
+		tick(5);
+		assertEquals(0, count(rows(), "osrs.sound"));
+	}
+
+	@Test
+	public void aMicCheckNeverReachesTheRollingBufferOrFullRecording() throws Exception
+	{
+		ByteArrayOutputStream recording = new ByteArrayOutputStream();
+		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(recording, file);
+		TargetDataLine input = mock(TargetDataLine.class);
+		CountDownLatch captured = new CountDownLatch(1);
+		when(input.isOpen()).thenReturn(true);
+		when(input.available()).thenReturn(Microphone.BYTES).thenAnswer(call -> {
+			captured.countDown();
+			return 0;
+		});
+		when(input.read(any(byte[].class), eq(0), eq(Microphone.BYTES))).thenReturn(Microphone.BYTES);
+		Microphone mic = new Microphone(plugin.nanos, () -> input);
+		set("microphone", mic);
+		try
+		{
+			plugin.startRecording();
+			tick(1);
+			tick(2);
+			plugin.testMicrophone();
+			assertTrue(captured.await(2, TimeUnit.SECONDS));
+			plugin.onClientTick(new ClientTick());
+			tick(3);
+			plugin.clipThat();
+			plugin.stopRecording();
+			assertTrue(mic.listening());
+			assertTrue(plugin.microphoneCheck().active());
+			plugin.cancelMicTest();
+			verify(input, timeout(2000)).close();
+			tick(4);
+			tick(8);
+			assertTrue(payloads(rows(recording), RowTypes.MICROPHONE).isEmpty());
+			assertTrue(payloads(rows(), RowTypes.MICROPHONE).isEmpty());
+			assertFalse(plugin.panelState().saved.get(0).hasMicrophone);
+			assertFalse(plugin.panelState().clips.get(0).hasMicrophone);
+			assertFalse(plugin.panelState().microphoneEnabled);
+		}
+		finally { plugin.cancelMicTest(); }
+	}
+
+	@Test
+	public void oneInputKeepsDistinctTimesInLocalClipAndFullRecording() throws Exception
+	{
+		ByteArrayOutputStream recording = new ByteArrayOutputStream();
+		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(recording, file);
+		TargetDataLine input = mock(TargetDataLine.class);
+		CountDownLatch captured = new CountDownLatch(1);
+		when(input.isOpen()).thenReturn(true);
+		when(input.available()).thenReturn(Microphone.BYTES).thenAnswer(call -> {
+			captured.countDown();
+			return 0;
+		});
+		when(input.read(any(byte[].class), eq(0), eq(Microphone.BYTES))).thenAnswer(call -> {
+			call.getArgument(0, byte[].class)[0] = 42;
+			return Microphone.BYTES;
+		});
+		Microphone mic = new Microphone(plugin.nanos, () -> input);
+		set("microphone", mic);
+		try
+		{
+			plugin.startRecording();
+			tick(1);
+			tick(2);
+			when(config.recordMicrophone()).thenReturn(true);
+			when(config.recordGameSounds()).thenReturn(true);
+			plugin.onClientTick(new ClientTick());
+			assertTrue(captured.await(2, TimeUnit.SECONDS));
+			SoundEffectPlayed sound = new SoundEffectPlayed(player);
+			sound.setSoundId(10);
+			plugin.onSoundEffectPlayed(sound);
+			tick(3);
+			plugin.clipThat();
+			plugin.stopRecording();
+			assertTrue(plugin.panelState().text.contains("Microphone on for clips"));
+			when(config.recordMicrophone()).thenReturn(false);
+			plugin.onClientTick(new ClientTick());
+			verify(input, timeout(2000)).close();
+			tick(4);
+			tick(8);
+			List<JsonObject> sessionAudio = payloads(rows(recording), RowTypes.MICROPHONE);
+			List<JsonObject> clipAudio = payloads(rows(), RowTypes.MICROPHONE);
+			assertEquals(1, sessionAudio.size());
+			assertEquals(1, clipAudio.size());
+			assertTrue(plugin.panelState().saved.get(0).hasMicrophone);
+			assertTrue(plugin.panelState().clips.get(0).hasMicrophone);
+			for (List<JsonObject> recordingRows : List.of(rows(recording), rows()))
+			{
+				JsonObject effect = recordingRows.stream().filter(row -> row.get("type").getAsString().equals("osrs.sound"))
+					.findFirst().orElseThrow();
+				double start = payloads(recordingRows, RowTypes.MICROPHONE).get(0).get("start_s").getAsDouble();
+				assertEquals(start + .1, effect.get("elapsed_s").getAsDouble(), .00001);
+			}
+			assertEquals(.9, sessionAudio.get(0).get("start_s").getAsDouble(), .00001);
+			assertEquals(1.9, clipAudio.get(0).get("start_s").getAsDouble(), .00001);
+			assertEquals(sessionAudio.get(0).get("pcm16le"), clipAudio.get(0).get("pcm16le"));
+			assertEquals(42, Base64.getDecoder().decode(clipAudio.get(0).get("pcm16le").getAsString())[0]);
+		}
+		finally { mic.enable(false); }
 	}
 
 	@Test

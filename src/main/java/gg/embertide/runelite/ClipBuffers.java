@@ -47,10 +47,10 @@ final class ClipBuffers
 		boolean kept() { return keepUntilNanos >= 0; }
 	}
 
-	/** Called off the client thread with the original trigger and the finished clip. */
-	interface Sealed
+	/** A completed save, usually on the file worker. A null file means the clip could not be saved. */
+	interface Completed
 	{
-		void accept(ClipTriggers.Trigger trigger, Recorder file, double seconds);
+		void accept(ClipTriggers.Trigger trigger, Recorder file, OsrsCapture capture);
 	}
 
 	/** Makes a capture into memory: the buffer to write into, and the capture, already started. */
@@ -66,7 +66,7 @@ final class ClipBuffers
 	private final Factory factory;
 	/** A file recorder named after the trigger's file tag. */
 	private final Function<String, Recorder> files;
-	private final Sealed sealed;
+	private final Completed completed;
 	/** Shared with message senders. Stopping the buffer invalidates requests waiting for the client thread. */
 	private volatile PluginClipRequests pluginRequests;
 	private ClipTriggers.Wanted wanted;
@@ -78,13 +78,13 @@ final class ClipBuffers
 	private long hopStartedNanos;
 
 	ClipBuffers(LongSupplier nanos, Function<Consumer<JsonObject>, ClipBuffer> buffers, Factory factory,
-		Function<String, Recorder> files, Sealed sealed)
+		Function<String, Recorder> files, Completed completed)
 	{
 		this.nanos = nanos;
 		this.buffers = buffers;
 		this.factory = factory;
 		this.files = files;
-		this.sealed = sealed;
+		this.completed = completed;
 	}
 
 	/** The seconds of a rotation: twice the look-back, never under 20. */
@@ -151,6 +151,7 @@ final class ClipBuffers
 		else
 		{
 			// A second trigger before the tick: the clip is the first one's, and runs past both.
+			pending.requests.addAll(trigger.requests);
 			pendingNanos = Math.max(pendingNanos, now);
 		}
 	}
@@ -280,6 +281,7 @@ final class ClipBuffers
 	{
 		pluginRequests = null;
 		hopping = false;
+		if (pending != null) { completed.accept(pending, null, null); }
 		pending = null;
 		lastReason = "";
 		for (Slot slot : new ArrayList<>(slots))
@@ -300,6 +302,7 @@ final class ClipBuffers
 			if (slot.kept())
 			{
 				double from = slot.clipFromNanos / 1e9;
+				slot.trigger.requests.addAll(trigger.requests);
 				slot.keepUntilNanos = (long) (extended(from, slot.keepUntilNanos / 1e9, at / 1e9, afterS) * 1e9);
 				return;
 			}
@@ -309,7 +312,11 @@ final class ClipBuffers
 		{
 			if (slot.capture.opened() && (oldest == null || slot.startedNanos < oldest.startedNanos)) { oldest = slot; }
 		}
-		if (oldest == null) { return; }
+		if (oldest == null)
+		{
+			completed.accept(trigger, null, null);
+			return;
+		}
 		double atS = Math.max(0, oldest.capture.seconds() - (now - at) / 1e9);
 		JsonObject clip = new JsonObject();
 		clip.addProperty("reason", trigger.reason);
@@ -320,6 +327,7 @@ final class ClipBuffers
 		if (file == null || !oldest.buffer.keep(file, clip))
 		{
 			drop(oldest);
+			completed.accept(trigger, null, null);
 			return;
 		}
 		oldest.clipFromNanos = at - (long) (atS * 1e9);
@@ -341,7 +349,7 @@ final class ClipBuffers
 		ClipTriggers.Trigger trigger = slot.trigger;
 		slot.capture.finish(why, false, true).whenComplete((ignored, failed) ->
 		{
-			if (failed == null && file != null && sealed != null) { sealed.accept(trigger, file, slot.capture.seconds()); }
+			completed.accept(trigger, failed == null ? file : null, slot.capture);
 		});
 	}
 

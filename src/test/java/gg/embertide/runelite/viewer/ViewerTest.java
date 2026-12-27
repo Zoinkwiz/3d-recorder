@@ -11,6 +11,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSlider;
@@ -211,6 +212,177 @@ public class ViewerTest
 			camera.doClick(0);
 			assertEquals(1, controls(panel).filter(JTextArea.class::isInstance).count());
 		});
+	}
+
+	@Test
+	public void gameEffectsAreAnIndependentPlaybackChoice() throws Exception
+	{
+		WatchPanel panel = watchPanel();
+		watch(GameState.LOGGED_IN);
+		String rows = "{'type':'mccr.header','format':'mccr/0.1','game':'osrs'}\n"
+			+ "{'type':'player.position','payload':{'osrs':{'world_x':10,'world_y':10}}}\n"
+			+ "{'type':'osrs.sound','elapsed_s':0,'payload':{'sound':4}}\n"
+			+ "{'type':'mccr.capture_end','elapsed_s':5}\n";
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(rows.getBytes(StandardCharsets.UTF_8)));
+		load();
+		verify(client, never()).playSoundEffect(anyInt(), anyInt());
+		SwingUtilities.invokeAndWait(() -> {
+			JCheckBox effects = controls(panel).filter(JCheckBox.class::isInstance).map(JCheckBox.class::cast)
+				.filter(box -> box.getText().equals("Play game effects")).findFirst().orElseThrow();
+			assertFalse(effects.isSelected());
+			effects.doClick(0);
+		});
+		next();
+		net.runelite.api.Preferences preferences = mock(net.runelite.api.Preferences.class);
+		when(preferences.getSoundEffectVolume()).thenReturn(50);
+		when(client.getPreferences()).thenReturn(preferences);
+		when(client.getVarpValue(net.runelite.api.gameval.VarPlayerID.OPTION_MASTER_VOLUME)).thenReturn(80);
+		viewer.seek(1);
+		next();
+		viewer.seek(0);
+		next();
+		verify(client).playSoundEffect(4, 0);
+	}
+
+	@Test
+	public void muteOnlyAppearsForLocalRecordingsWithVoice() throws Exception
+	{
+		WatchPanel panel = watchPanel();
+		watch(GameState.LOGIN_SCREEN);
+		SwingUtilities.invokeAndWait(() -> assertEquals(1, controls(panel).filter(JCheckBox.class::isInstance).count()));
+		String rows = "{'type':'mccr.header','format':'mccr/0.1','game':'osrs'}\n"
+			+ "{'type':'player.position','payload':{'osrs':{'world_x':10,'world_y':10}}}\n"
+			+ "{'type':'osrs.microphone','elapsed_s':1,'payload':{'start_s':0,'pcm16le':'AQI='}}\n";
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(rows.getBytes(StandardCharsets.UTF_8)));
+		load();
+		SwingUtilities.invokeAndWait(() -> {
+			JCheckBox mute = controls(panel).filter(JCheckBox.class::isInstance).map(JCheckBox.class::cast)
+				.filter(box -> box.getText().equals("Mute recorded voice")).findFirst().orElseThrow();
+			assertFalse(mute.isSelected());
+			mute.doClick(0);
+		});
+		next();
+		SwingUtilities.invokeAndWait(() -> assertEquals(2, controls(panel).filter(JCheckBox.class::isInstance)
+			.map(JCheckBox.class::cast).filter(JCheckBox::isSelected).count()));
+	}
+
+	private static JSlider slider(WatchPanel panel, String name)
+	{
+		return controls(panel).filter(JSlider.class::isInstance).map(JSlider.class::cast)
+			.filter(s -> name.equals(s.getAccessibleContext().getAccessibleName())).findFirst().orElseThrow();
+	}
+
+	private static JCheckBox check(WatchPanel panel, String name)
+	{
+		return controls(panel).filter(JCheckBox.class::isInstance).map(JCheckBox.class::cast)
+			.filter(box -> box.getText().equals(name)).findFirst().orElseThrow();
+	}
+
+	@Test
+	public void localDeathCueAndStepsUseTheRecordedClockAndOnlyPlaybackControlsBreakFollow() throws Exception
+	{
+		WatchPanel panel = watchPanel();
+		watch(GameState.LOGGED_IN);
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(ReplayReviewTest.recording("death")));
+		load();
+		assertEquals(1.28, viewer.seconds(), 0);
+		assertTrue(viewer.playing());
+		long before = viewer.controls();
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(check(panel, "Show hitsplats").isSelected());
+			check(panel, "Show hitsplats").doClick(0);
+			check(panel, "Creator mode").doClick(0);
+		});
+		next();
+		next();
+		assertEquals(before, viewer.controls());
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(check(panel, "Show hitsplats").isEnabled());
+			check(panel, "Creator mode").doClick(0);
+			button(panel, "+1 tick").doClick(0);
+			button(panel, "+1 tick").doClick(0);
+			button(panel, "+1 tick").doClick(0);
+		});
+		next();
+		next();
+		next();
+		next();
+		assertEquals(before + 3, viewer.controls());
+		assertEquals(3.2, viewer.seconds(), 0);
+		assertFalse(viewer.playing());
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(check(panel, "Show hitsplats").isSelected());
+			assertTrue(controls(panel).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+				.anyMatch(label -> label.getText().equals("42 damage · 0 HP")));
+			button(panel, "−1 tick").doClick(0);
+		});
+		next();
+		assertEquals(2.42, viewer.seconds(), 0);
+		SwingUtilities.invokeAndWait(() -> button(panel, "Review death").doClick(0));
+		next();
+		assertEquals(1.28, viewer.seconds(), 0);
+		assertTrue(viewer.playing());
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(ReplayReviewTest.recording("clip_key")));
+		load();
+		assertEquals(0, viewer.seconds(), 0);
+	}
+
+	@Test
+	public void watchMixIsSessionOnlyAndResetKeepsTheMuteAndEffectChoices() throws Exception
+	{
+		WatchPanel panel = watchPanel();
+		// Stay logged out so this UI test never opens a speaker.
+		watch(GameState.LOGIN_SCREEN);
+		SwingUtilities.invokeAndWait(() -> {
+			assertEquals(1, controls(panel).filter(JSlider.class::isInstance).count());
+			assertTrue(controls(panel).filter(JButton.class::isInstance).map(JButton.class::cast)
+				.noneMatch(b -> "Reset audio".equals(b.getText())));
+		});
+		String rows = "{'type':'mccr.header','format':'mccr/0.1','game':'osrs'}\n"
+			+ "{'type':'player.position','payload':{'osrs':{'world_x':10,'world_y':10}}}\n"
+			+ "{'type':'osrs.sound','payload':{'sound':4}}\n"
+			+ "{'type':'osrs.microphone','elapsed_s':1,'payload':{'start_s':0,'pcm16le':'AQI='}}\n";
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(rows.getBytes(StandardCharsets.UTF_8)));
+		load();
+		long before = viewer.controls();
+		SwingUtilities.invokeAndWait(() -> {
+			JSlider effects = slider(panel, "Game effect volume");
+			JSlider voice = slider(panel, "Recorded voice volume");
+			JSlider sync = slider(panel, "Voice sync in milliseconds");
+			for (JSlider slider : new JSlider[]{effects, voice, sync})
+			{
+				assertTrue(slider.getToolTipText().contains("<br>"));
+				slider.getParent().setSize(180, 24);
+				slider.getParent().doLayout();
+				assertTrue(slider.getWidth() >= 50);
+			}
+			assertEquals(-1000, sync.getMinimum());
+			assertEquals(1000, sync.getMaximum());
+			effects.setValue(25);
+			voice.setValue(75);
+			sync.setValue(150);
+			controls(panel).filter(JCheckBox.class::isInstance).map(JCheckBox.class::cast)
+				.filter(box -> !"Loop".equals(box.getText())).forEach(box -> box.doClick(0));
+		});
+		next();
+		next();
+		WatchPanel reopened = watchPanel();
+		SwingUtilities.invokeAndWait(() -> {
+			JSlider effects = slider(reopened, "Game effect volume");
+			JSlider voice = slider(reopened, "Recorded voice volume");
+			JSlider sync = slider(reopened, "Voice sync in milliseconds");
+			assertEquals(25, effects.getValue());
+			assertEquals(75, voice.getValue());
+			assertEquals(150, sync.getValue());
+			button(reopened, "Reset audio").doClick(0);
+			assertEquals(100, effects.getValue());
+			assertEquals(100, voice.getValue());
+			assertEquals(0, sync.getValue());
+			assertEquals(3, controls(reopened).filter(JCheckBox.class::isInstance)
+				.map(JCheckBox.class::cast).filter(JCheckBox::isSelected).count());
+		});
+		assertEquals(before, viewer.controls());
+		verify(client, never()).playSoundEffect(anyInt(), anyInt());
 	}
 
 	@Test

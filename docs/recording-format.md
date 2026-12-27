@@ -1,0 +1,181 @@
+# Reading a RuneLite replay
+
+This guide covers the combat and movement rows in **MCCR 0.1, spatial profile 1,
+OSRS profile 7**. It is a starting point for a raid analyser, a custom save
+format or a converter for a tool such as Blert. The example writes a local
+timeline. Mapping it to another tool's encounters and import API is up to that
+tool's adapter.
+
+## Try the reader
+
+From the plugin repository, run the [example reader](../examples/read_clip.py)
+with Python 3.9 or newer. It uses only the standard library and works offline.
+Use a completed recording or clip you have permission to read.
+
+```sh
+python3 examples/read_clip.py "my clip.e4d" > timeline.jsonl
+python3 examples/read_clip.py --positions "my clip.e4d" > movement.jsonl
+python3 -B -m unittest discover -s examples
+```
+
+Each output line is a JSON object. The first identifies the example's schema
+`osrs-timeline/1`. Later lines keep the input event type, one-based source
+`row`, `elapsed_s` and zero-based `scene`. The example flattens selected
+payload fields and skips unrelated rows. Multiple samples on one input line
+keep their array order and share the same `row`. Check the exit status before
+using the output. A damaged recording can produce partial output before a
+read error.
+
+Here is an excerpt from a death clip, with an actor first seen on row 9.
+
+```jsonl
+{"type":"header","schema":"osrs-timeline/1","cache_revision":225,"clip":{"reason":"death","at_s":1.8,"after_s":5}}
+{"type":"presence","row":9,"elapsed_s":0.6,"scene":0,"actor":"actor1","kind":"npc","npc_id":1228}
+{"type":"osrs.hit","row":73,"elapsed_s":1.8,"scene":0,"source":"actor1","target":"player","amount":17,"health_ratio":0,"health_scale":99}
+{"type":"player.death","row":74,"elapsed_s":1.8,"scene":0,"target":"player"}
+{"type":"mccr.capture_end","row":76,"elapsed_s":6.8,"scene":0}
+```
+
+To find observed hits on the local player relative to the clip trigger, run
+this from the repository root. Negative offsets precede the trigger. For a
+full recording, the example measures from the start of the file.
+
+```python
+from examples.read_clip import read_clip
+
+events = read_clip("my clip.e4d")
+start = next(events).get("clip", {}).get("at_s", 0)
+for event in events:
+    if event["type"] == "osrs.hit" and event.get("target") == "player":
+        print(f"{event['elapsed_s'] - start:+.3f}s", event.get("amount"))
+```
+
+The original file may include player names, account identifiers, public chat,
+clicks, inventory, bank interfaces and microphone audio. The example leaves
+these out and replaces non-local actor IDs with file-local aliases such as
+`actor1`. Its output can still reveal who fought what, when in the session
+it happened and, with `--positions`, where they moved. Review it before sharing.
+The reader never uploads anything.
+
+## File layout and versions
+
+A completed `.e4d` is gzip-compressed UTF-8 JSON Lines. Use a gzip library.
+An uploaded copy can contain a JPEG in an optional gzip extra field. Decoding
+the gzip stream leaves only the recording rows. A `.partial` may still be
+open. Wait for the save to finish. A RuneLite plugin that requests a clip can
+also receive the raw bytes through the
+[clip result event](../README.md#getting-the-file-and-share-link).
+
+The first line is a `mccr.header` object. This shortened example shows the
+fields that identify how to read it.
+
+```json
+{
+  "type": "mccr.header",
+  "format": "mccr/0.1",
+  "profile": "e4d.spatial/1",
+  "game": "osrs",
+  "osrs": {
+    "profile": "e4d.osrs/7",
+    "cache_revision": 225,
+    "instance": false,
+    "motion_xy": "delta-milli"
+  },
+  "session": {"id": "osrs-example", "series": "example", "part": 1, "duration": 0},
+  "clip": {"reason": "death", "at_s": 1.8, "after_s": 5}
+}
+```
+
+- Use the format and profiles for compatibility. The plugin build is in
+  `recorder`. The example accepts plain JSON Lines and missing profile labels
+  for older files with compatible rows. It rejects unrecognised explicit
+  versions and motion encodings. Ignore unknown event types and extra fields.
+- `session.id` identifies the file and matches the plugin's `clipId`.
+  Full sessions can span several files. Group by `session.series`, order by
+  `session.part` and reset all decode state at each file boundary. Each
+  part has its own clock. The header's `session.duration` is a placeholder.
+- A rolling clip has a `clip` object. `at_s` locates the trigger relative to
+  the start of the saved buffer and `after_s` is the requested tail.
+  Overlapping triggers can share one file, with the first choosing the title
+  and reason. Later events can extend the tail. Loading, a short buffer or
+  logging out can change the actual coverage. Use the rows for event timing.
+- Reasons include `death`, `drop`, `level`, `pet`, `collection_log`, `kill`,
+  `clip_key` and `plugin`. A hotkey can also add an `osrs.clip_mark` row to a
+  full recording without creating a separate file.
+
+## Timeline and actors
+
+Each remaining line is an event. For example, a shortened input row could be
+
+```json
+{"type":"osrs.hit","elapsed_s":1.8,"user_id":"player","payload":{"source":"npc:example#17","target":"player","amount":17,"health_ratio":0,"health_scale":99}}
+```
+
+- Read in file order. `elapsed_s` is monotonic time in seconds since this
+  file's capture started. Keep equal-time rows in order. `ts` is the UTC
+  start time plus that offset. The final `mccr.capture_end.elapsed_s` gives
+  the duration. The example requires a complete file, limits expanded data
+  to 128 MiB, individual lines to 2 MiB and the file to 250,000 lines.
+- `player.position` samples the local player on game ticks while observable.
+  Preserve the timestamps when stepping between poses. The RuneLite tick
+  counter is present as `payload.tick` on selected rows such as
+  `osrs.scene_loaded`, `osrs.game_state` and `osrs.clip_mark`. Dividing elapsed
+  time by 0.6 can misplace events during a stall, hop or loading screen.
+- `player` is the local actor. A `presence` row associates its `user_id`
+  with `payload.kind` and, for an NPC, `npc_id` and sometimes `shown_npc_id`.
+  `osrs.npc_variant` updates the displayed ID. Several NPCs can share one
+  definition ID. Group events by actor, respecting `mccr.actor_lifecycle`
+  transitions (`actor_id`, `state` of `left` or `joined`). Treat IDs as opaque
+  and scoped to this recording.
+- `mccr.scene` starts a new coordinate space. Reset scene baselines and
+  avoid interpolating across that boundary. Keep the motion delta accumulator
+  described below. The output `scene` increments at each boundary.
+
+## Combat rows
+
+These fields are inside each input row's `payload`. The recorder observes
+the local client. An absent event or actor can be outside tracking range or
+excluded by settings. Keep unknown values missing.
+
+| Row | Information for an analyser |
+| --- | --- |
+| `osrs.fight` | `phase` of `start` or `end` and optional `npc_id` for a configured boss. This is a proximity marker. |
+| `osrs.projectile` | `graphic`, optional actor IDs `source` and `target`, and `start_in` and `end_in` in seconds relative to the row. |
+| `osrs.hit` | `target`, `amount`, optional `source`, `hitsplat_type` and `hitsplat_remaining` in seconds. Preserve zeroes. Check the type before interpreting a number as damage. A source can be inferred or absent. |
+| `osrs.vitals` | Local `hp`, `hp_max`, `prayer`, `prayer_max`, run `energy` in hundredths of a percent and `special` in tenths of a percent, on change. |
+| `osrs.boss_hp` | `shown`, `npc_id`, `hp`, `max` and sometimes an `actor` ID from the client's boss bar. |
+| `player.near_death` | A low-health observation with `health_remaining`. Repeated warnings are rate limited. |
+| `player.death` and `osrs.death` | The local player died, or another recorded actor in `target` died. Use the explicit event even when the lethal hit was missed. |
+
+For `osrs.hit`, local `health_ratio` and `health_scale` hold the current and
+base HP. For other actors these can be a fractional bar with unknown absolute
+HP. A display bar reading of 3 out of 8 does not establish 3 remaining HP.
+
+## Positions and compact motion
+
+Enable `--positions` to include these rows. Coordinates are tile units with
+x east, y north and a separate plane. Instanced scenes use their own map
+coordinates. The spatial profile's `coords` uses different axes.
+
+- `player.position` uses `payload.osrs.world_x`, `world_y` and `payload.plane`.
+  Actor details such as `animation` and optional `interacting` are under
+  `payload.osrs`.
+- `osrs.poses` batches the other actors' game-tick tiles in `payload.poses`.
+  Each entry starts with `[id, x, y, plane, height, orientation, animation,
+  pose_animation, animation_frame, graphic, npc_id]`. Later fields are
+  graphic height, client slot, logical height, health ratio, health scale
+  and the interacting actor or null.
+- `osrs.motion` carries changes observed on client cycles. Entries in
+  `payload.samples` use `[id, x, y, plane, orientation, animation,
+  animation_frame, pose_animation]`. With `osrs.motion_xy` equal to
+  `delta-milli`, start at integer (0, 0) per actor. Add each x and y to
+  the previous integers for that actor and divide the totals by 1,000 for
+  display. Keep these integers across scene boundaries, actor rejoins and
+  the clip trigger. For example, (3200500, 3210500) followed by (125, -250)
+  yields (3200.625, 3210.25) tiles. Without the encoding flag, x and y are
+  already absolute tile values. Game-tick poses never update this accumulator.
+
+The [capture code](../src/main/java/gg/embertide/runelite/OsrsCapture.java)
+defines the payloads. The [row encoder](../src/main/java/gg/embertide/runelite/RowEncoder.java)
+applies motion deltas. The [reader tests](../examples/test_read_clip.py)
+generate synthetic files for both coordinate forms.

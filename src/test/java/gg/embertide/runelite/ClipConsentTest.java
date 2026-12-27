@@ -2,6 +2,7 @@ package gg.embertide.runelite;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.never;
@@ -42,7 +43,7 @@ public class ClipConsentTest
 	{
 		set("enabled", true);
 		set("gson", new Gson());
-		when(folder.joinSegment(FILE)).thenReturn(folder);
+		set("savedClips", java.util.List.of(new EmbertidePlugin.SavedFile(FILE, 1, TITLE).at(folder)));
 	}
 
 	private void set(String field, Object value) throws Exception
@@ -106,7 +107,7 @@ public class ClipConsentTest
 		plugin.shareClip(FILE, TITLE);
 		inspect(RowTypes.POSITION);
 		assertEquals(ClipLinks.Screen.OMIT, plugin.linkState(FILE).screen);
-		plugin.answerLink(FILE, TITLE, null, false);
+		plugin.answerLink(FILE, TITLE, null, false, false);
 		assertEquals(ClipLinks.Kind.NONE, plugin.linkState(FILE).kind);
 		verify(config, never()).setClipShareAgreed(anyBoolean());
 		verifyNoInteractions(network);
@@ -122,8 +123,8 @@ public class ClipConsentTest
 		inspect("osrs.click");
 		assertEquals(ClipLinks.Screen.ASK, plugin.linkState(FILE).screen);
 		verifyNoInteractions(network);
-		plugin.answerLink(FILE, TITLE, false, true);
-		plugin.answerLink(FILE, TITLE, true, true);
+		plugin.answerLink(FILE, TITLE, false, true, false);
+		plugin.answerLink(FILE, TITLE, true, true, false);
 		verify(config).setClipShareAgreed(true);
 		verify(config).setClipShareAsk(false);
 		verify(config).setClipShareScreen(false);
@@ -171,6 +172,27 @@ public class ClipConsentTest
 		when(config.clipShareAgreed()).thenReturn(true);
 		plugin.shareClip(FILE, TITLE, true);
 		inspect("osrs.inventory");
+		assertEquals(ClipLinks.Kind.UPLOADING, plugin.linkState(FILE).kind);
+		verify(network).execute(any(Runnable.class));
+	}
+
+	@Test
+	public void manualUploadAlwaysOffersVoiceForThisClipEvenAfterPriorConsent() throws IOException
+	{
+		when(config.clipShareAgreed()).thenReturn(true);
+		plugin.shareClip(FILE, TITLE);
+		inspect(RowTypes.MICROPHONE);
+		assertEquals(ClipLinks.Screen.OMIT, plugin.linkState(FILE).screen);
+		assertTrue(plugin.linkState(FILE).hasMicrophone);
+		verifyNoInteractions(network);
+	}
+
+	@Test
+	public void unattendedVoiceClipUploadsWithoutAnOptInPrompt() throws IOException
+	{
+		when(config.clipShareAgreed()).thenReturn(true);
+		plugin.shareClip(FILE, TITLE, true);
+		inspect(RowTypes.MICROPHONE);
 		assertEquals(ClipLinks.Kind.UPLOADING, plugin.linkState(FILE).kind);
 		verify(network).execute(any(Runnable.class));
 	}

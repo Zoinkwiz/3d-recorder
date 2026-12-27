@@ -60,9 +60,15 @@ public final class MccrSession
 
 	public double time()
 	{
-		double seconds = (nanos.getAsLong() - startedNanos) / 1_000_000_000.0;
+		double seconds = elapsed(nanos.getAsLong());
 		seconds = Math.max(0, Math.min(maxSeconds, seconds));
 		return Math.round(seconds * 10000.0) / 10000.0;
+	}
+
+	/** A microphone block may straddle the beginning of a new part or rolling buffer. */
+	double elapsed(long sampleNanos)
+	{
+		return (sampleNanos - startedNanos) / 1_000_000_000.0;
 	}
 
 	public JsonObject record(String type, double t, JsonObject payload, String user)

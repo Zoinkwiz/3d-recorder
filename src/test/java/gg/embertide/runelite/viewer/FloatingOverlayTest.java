@@ -72,6 +72,38 @@ public class FloatingOverlayTest
 	}
 
 	@Test
+	public void creatorModeHidesTheFrameAndHitsAndDoubleClickRestoresControls()
+	{
+		BufferedImage frame = new BufferedImage(704, 396, BufferedImage.TYPE_INT_RGB);
+		ReplayRaster raster = new ReplayRaster();
+		raster.reset(frame, 0, 0, 100, 0, 0, 900, 0x7a6331);
+		ReplayHit hit = ReplayHit.read(0, new com.google.gson.JsonParser().parse("{'amount':15}").getAsJsonObject());
+		ReplayHit.Marker marker = new ReplayHit.Marker(hit, new FloatingFrame.Instance(null, 0, 0, 0, 0), 0);
+		marker.project(raster);
+		overlay.display(session, frame, "", java.util.List.of(marker));
+		paint();
+		int base = frame.getRGB(0, 0);
+		assertEquals(base, screen.getRGB(x + w / 2, y + 26 + (h - 58) / 2));
+		overlay.appearance(false, true);
+		paint();
+		assertNotEquals(base, screen.getRGB(x + w / 2, y + 26 + (h - 58) / 2));
+		int sceneTop = y + 26;
+		overlay.appearance(true, true);
+		paint();
+		assertEquals(sceneTop, y);
+		assertEquals(w * 9 / 16, h);
+		for (int i = 0; i < w; i += 5)
+		{
+			for (int j = 0; j < h; j += 5) assertEquals(base, screen.getRGB(x + i, y + j));
+		}
+		press(w - 14, 10);
+		overlay.mouseReleased(event(MouseEvent.MOUSE_RELEASED, w - 14, 10, 0));
+		verifyNoInteractions(viewer);
+		overlay.mouseClicked(new MouseEvent(source, MouseEvent.MOUSE_CLICKED, 0, 0, x + w - 14, y + 10, 2, false, MouseEvent.BUTTON1));
+		verify(viewer).creator(false);
+	}
+
+	@Test
 	public void controlsUseTheFullRecordingAndCaptureDragsOutside()
 	{
 		press(17, h - 16);

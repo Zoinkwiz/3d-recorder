@@ -4,8 +4,11 @@ import gg.embertide.runelite.MccrFileRecorder;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.io.IOException;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -46,12 +49,17 @@ public class Viewer
 	private volatile Filepath folder;
 	private Predicate<String> pinned = name -> false;
 	private BiConsumer<String, String> pin;
+	private Deletion deletion;
 	private ExecutorService worker;
 	private Future<?> loadTask;
 	private final AtomicLong generation = new AtomicLong();
 	private final AtomicLong drag = new AtomicLong();
 	private final AtomicLong lifecycle = new AtomicLong();
 	private final PlaybackClock clock = new PlaybackClock();
+	private VoicePlayback voice;
+	private volatile PlaybackMix mix = PlaybackMix.DEFAULT;
+	private boolean muted, playEffects;
+	private boolean creator, hitsplats;
 	private long controls;
 	private Recording recording;
 	private boolean loading;
@@ -61,6 +69,9 @@ public class Viewer
 	public void startUp()
 	{
 		lifecycle.incrementAndGet();
+		voice = new VoicePlayback();
+		mix = PlaybackMix.DEFAULT;
+		creator = hitsplats = false;
 		enabled = true;
 		waitingForLogin = false;
 		window = new FloatingOverlay(() -> client.isStretchedEnabled() ? client.getRealDimensions()
@@ -85,6 +96,7 @@ public class Viewer
 	public void shutDown()
 	{
 		enabled = false;
+		voice.close();
 		mouse.unregisterMouseListener(window);
 		mouse.unregisterMouseWheelListener(window);
 		overlays.remove(window);
@@ -109,14 +121,28 @@ public class Viewer
 	/** The Watch section; the sidebar panel adds it on the Swing thread. */
 	public JComponent panel()
 	{
-		WatchPanel created = new WatchPanel(this);
+		WatchPanel created = new WatchPanel(this, mix);
 		panel = created;
 		onClient(this::publish);
 		return created;
 	}
 
-	/** The plugin's own folder, the only place recordings are read from. */
+	/** The destination for new files, also used by the recording picker. */
 	public void folder(Filepath folder) { this.folder = folder; }
+
+	@FunctionalInterface
+	public interface Deletion
+	{
+		void delete(Filepath file, long bytes, FileTime modified) throws IOException;
+	}
+
+	public void onDelete(Deletion deletion) { this.deletion = deletion; }
+
+	/** A saved clip keeps its original location when the recording folder changes. */
+	public void load(Filepath file, String title)
+	{
+		if (file != null) load(file.getFileName(), title, file);
+	}
 
 	/** The picker supplies the original file name and the readable title on the Swing thread. */
 	public void onPin(Predicate<String> isPinned, BiConsumer<String, String> pin)
@@ -125,7 +151,7 @@ public class Viewer
 		this.pin = pin;
 	}
 
-	/** Opens a recording in the plugin's folder by file name. */
+	/** Opens a recording in the selected folder by file name. */
 	public void load(String name) { load(name, null); }
 
 	/** Only the file name selects a recording. The clip card's title is for display. */
@@ -147,7 +173,7 @@ public class Viewer
 		}
 	}
 
-	/** Lists the recordings in the plugin's folder, newest first, and opens the one picked. */
+	/** Lists the recordings in the selected folder, newest first, and opens the one picked. */
 	void choose(Component parent)
 	{
 		Filepath where = folder;
@@ -177,7 +203,16 @@ public class Viewer
 					JOptionPane.showMessageDialog(parent, "No saved recordings yet. Play, then stop recording or log out.");
 					return;
 				}
-				RecordingPicker.show(parent, entries, pinned, pin, this::load);
+				RecordingPicker.show(parent, entries, pinned, pin, (name, label) -> load(where.joinSegment(name), label),
+					deletion == null ? null : entry -> CompletableFuture.runAsync(() ->
+					{
+						try
+						{
+							if (!enabled || lifecycle.get() != epoch || where != folder) throw new IOException("Reopen the recording list.");
+							deletion.delete(entry.file, entry.bytes, entry.modified);
+						}
+						catch (IOException e) { throw new CompletionException(e); }
+					}, worker));
 			});
 		});
 	}
@@ -261,6 +296,10 @@ public class Viewer
 		closeWindow("Recording replaced.");
 		recording = result;
 		clock.load(result.duration, System.nanoTime());
+		if (result.review.deathClip && Double.isFinite(result.review.reviewStart))
+		{
+			clock.seek(result.review.reviewStart, System.nanoTime());
+		}
 		filename = name;
 		this.title = title == null || title.isBlank() ? name : title;
 		loading = false;
@@ -325,6 +364,49 @@ public class Viewer
 	void seek(double time) { seek(time, false); }
 	void scrub(double time) { seek(time, true); }
 
+	void step(boolean forward) { review(forward ? 1 : -1); }
+	void reviewDeath() { review(0); }
+
+	/** A tick step pauses. Replaying the lead-up to death resumes from its first frame. */
+	private void review(int direction)
+	{
+		long selection = generation.get();
+		drag.incrementAndGet();
+		onClient(() ->
+		{
+			if (selection != generation.get() || loading || recording == null || floating == null) return;
+			double target = direction == 0 ? recording.review.reviewStart
+				: recording.review.step(clock.time(), recording.duration, direction > 0);
+			if (!Double.isFinite(target)) return;
+			long now = System.nanoTime();
+			controls++;
+			clock.play(false, now);
+			clock.seek(target, now);
+			if (direction == 0) clock.play(true, now);
+			draw();
+			publish();
+		});
+	}
+
+	// These affect the local image only. Neither breaks away from a party host.
+	void creator(boolean value)
+	{
+		onClient(() -> {
+			creator = value;
+			window.appearance(creator, hitsplats);
+			publish();
+		});
+	}
+
+	void hitsplats(boolean value)
+	{
+		onClient(() -> {
+			hitsplats = value;
+			window.appearance(creator, hitsplats);
+			publish();
+		});
+	}
+
 	private void seek(double time, boolean pause)
 	{
 		long request = drag.incrementAndGet();
@@ -374,7 +456,12 @@ public class Viewer
 		draw();
 	}
 
-	void speed(double speed) { onClient(() -> { controls++; clock.speed(speed, System.nanoTime()); }); }
+	// Slider drags can outpace ticks. The next tick picks up just the most recent mix.
+	void mix(PlaybackMix levels) { mix = levels; }
+	void mute(boolean mute) { onClient(() -> { muted = mute; publish(); }); }
+	void playEffects(boolean play) { onClient(() -> { playEffects = play; publish(); }); }
+	public boolean playingEffect() { return recording != null && recording.sounds.playing(); }
+	void speed(double speed) { onClient(() -> { controls++; clock.speed(speed, System.nanoTime()); syncAudio(); }); }
 	void loop(boolean loop) { onClient(() -> { controls++; clock.loop(loop); }); }
 
 	void clear()
@@ -413,6 +500,7 @@ public class Viewer
 				publish();
 				nextUi = System.nanoTime() + 200_000_000L;
 			}
+			else { syncAudio(); }
 		}
 		catch (RuntimeException e)
 		{
@@ -489,26 +577,43 @@ public class Viewer
 		});
 	}
 
+	private void syncAudio()
+	{
+		boolean play = enabled && !loading && floating != null && client.getGameState() == GameState.LOGGED_IN;
+		PlaybackMix levels = mix;
+		voice.sync(play && !muted ? recording.voice : null, clock, levels);
+		if (recording != null) { recording.sounds.sync(client, recording, clock, play && playEffects ? levels.effects : 0); }
+	}
+
 	private void publish()
 	{
+		syncAudio();
 		WatchPanel current = panel;
 		if (current == null)
 		{
 			return;
 		}
 		String file = filename, label = title, notice = message;
+		boolean hasVoice = recording != null && !recording.voice.empty(), silent = muted;
+		boolean hasEffects = recording != null && !recording.sounds.empty(), effects = playEffects;
 		String detail = recording == null ? "" : recording.scenes.size() + " recorded scene(s)"
 			+ (recording.revision != client.getRevision() ? " · recorded cache " + recording.revision + ", current " + client.getRevision() : "")
-			+ (floating != null ? "\n" + floating.status() : "");
+			+ (floating != null ? "\n" + floating.status() : "")
+			+ (hasVoice && !silent && mix.voice > 0 && voice.unavailable() ? "\nAudio output unavailable. Pause and resume to retry." : "");
 		double elapsed = clock.time(), total = clock.duration(), rate = clock.speed();
 		boolean looping = clock.looping();
+		boolean clean = creator, showHits = hitsplats;
+		boolean hasHits = recording != null && recording.review.hasHits();
+		boolean death = recording != null && Double.isFinite(recording.review.reviewStart);
+		String hit = hasHits && showHits && !clean ? recording.review.readout(recording, elapsed) : "";
 		WatchPanel.View state = floating != null ? WatchPanel.View.WINDOW : waitingForLogin ? WatchPanel.View.WAITING : WatchPanel.View.CLOSED;
 		boolean playing = clock.playing(), ready = recording != null, busy = loading;
 		SwingUtilities.invokeLater(() ->
 		{
 			if (enabled && current == panel)
 			{
-				current.playback(rate, looping);
+				current.playback(rate, looping, hasVoice, silent, hasEffects, effects);
+				current.review(death, hasHits, showHits, clean, hit);
 				current.update(file, label, notice, detail, elapsed, total, playing, ready, busy, state);
 			}
 		});

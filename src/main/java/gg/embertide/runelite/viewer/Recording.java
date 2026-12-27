@@ -10,7 +10,11 @@ final class Recording
 {
 	int revision;
 	double duration;
+	double clipAt = Double.NaN;
+	final ReplayReview review = new ReplayReview();
 	int rows;
+	final VoiceTrack voice = new VoiceTrack();
+	final ReplaySounds sounds = new ReplaySounds();
 	final List<Variant> sky = new ArrayList<>();
 	final List<Scene> scenes = new ArrayList<>();
 	final Map<String, List<Appearance>> appearances = new LinkedHashMap<>();
@@ -73,6 +77,7 @@ final class Recording
 		final double start;
 		final String dimension;
 		final Map<String, Actor> actors = new LinkedHashMap<>();
+		final Map<String, List<ReplayHit>> hits = new LinkedHashMap<>();
 		final ReplayWorldEffects effects = new ReplayWorldEffects();
 		final List<List<Drop>> drops = new ArrayList<>();
 		final Map<String, List<ReplayBoat>> boats = new LinkedHashMap<>();
