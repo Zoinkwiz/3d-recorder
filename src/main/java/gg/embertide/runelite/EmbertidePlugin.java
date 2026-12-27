@@ -74,6 +74,7 @@ import net.runelite.api.events.WallObjectDespawned;
 import net.runelite.api.events.WallObjectSpawned;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.Keybind;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
@@ -161,10 +162,11 @@ public class EmbertidePlugin extends Plugin
 		/** The local shortcut, or null. A matching session clip retains its own actions. */
 		SavedFile pin;
 		boolean canClip;
+		Keybind clipHotkey;
 		boolean showManualBuffer, manualBuffer, microphoneEnabled, gameEffectsEnabled, audioReady;
 		int micTiming;
 		/** Seconds a clip keeps before and after what set it off. */
-		int clipBefore, clipAfter;
+		int clipBefore, clipAfter, clipHistory;
 		/** The Embertide account this game uploads to: connected, waiting for the browser, and how full it is. */
 		boolean connected, connecting;
 		long usedBytes, quotaBytes;
@@ -605,7 +607,7 @@ public class EmbertidePlugin extends Plugin
 		if (!microphoneCheck.active())
 		{
 			microphone.enable(enabled && loggedIn && !microphoneChoice.blocked()
-				&& ((current != null && current.opened()) || clips.running()) && config.recordMicrophone());
+				&& ((current != null && current.opened()) || clips.ready()) && config.recordMicrophone());
 			drainMicrophone();
 		}
 		if (current != null && current.recording() && !rediscover && client.getGameState() == GameState.LOGGED_IN)
@@ -1163,7 +1165,8 @@ public class EmbertidePlugin extends Plugin
 		// Filter after matching local links so a cleared card doesn't reappear under Shared links.
 		state.hasClearedClips = state.clips.removeIf(clip -> clip.hidden && !RecordingPin.matches(state.pin, clip));
 		ClipTriggers.Wanted wanted = new ClipTriggers.Wanted(config);
-		state.canClip = enabled && loggedIn && wanted.any() && clips.running();
+		state.canClip = enabled && loggedIn && wanted.any() && clips.ready();
+		state.clipHotkey = config.clipHotkey();
 		state.showManualBuffer = !wanted.hasTriggers();
 		state.manualBuffer = wanted.manual;
 		state.microphoneEnabled = config.recordMicrophone();
@@ -1171,6 +1174,7 @@ public class EmbertidePlugin extends Plugin
 		state.micTiming = config.micTiming();
 		state.audioReady = enabled && folder != null;
 		state.clipBefore = config.clipBefore();
+		state.clipHistory = clips.historySeconds();
 		state.clipAfter = config.clipAfter();
 		ClipShare.Status account = accountStatus;
 		state.connected = account != null && account.connected;
@@ -2121,7 +2125,7 @@ public class EmbertidePlugin extends Plugin
 		OsrsCapture current = capture;
 		drainMicrophone();
 		capture = null;
-		if (!clips.running() && !microphoneCheck.active()) { microphone.enable(false); }
+		if (!clips.ready() && !microphoneCheck.active()) { microphone.enable(false); }
 		if (current == null)
 		{
 			return save;

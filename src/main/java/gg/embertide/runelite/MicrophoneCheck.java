@@ -1,5 +1,8 @@
 package gg.embertide.runelite;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.ShortBuffer;
 import java.util.Arrays;
 import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.Clip;
@@ -9,6 +12,11 @@ import javax.sound.sampled.LineUnavailableException;
 final class MicrophoneCheck
 {
 	interface Output { Clip line() throws LineUnavailableException; }
+
+	private static final String SILENT = "No mic signal";
+	private static final String LOW = "Mic too quiet";
+	private static final String HIGH = "Mic too loud";
+	private static final String OK = "Mic level OK";
 
 	private final Output output;
 	private volatile Thread worker;
@@ -21,6 +29,18 @@ final class MicrophoneCheck
 
 	boolean active() { return worker != null; }
 	String message() { return message; }
+
+	String advice()
+	{
+		switch (message)
+		{
+			case SILENT: return "<html>Check that the mic is unmuted<br>and the right input is selected.</html>";
+			case LOW: return "<html>Move closer to the mic or raise<br>the input volume and try again.</html>";
+			case HIGH: return "<html>Your voice may sound distorted.<br>Lower the input volume or move<br>away from the mic and try again.</html>";
+			case OK: return "<html>The level looks good. If your voice<br>sounds muffled, test another input<br>with the same headphones.</html>";
+			default: return null;
+		}
+	}
 
 	/** Called on the client thread, between drains of the recording queue. */
 	synchronized void start(Microphone mic)
@@ -100,6 +120,29 @@ final class MicrophoneCheck
 			}
 		}
 		Thread.sleep(150);
-		return Microphone.dbfs(pcm) >= -60 ? "Test complete" : "Very quiet · check input";
+		return diagnose(pcm);
+	}
+
+	/** The average level can miss brief clipping. Look for three consecutive samples at the same limit. */
+	static String diagnose(byte[] pcm)
+	{
+		ShortBuffer samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+		boolean signal = false;
+		int previous = 0, run = 0;
+		while (samples.hasRemaining())
+		{
+			int value = samples.get();
+			if (value != 0) { signal = true; }
+			if (value == Short.MIN_VALUE || value == Short.MAX_VALUE)
+			{
+				run = value == previous ? run + 1 : 1;
+				if (run >= 3) { return HIGH; }
+			}
+			previous = value;
+		}
+		if (!signal) { return SILENT; }
+		double db = Microphone.dbfs(pcm);
+		if (db < -45) { return LOW; }
+		return db > -3 ? HIGH : OK;
 	}
 }

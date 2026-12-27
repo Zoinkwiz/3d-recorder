@@ -168,6 +168,22 @@ public class ClipBufferTest
 	}
 
 	@Test
+	public void aBusyCrowdPacksBeforeTheUsualRowLimit()
+	{
+		List<Runnable> waiting = new ArrayList<>();
+		ClipBuffer buffer = new ClipBuffer(null, gson, waiting::add);
+		buffer.open(header());
+		JsonObject motion = row(1);
+		JsonArray crowd = motion.getAsJsonObject("payload").getAsJsonArray("samples");
+		while (crowd.size() < 500) { crowd.add(crowd.get(0)); }
+		for (int i = 0; i < 10; i++) { assertTrue(buffer.enqueue(motion, false)); }
+		assertEquals(1, waiting.size());
+		waiting.remove(0).run();
+		assertTrue(buffer.enqueue(motion, false));
+		assertTrue(waiting.isEmpty());
+	}
+
+	@Test
 	public void aDroppedBufferTakesNoMoreRows() throws Exception
 	{
 		List<Runnable> waiting = new ArrayList<>();

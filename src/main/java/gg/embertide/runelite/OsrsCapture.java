@@ -137,6 +137,8 @@ public final class OsrsCapture
 	private int eventCount;
 	private int objectCount;
 	private int motionCount;
+	private ClipMotion clipMotion;
+	private int nextCrowdActor;
 	private Integer skyColor;
 	private final SceneSkybox sceneSkybox = new SceneSkybox();
 	private int skyboxCount;
@@ -1185,7 +1187,7 @@ public final class OsrsCapture
 			+ "a change of impostor_id replaces the old appearance with a despawn and spawn on the same game tick; "
 			+ "osrs.ground_items [x, y, plane, id, quantity], scope scene (replacing the box it names), baseline, spawned or despawned; "
 			+ "osrs.appearance for players; every player.position carries osrs.{npc_id, orientation, animation, pose_animation, animation_frame, graphic}; "
-			+ "osrs.motion on the 20 ms client tick with the visible state of nearby actors as [id, x, y, plane, orientation, animation, frame, pose_animation], x and y in fractional tiles, only when changed; "
+			+ "osrs.motion on the 20 ms client tick (crowd positions may be spaced out in busy clips) with the visible state of nearby actors as [id, x, y, plane, orientation, animation, frame, pose_animation], x and y in fractional tiles, only when changed; "
 			+ "osrs.camera independently sampled as [x, y, height, yaw, pitch, scale, viewport_width, viewport_height], from the camera the game is drawn with (the floating-point one under a GPU renderer), yaw and pitch in 2048 units a turn; "
 			+ "osrs.poses batches game-tick poses including slot, appearance and animation fields; osrs.hit and osrs.death for enabled actor categories; "
 			+ "osrs.scene_loaded once the whole scene is written on a scene load, the same tick; osrs.game_state on login state changes; "
@@ -1525,6 +1527,13 @@ public final class OsrsCapture
 		return screen != null && !screen.isHidden();
 	}
 
+	/** Only rolling captures need to fit a complete clip into a single file. */
+	void coverClip(double remainingS)
+	{
+		if (clipMotion == null) { clipMotion = new ClipMotion(); }
+		clipMotion.cover(seconds() + remainingS);
+	}
+
 	public void clientTick()
 	{
 		walkFrame();
@@ -1549,8 +1558,15 @@ public final class OsrsCapture
 		JsonArray samples = new JsonArray();
 		motionSample(samples, me, PLAYER, at, bounds);
 		boolean npcs = !crowdActors.isEmpty() && config.trackNpcs(), players = !crowdActors.isEmpty() && config.trackPlayers();
-		for (Actor other : crowdActors)
+		int localSamples = samples.size();
+		int size = crowdActors.size();
+		int allowance = clipMotion == null || size == 0 ? size : clipMotion.allowance(session.time(), motionCount, boats);
+		// Resume where we left off. In a packed scene this spreads updates across client ticks
+		// and avoids spending the whole budget on the nearest few actors.
+		for (int i = 0; i < size && samples.size() - localSamples < allowance; i++)
 		{
+			if (nextCrowdActor >= size) { nextCrowdActor = 0; }
+			Actor other = crowdActors.get(nextCrowdActor++);
 			String id = idOf(other);
 			if (!presentActors.contains(other) || !actors.contains(id)) { continue; }
 			WorldPoint here = onMap(other);
@@ -1559,6 +1575,7 @@ public final class OsrsCapture
 				motionSample(samples, other, id, here, bounds);
 			}
 		}
+		if (clipMotion != null) { clipMotion.sampled(samples.size() - localSamples); }
 		sceneEffects(view, at.getPlane());
 		if (!recording) { return; }
 		camera(view);

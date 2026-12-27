@@ -23,6 +23,7 @@ import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
@@ -33,6 +34,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import net.runelite.client.ui.ColorScheme;
+import net.runelite.client.util.Filepath;
 
 /** One selection for watching or pinning, even when several captures have the same title. */
 final class RecordingPicker extends JPanel
@@ -54,7 +56,7 @@ final class RecordingPicker extends JPanel
 	private boolean deleting;
 
 	static void show(Component parent, List<RecordingEntry> entries, Predicate<String> pinned,
-		BiConsumer<String, String> pin, BiConsumer<String, String> watch,
+		BiConsumer<String, String> pin, BiConsumer<String, String> watch, Filepath deleteTarget,
 		Function<RecordingEntry, CompletableFuture<Void>> delete)
 	{
 		JDialog dialog = new JDialog(SwingUtilities.getWindowAncestor(parent), "Open recording", Dialog.ModalityType.APPLICATION_MODAL);
@@ -66,7 +68,17 @@ final class RecordingPicker extends JPanel
 			JComponent.WHEN_IN_FOCUSED_WINDOW);
 		dialog.pack();
 		dialog.setLocationRelativeTo(dialog.getOwner());
-		SwingUtilities.invokeLater(picker.search::requestFocusInWindow);
+		if (deleteTarget != null)
+		{
+			if (!picker.confirmDeletion(deleteTarget))
+			{
+				dialog.dispose();
+				JOptionPane.showMessageDialog(parent, "This recording is no longer available to delete.");
+				return;
+			}
+			SwingUtilities.invokeLater(picker.keep::requestFocusInWindow);
+		}
+		else SwingUtilities.invokeLater(picker.search::requestFocusInWindow);
 		dialog.setVisible(true);
 	}
 
@@ -200,6 +212,19 @@ final class RecordingPicker extends JPanel
 		});
 		type.addActionListener(e -> filter(entries));
 		filter(entries);
+	}
+
+	boolean confirmDeletion(Filepath target)
+	{
+		for (RecordingEntry entry : entries)
+		{
+			if (!entry.file.equals(target)) continue;
+			list.setSelectedValue(entry, true);
+			if (list.getSelectedValue() != entry || !remove.isEnabled()) return false;
+			confirm(entry);
+			return true;
+		}
+		return false;
 	}
 
 	private void confirm(RecordingEntry entry)

@@ -176,9 +176,20 @@ public class Viewer
 	/** Lists the recordings in the selected folder, newest first, and opens the one picked. */
 	void choose(Component parent)
 	{
+		choose(parent, null);
+	}
+
+	/** A sidebar delete action opens the same confirmation as the picker, bound to the original path. */
+	public void choose(Component parent, Filepath deleteTarget)
+	{
 		Filepath where = folder;
 		if (where == null || worker == null || worker.isShutdown())
 		{
+			return;
+		}
+		if (deleteTarget != null && !where.equals(deleteTarget.getParent()))
+		{
+			JOptionPane.showMessageDialog(parent, "Use Folder path to select this recording's original folder first.");
 			return;
 		}
 		long epoch = lifecycle.get();
@@ -203,7 +214,7 @@ public class Viewer
 					JOptionPane.showMessageDialog(parent, "No saved recordings yet. Play, then stop recording or log out.");
 					return;
 				}
-				RecordingPicker.show(parent, entries, pinned, pin, (name, label) -> load(where.joinSegment(name), label),
+				RecordingPicker.show(parent, entries, pinned, pin, (name, label) -> load(where.joinSegment(name), label), deleteTarget,
 					deletion == null ? null : entry -> CompletableFuture.runAsync(() ->
 					{
 						try

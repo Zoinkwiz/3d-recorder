@@ -31,12 +31,13 @@ final class WatchPanel extends JPanel
 	private final JButton window = new JButton();
 	private View view;
 	private final JButton restart = new JButton("Restart");
-	private final JButton back = new JButton("−1 tick");
+	private final JButton back = new JButton("-1 tick");
 	private final JButton next = new JButton("+1 tick");
 	private final JButton death = new JButton("Review death");
 	private final JCheckBox hits = new JCheckBox("Show hitsplats");
 	private final JLabel damage = new JLabel();
-	private final JCheckBox creator = new JCheckBox("Creator mode");
+	private final JCheckBox creator = new JCheckBox("Hide replay controls");
+	private final JLabel restore = new JLabel("<html>Double-click the replay<br>to show controls again.</html>");
 	private final JButton play = new JButton("Play");
 	private final JSlider seek = new JSlider(0, 10000, 0);
 	private static final double[] RATES = {.25, .5, 1, 2, 4};
@@ -52,7 +53,7 @@ final class WatchPanel extends JPanel
 	private final JPanel voiceRow = level("Voice", voice, "Recorded voice volume",
 		"<html>Adjust the recorded microphone<br>for this review session.</html>");
 	private final JPanel delayRow = level("Sync", delay, "Voice sync in milliseconds",
-		"<html>Move the voice earlier (−) or later (+).<br>Use the arrow keys for 1 ms steps.<br>This leaves the recording unchanged.</html>");
+		"<html>Move the voice earlier (-) or later (+).<br>Use the arrow keys for 1 ms steps.<br>This leaves the recording unchanged.</html>");
 	private final JButton reset = new JButton("Reset audio");
 	private final JLabel time = new JLabel("0:00 / 0:00");
 	private boolean updating;
@@ -77,6 +78,8 @@ final class WatchPanel extends JPanel
 		hits.setToolTipText("<html>Show recorded hit amounts<br>and your HP at each hit.</html>");
 		damage.setForeground(ColorScheme.BRAND_ORANGE);
 		creator.setOpaque(false);
+		restore.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		restore.setVisible(false);
 		creator.setToolTipText("<html>Hide the replay frame, controls<br>and hitsplats. Double-click the<br>scene to bring them back.</html>");
 		death.setToolTipText("<html>Replay the last three ticks<br>before the fatal hit or death.</html>");
 		death.setMaximumSize(new Dimension(Integer.MAX_VALUE, death.getPreferredSize().height));
@@ -89,7 +92,7 @@ final class WatchPanel extends JPanel
 		effects.setToolTipText("<html>Play recorded effects using<br>RuneLite’s sound settings.</html>");
 		reset.setToolTipText("<html>Restore both levels to 100% and<br>voice sync to 0 ms. Keep your<br>mute and game effects choices.</html>");
 		setLevels(mix);
-		JTextArea hint = text("Drag the scene to orbit, Shift-drag to pan and scroll to zoom. Drag the title to move the window or its corner to resize. In creator mode, Alt-drag to move or double-click to show controls.");
+		JTextArea hint = text("Drag the scene to orbit, Shift-drag to pan and scroll to zoom. Drag the title to move the window or its corner to resize. With controls hidden, Alt-drag to move the window.");
 		hint.setVisible(false);
 		JButton camera = new JButton("Camera controls");
 		camera.setHorizontalAlignment(JButton.LEFT);
@@ -111,7 +114,7 @@ final class WatchPanel extends JPanel
 		tools.add(camera, BorderLayout.WEST);
 		tools.add(window, BorderLayout.CENTER);
 		for (JComponent c : new JComponent[]{file, seek, time, pair(play, restart), pair(back, next), pair(speed, loop),
-			death, hits, damage, creator,
+			death, hits, damage, creator, restore,
 			effects, gameRow, mute, voiceRow, delayRow, reset, tools, hint})
 		{
 			c.setAlignmentX(LEFT_ALIGNMENT);
@@ -195,6 +198,7 @@ final class WatchPanel extends JPanel
 		hits.setSelected(showHits);
 		hits.setEnabled(!clean);
 		creator.setSelected(clean);
+		restore.setVisible(clean && creator.isVisible());
 		// Reserve the same line between hits so the controls below never jump while playing.
 		String readout = hit.isEmpty() ? "No recent hit on you" : hit;
 		if (!readout.equals(damage.getText())) damage.setText(readout);
@@ -232,6 +236,7 @@ final class WatchPanel extends JPanel
 		next.setEnabled(play.isEnabled() && elapsed < total);
 		death.setEnabled(play.isEnabled());
 		creator.setVisible(state == View.WINDOW);
+		restore.setVisible(state == View.WINDOW && creator.isSelected());
 		restart.setEnabled(!loading);
 		seek.setEnabled(!loading);
 		speed.setEnabled(!loading);
@@ -263,7 +268,7 @@ final class WatchPanel extends JPanel
 		JLabel label = new JLabel(name);
 		label.setLabelFor(slider);
 		boolean timing = slider.getMinimum() < 0;
-		JLabel value = new JLabel(timing ? "−1000 ms" : "100%", JLabel.RIGHT);
+		JLabel value = new JLabel(timing ? "+1000 ms" : "100%", JLabel.RIGHT);
 		value.setPreferredSize(value.getPreferredSize());
 		slider.setOpaque(false);
 		slider.setPreferredSize(new Dimension(76, slider.getPreferredSize().height));

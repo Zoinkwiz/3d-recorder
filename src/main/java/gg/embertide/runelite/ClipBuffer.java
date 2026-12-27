@@ -22,6 +22,8 @@ final class ClipBuffer implements Recorder
 	static final int MAX_ROWS = 60_000;
 	/** Rows that wait before the worker packs them: a second or two of play. */
 	static final int BATCH = 64;
+	/** Also flush busy scenes early, reducing how much a save must pack on the client thread. */
+	private static final int BATCH_SAMPLES = 4096;
 
 	private final Gson gson;
 	private final Executor worker;
@@ -33,7 +35,7 @@ final class ClipBuffer implements Recorder
 	/** Rows not yet packed, oldest first. */
 	private List<JsonObject> fresh = new ArrayList<>();
 	private boolean packQueued;
-	private int count;
+	private int count, freshSamples;
 	private final Consumer<JsonObject> watcher;
 	private State state = State.IDLE;
 	private Recorder file;
@@ -83,7 +85,8 @@ final class ClipBuffer implements Recorder
 				if (state != State.READY || (count >= MAX_ROWS && !control)) { return false; }
 				fresh.add(record);
 				count++;
-				pack = !packQueued && fresh.size() >= BATCH;
+				if (!packQueued) { freshSamples += motionSamples(record); }
+				pack = !packQueued && (fresh.size() >= BATCH || freshSamples >= BATCH_SAMPLES);
 				packQueued |= pack;
 			}
 		}
@@ -91,6 +94,15 @@ final class ClipBuffer implements Recorder
 		if (pack) { startPacking(); }
 		if (watcher != null) { watcher.accept(record); }
 		return true;
+	}
+
+	private static int motionSamples(JsonObject record)
+	{
+		if (!record.has("type") || !record.get("type").isJsonPrimitive()
+			|| !RowTypes.MOTION.equals(record.get("type").getAsString())
+			|| !record.has("payload") || !record.get("payload").isJsonObject()) { return 0; }
+		JsonObject payload = record.getAsJsonObject("payload");
+		return payload.has("samples") && payload.get("samples").isJsonArray() ? payload.getAsJsonArray("samples").size() : 0;
 	}
 
 	private void startPacking()
@@ -116,6 +128,7 @@ final class ClipBuffer implements Recorder
 				packQueued = false;
 				if (file != null || state != State.READY) { return; }
 				batch = fresh;
+				freshSamples = 0;
 				fresh = new ArrayList<>();
 			}
 			try

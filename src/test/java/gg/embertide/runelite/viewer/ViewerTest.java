@@ -291,14 +291,14 @@ public class ViewerTest
 		SwingUtilities.invokeAndWait(() -> {
 			assertFalse(check(panel, "Show hitsplats").isSelected());
 			check(panel, "Show hitsplats").doClick(0);
-			check(panel, "Creator mode").doClick(0);
+			check(panel, "Hide replay controls").doClick(0);
 		});
 		next();
 		next();
 		assertEquals(before, viewer.controls());
 		SwingUtilities.invokeAndWait(() -> {
 			assertFalse(check(panel, "Show hitsplats").isEnabled());
-			check(panel, "Creator mode").doClick(0);
+			check(panel, "Hide replay controls").doClick(0);
 			button(panel, "+1 tick").doClick(0);
 			button(panel, "+1 tick").doClick(0);
 			button(panel, "+1 tick").doClick(0);
@@ -314,7 +314,9 @@ public class ViewerTest
 			assertTrue(check(panel, "Show hitsplats").isSelected());
 			assertTrue(controls(panel).filter(JLabel.class::isInstance).map(JLabel.class::cast)
 				.anyMatch(label -> label.getText().equals("42 damage · 0 HP")));
-			button(panel, "−1 tick").doClick(0);
+			JButton previous = button(panel, "-1 tick");
+			assertEquals(-1, net.runelite.client.ui.FontManager.getRunescapeFont().canDisplayUpTo(previous.getText()));
+			previous.doClick(0);
 		});
 		next();
 		assertEquals(2.42, viewer.seconds(), 0);

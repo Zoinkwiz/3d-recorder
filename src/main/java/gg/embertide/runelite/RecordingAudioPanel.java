@@ -33,7 +33,7 @@ final class RecordingAudioPanel extends JPanel
 	private final JLabel level = new JLabel();
 	private final JPanel signal = row(meter, level);
 	private final JPanel setup = new JPanel();
-	private final JButton expand = new JButton("Audio");
+	private final JButton expand = new JButton("Audio settings");
 	private final JCheckBox effects = new JCheckBox("Record game effects");
 	private final JCheckBox record = new JCheckBox("Record microphone");
 	private final JComboBox<Microphone.Device> devices = new JComboBox<>();
@@ -61,12 +61,13 @@ final class RecordingAudioPanel extends JPanel
 			button.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ColorScheme.MEDIUM_GRAY_COLOR),
 				BorderFactory.createEmptyBorder(4, 6, 4, 6)));
 		}
-		add(row(state, expand));
-		expand.setToolTipText("Choose a mic, test it or adjust recording settings.");
+		state.setAlignmentX(LEFT_ALIGNMENT);
+		add(state);
+		expand.setToolTipText("<html>Choose and test a microphone,<br>adjust sync or record game effects.</html>");
 		expand.addActionListener(e -> {
 			boolean open = !setup.isVisible();
 			setup.setVisible(open);
-			expand.setText(open ? "Done" : "Audio");
+			expand.setText(open ? "Hide audio settings" : "Audio settings");
 			if (open) { mic.refreshDevices(); }
 			else { plugin.cancelMicTest(); }
 			showSignal();
@@ -78,6 +79,9 @@ final class RecordingAudioPanel extends JPanel
 		level.setPreferredSize(new Dimension(58, level.getFontMetrics(level.getFont()).getHeight()));
 		level.setHorizontalAlignment(JLabel.RIGHT);
 		add(signal);
+		expand.setAlignmentX(LEFT_ALIGNMENT);
+		expand.setMaximumSize(new Dimension(Integer.MAX_VALUE, expand.getPreferredSize().height));
+		add(expand);
 		setup.setLayout(new BoxLayout(setup, BoxLayout.Y_AXIS));
 		setup.setOpaque(false);
 		setup.setAlignmentX(LEFT_ALIGNMENT);
@@ -117,11 +121,11 @@ final class RecordingAudioPanel extends JPanel
 		picker.setMaximumSize(new Dimension(Integer.MAX_VALUE, devices.getPreferredSize().height));
 		setup.add(picker);
 		refresh.addActionListener(e -> mic.refreshDevices());
-		test.setToolTipText("<html>Speak for three seconds and listen back.<br>The test stays on this computer.</html>");
+		test.setToolTipText("<html>Hear the same 16 kHz mono audio<br>used in clips. The test stays local.</html>");
 		test.addActionListener(e -> {
 			if (check.active()) { plugin.cancelMicTest(); }
 			else if (JOptionPane.showConfirmDialog(this,
-				"Speak for three seconds, then listen back.\nThe test stays in memory and is never uploaded.\n"
+				"Speak for three seconds, then listen back.\nThe test audio stays local.\n"
 					+ "Mic audio in recordings and clips pauses during the test.",
 				"Test microphone?", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
 			{
@@ -231,10 +235,11 @@ final class RecordingAudioPanel extends JPanel
 		signal.setVisible(listening);
 		meter.setValue(db);
 		meter.setForeground(db > -3 ? RecordingLight.RED : db < -45 ? ColorScheme.BRAND_ORANGE : new Color(0x67CC99));
-		level.setText(db <= -96 ? "−∞ dB" : db + " dB");
+		level.setText(db <= -96 ? "Silent" : db + " dB");
 		test.setText(check.active() ? "Stop test" : "Test mic (3 s)");
 		String message = check.active() || choice.error().isEmpty() ? check.message() : choice.error();
 		result.setText(message);
+		result.setToolTipText(message.equals(check.message()) ? check.advice() : null);
 		result.setVisible(!message.isEmpty());
 	}
 }

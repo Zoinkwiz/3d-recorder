@@ -12,8 +12,8 @@ import net.runelite.api.WorldView;
  * Always clip: recent play kept in memory, and a clip file saved when something the player ticked happens, whether or
  * not they are recording.
  *
- * Two captures run into memory, started half a period apart and each started again once it is a period old, so one
- * of them always reaches at least `before` seconds back (the period is twice that). A trigger keeps the older one:
+ * Overlapping captures normally start one look-back apart. Long settings need a shorter interval so a full
+ * look-back plus the time after the trigger fits in two minutes. A trigger keeps the oldest suitable capture:
  * what it holds is written to a file and it carries on into that file until `after` seconds past the last trigger,
  * then seals as an ordinary recording with a `clip` header. Each clip is a whole recording that opens on its own,
  * made by the same code that makes every recording. Nothing reaches the disk without a trigger.
@@ -74,8 +74,14 @@ final class ClipBuffers
 	private long pendingNanos = -1;
 	private String lastReason = "";
 	private long lastNanos = Long.MIN_VALUE;
-	private boolean hopping;
+	private volatile boolean hopping;
 	private long hopStartedNanos;
+	/** Playable seconds at the last game tick. The sidebar never walks the client thread's slot list. */
+	private volatile int historyS = -1;
+
+	int historySeconds() { return Math.max(0, historyS); }
+
+	boolean ready() { return !hopping && historyS >= 0; }
 
 	ClipBuffers(LongSupplier nanos, Function<Consumer<JsonObject>, ClipBuffer> buffers, Factory factory,
 		Function<String, Recorder> files, Completed completed)
@@ -87,22 +93,12 @@ final class ClipBuffers
 		this.completed = completed;
 	}
 
-	/** The seconds of a rotation: twice the look-back, never under 20. */
-	static double period(int beforeS)
-	{
-		return Math.max(20, 2.0 * beforeS);
-	}
+	/** Leave two game ticks for rounding the rotation and acting on a trigger. */
+	static final double TICK_MARGIN = 1.2;
 
-	/** True when a capture in memory is old enough to be started again. */
-	static boolean due(double ageS, double periodS)
+	static double spacing(int beforeS, int afterS)
 	{
-		return ageS >= periodS;
-	}
-
-	/** True when a second capture should start beside the only one: once that one is half a period old. */
-	static boolean startSecond(int running, double onlyAgeS, double periodS)
-	{
-		return running == 0 || (running == 1 && onlyAgeS >= periodS / 2);
+		return Math.max(1, Math.min(Math.max(10, beforeS), MAX_CLIP_S - beforeS - afterS - TICK_MARGIN));
 	}
 
 	/** Where a kept clip ends after another trigger at `nowS`: `after` past it, and never past MAX_CLIP_S from its start. */
@@ -196,6 +192,7 @@ final class ClipBuffers
 			else if (!slot.capture.opened() || slot.capture.seconds() >= MAX_CLIP_S) { drop(slot); }
 			else { slot.startedNanos += pause; }
 		}
+		if (slots.isEmpty()) { historyS = -1; }
 		return running();
 	}
 
@@ -229,22 +226,32 @@ final class ClipBuffers
 			return;
 		}
 		takeTrigger(now, afterS);
-		double period = period(beforeS);
+		double interval = spacing(beforeS, afterS);
+		double period = interval + Math.max(10, beforeS);
+		double newestAge = Double.POSITIVE_INFINITY;
+		int active = 0;
 		for (Slot slot : new ArrayList<>(slots))
 		{
+			// Time on the welcome screen is not buffered play.
+			if (!slot.capture.opened()) { slot.startedNanos = now; }
 			double age = (now - slot.startedNanos) / 1e9;
 			if (slot.kept())
 			{
 				if (now >= slot.keepUntilNanos || !slot.capture.recording()) { seal(slot, "clip"); }
 			}
-			else if (slot.capture.exhausted() || due(age, period) || slot.capture.seconds() >= MAX_CLIP_S)
+			else if (slot.capture.exhausted() || slot.capture.seconds() >= MAX_CLIP_S
+				|| (age >= period && hasReplacement(slot, now, beforeS)))
 			{
 				drop(slot);
 			}
+			else
+			{
+				newestAge = Math.min(newestAge, age);
+				active++;
+			}
 		}
-		List<Slot> open = unkept();
-		double onlyAge = open.size() == 1 ? (now - open.get(0).startedNanos) / 1e9 : 0;
-		if (startSecond(open.size(), onlyAge, period))
+		// At the longest settings (60 before and 30 after), up to four windows overlap.
+		if (active < 4 && newestAge >= interval)
 		{
 			ClipBuffer buffer = buffers.apply(this::watch);
 			OsrsCapture capture = factory.make(buffer);
@@ -253,10 +260,16 @@ final class ClipBuffers
 		for (Slot slot : new ArrayList<>(slots))
 		{
 			if (!slot.capture.recording()) { continue; }
+			double age = (now - slot.startedNanos) / 1e9;
+			double remaining = slot.kept() ? (slot.keepUntilNanos - now) / 1e9
+				: Math.max(0, period - age) + afterS;
+			slot.capture.coverClip(remaining + TICK_MARGIN);
 			boolean opening = slot.rediscover;
 			if (slot.capture.tick(slot.rediscover)) { slot.rediscover = false; }
 			if (opening) { slot.capture.clientTick(); }
 		}
+		Slot available = source(afterS);
+		historyS = available == null ? -1 : (int) Math.max(0, (now - available.startedNanos) / 1e9);
 		if (!wanted.plugins || !running()) { pluginRequests = null; }
 		else if (pluginRequests == null) { pluginRequests = new PluginClipRequests(); }
 	}
@@ -280,6 +293,7 @@ final class ClipBuffers
 	void stop(String why)
 	{
 		pluginRequests = null;
+		historyS = -1;
 		hopping = false;
 		if (pending != null) { completed.accept(pending, null, null); }
 		pending = null;
@@ -307,11 +321,7 @@ final class ClipBuffers
 				return;
 			}
 		}
-		Slot oldest = null;
-		for (Slot slot : unkept())
-		{
-			if (slot.capture.opened() && (oldest == null || slot.startedNanos < oldest.startedNanos)) { oldest = slot; }
-		}
+		Slot oldest = source(afterS);
 		if (oldest == null)
 		{
 			completed.accept(trigger, null, null);
@@ -335,11 +345,27 @@ final class ClipBuffers
 		oldest.trigger = trigger;
 	}
 
-	private List<Slot> unkept()
+	private boolean hasReplacement(Slot current, long now, int beforeS)
 	{
-		List<Slot> open = new ArrayList<>();
-		for (Slot slot : slots) { if (!slot.kept()) { open.add(slot); } }
-		return open;
+		for (Slot slot : slots)
+		{
+			if (!slot.kept() && slot.startedNanos > current.startedNanos && slot.capture.opened()
+				&& (now - slot.startedNanos) / 1e9 >= beforeS) { return true; }
+		}
+		return false;
+	}
+
+	/** Prefer a window with room for the tail. A long hop may have consumed the oldest one's wall time. */
+	private Slot source(int afterS)
+	{
+		Slot first = null;
+		for (Slot slot : slots)
+		{
+			if (!slot.capture.opened()) { continue; }
+			if (first == null) { first = slot; }
+			if (slot.kept() || slot.capture.seconds() + afterS <= MAX_CLIP_S) { return slot; }
+		}
+		return first;
 	}
 
 	private void seal(Slot slot, String why)

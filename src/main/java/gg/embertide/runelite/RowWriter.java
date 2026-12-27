@@ -2,6 +2,8 @@ package gg.embertide.runelite;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
+import com.google.gson.stream.JsonWriter;
+import java.io.IOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -19,6 +21,21 @@ final class RowWriter extends Writer
 	{
 		count = 0;
 		gson.toJson(row, this);
+		return finish();
+	}
+
+	/** Match the writer configuration Gson uses for a JsonElement, including its number handling. */
+	JsonWriter begin(Gson gson) throws IOException
+	{
+		count = 0;
+		JsonWriter writer = gson.newJsonWriter(this);
+		writer.setLenient(true);
+		writer.setHtmlSafe(gson.htmlSafe());
+		return writer;
+	}
+
+	byte[] finish()
+	{
 		write('\n');
 		byte[] line = ascii();
 		if (line == null) { line = new String(buffer, 0, count).getBytes(StandardCharsets.UTF_8); }

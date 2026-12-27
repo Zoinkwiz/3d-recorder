@@ -15,14 +15,15 @@ If you'd like to edit a recording, you can open it in
 ## How to make a clip
 
 1. Install the plugin and log in. [Always clip](#always-clip) saves your
-   deaths by default. If you turn off every trigger and plugin requests,
-   tick **Manual clip buffer** on the **Record** tab before you play.
-   You can save clips without recording the whole session.
+   deaths by default. **Save clip** is ready even if you turn off all
+   automatic triggers. You can save clips without recording the whole session.
 2. When something happens, press **Save clip** on the **Record** tab or use
    **Clip that hotkey** if you've set one. The times below the button show
-   how much play the clip covers before and after you press it. Change
+   the available history and how long the clip will continue. Change
    **Seconds before** and **Seconds after** under **Always clip** in the
-   plugin settings.
+   plugin settings. Hover over **Save clip** to see your shortcut or
+   where to set it. **Buffering** means the recorder is keeping recent
+   play in memory while full-session recording is off.
 3. Click **Watch replay** in the saved clip's chat message, or find the
    clip under **Recent clips**. Press **Watch** to replay it in
    RuneLite or **Upload** to [share a link](#privacy). The list shows the
@@ -35,7 +36,10 @@ To hide one clip, choose **… → Remove from list** on **Record** or press
 unpinned clips on both tabs, including earlier clips. Pending uploads and
 confirmation prompts stay visible. **Restore** brings the cleared clips back.
 
-Clearing keeps your files and share links. You can still find a file under
+Clearing keeps your files and share links. To remove a file permanently
+instead, choose **… → Delete local…** on its **Record** card. Check the
+selected path, then choose **Delete file** or **Keep file**. Shared links
+stay active. You can still find a hidden file under
 **Watch → Open recording…**. The upload hotkey still targets your newest clip.
 
 ## Record a whole session
@@ -75,7 +79,7 @@ effects use the recorded player's position for range. Volume and distance
 can sound different from the original game. Music, desktop audio and other
 apps aren't captured.
 
-Open **Record → Audio** to choose an input or use **System default**.
+Open **Record → Audio settings** to choose an input or use **System default**.
 **Refresh** looks for new devices. Your choice stays on this computer.
 If two inputs have identical device descriptions, set the one you want
 as the system default.
@@ -85,6 +89,12 @@ panel prompts you. The meter should move as you speak. The plugin plays
 your voice back once and discards the test. You can do this even with
 **Record microphone** off. Mic capture in recordings and clips pauses
 for the test. Press **Stop test** or leave the tab to cancel.
+
+After playback, hover over the test result for advice on silence, quiet
+audio or possible distortion. **Mic level OK** checks volume only.
+For a comparison, use the same microphone and headphones in another
+recording app, then listen to a clip at 1× with voice at 100% and game
+effects off. The test plays the same 16 kHz mono input used for clips.
 
 **Record microphone** is off by default. Turn it on to save your chosen
 input inside local `.e4d` recordings and clips. Allow RuneLite to use
@@ -119,7 +129,7 @@ to 0 ms without changing the mute or game effects checkboxes. These
 Watch controls affect your current review session only.
 
 To apply a correction to new recordings and clip buffers, set **Mic
-shift (ms)** under **Record → Audio**. You can shift voice up to one
+shift (ms)** under **Record → Audio settings**. You can shift voice up to one
 second either way. The adjustment is part of the file and applies on
 the website too if you include voice. A buffer already running keeps
 its previous setting. Use 0 to remove the adjustment for new files.
@@ -208,16 +218,16 @@ hit to your character, or before the death itself when the hit is missing.
 Other clips start at the beginning. Use **Review death** on the **Watch**
 tab to play that lead-up again, or **Restart** to see the whole clip.
 
-- **−1 tick** and **+1 tick** pause and move to the previous or next
+- **-1 tick** and **+1 tick** pause and move to the previous or next
   recorded game tick. For older recordings without enough tick samples,
   each step moves 0.6 seconds.
 - **Show hitsplats** displays the recorded amounts above characters in
   a local replay. The panel shows incoming damage and your recorded HP
   when available. This is off by default and unavailable for party
   replays. The numbers come from the saved file.
-- **Creator mode** hides the floating window's title, controls, notices
+- **Hide replay controls** hides the floating window's title, controls, notices
   and hitsplats. The camera gestures still work. Alt-drag the scene to
-  move it. Double-click the scene or untick **Creator mode** to bring
+  move it. Double-click the scene or untick **Hide replay controls** to bring
   the controls back.
 
 ### Watch with your RuneLite party
@@ -323,17 +333,25 @@ choose, level-ups, pets, collection log slots and boss kills. Only deaths
 are on by default. Any active trigger or **Allow clips from other plugins**
 also keeps **Save clip** and **Clip that hotkey** ready.
 
-For **manual clips only**, turn off the triggers and plugin requests, then
-tick **Manual clip buffer** under **Always clip** or on the **Record** tab.
-It is off by default. The tab shows this option when nothing else keeps
-the buffer running. Untick it to stop buffering and finish any clip in
-progress. If **Record microphone** is on, the buffer also keeps listening
+For **manual clips only**, turn off the triggers and plugin requests.
+**Manual clip buffer** is on by default. You can turn it off under
+**Always clip** or on the **Record** tab when no triggers are active.
+Turning off both manual buffering and all triggers stops buffering and
+finishes any clip in progress. If **Record microphone** is on, the buffer keeps listening
 between clips. Turn off **Record microphone** to capture gameplay alone.
 
 The buffer keeps recent play in memory using your recording settings. It
 starts collecting play when enabled and writes a clip only when requested
 or triggered. **Seconds before** and **Seconds after** default to 20 and
-5 seconds. Studio opens the file like any recording. Turn off
+5 seconds. The time shown under **Save clip** grows as you play and
+can exceed **Seconds before** while two windows overlap. Hover over it to
+see your requested history. A fresh login or another recent save can
+leave less history available.
+
+In a very busy scene, clips keep tracking your movement every client
+tick and spread extra position updates for nearby actors across ticks
+to keep room for the whole clip. Replays interpolate between updates.
+Studio opens the file like any recording. Turn off
 **Tell me in chat** to hide the saved file message.
 
 After a world hop on the same account, you can save a clip that includes play
@@ -663,6 +681,15 @@ plugin folder. Subfolders there are remembered across restarts.
 For a folder outside the plugin directory, select it again each time
 you start RuneLite. Pins for those files last for the current session.
 Device settings and link credentials stay in the plugin folder.
+
+Desktop Studio checks the default folder and remembers up to eight recent
+subfolders it has seen you select. For external folders, open **Settings →
+Recording → RuneLite recording folders → Add folder** in desktop Studio.
+It remembers up to eight folders on this computer. **Forget** stops
+watching that folder and leaves the files and imported recordings intact.
+Automatic imports and account backups omit the recorder’s microphone track.
+The original file keeps it. In browser Studio, drag in the `.e4d` file or
+choose **Open a file**.
 
 **Watch → Open recording…** shows each finished file's size and how
 much space the recordings in the selected folder use. Select a file to
