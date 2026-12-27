@@ -490,8 +490,9 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(keyName = "clipShareScreen", name = "", description = "")
 	void setClipShareScreen(boolean include);
 
-	@ConfigItem(keyName = "clipBefore", name = "Seconds before", description = "Seconds of play to keep before the event.", position = 8, section = CLIPS)
-	@Range(min = 5, max = 60)
+	@ConfigItem(keyName = "clipBefore", name = "Seconds before", position = 8, section = CLIPS,
+		description = "Keep up to 600 seconds (10 minutes) in memory.<br>Busy scenes may shorten the available time.")
+	@Range(min = 5, max = 600)
 	default int clipBefore()
 	{
 		return 20;

@@ -1142,4 +1142,154 @@ public class WorldHopTest
 		assertEquals(2, plugin.panelState().saved.size());
 		assertTrue(plugin.panelState().canClip);
 	}
+
+	private void checkWindow(ByteArrayOutputStream bytes, double before, double duration) throws IOException
+	{
+		List<JsonObject> saved = rows(bytes);
+		assertEquals(before, saved.get(0).getAsJsonObject("clip").get("at_s").getAsDouble(), 0.001);
+		assertEquals(duration, saved.get(saved.size() - 1).get("elapsed_s").getAsDouble(), 0.001);
+		assertEquals(1, count(saved, "mccr.capture_start"));
+		assertEquals(1, count(saved, "mccr.capture_end"));
+		assertEquals(0, saved.stream().filter(r -> RowTypes.POSITION.equals(r.get("type").getAsString()))
+			.findFirst().orElseThrow().get("elapsed_s").getAsDouble(), 0.001);
+		gg.embertide.runelite.viewer.ClipReadback.check(bytes.toByteArray(), duration);
+	}
+
+	@Test
+	public void tenMinutesBeforeHotkeyWithFullTailAndNoBackgroundFile() throws Exception
+	{
+		when(config.clipBefore()).thenReturn(600);
+		for (int at = 1; at <= 605; at++) { tick(at); }
+		assertEquals(0, file.size());
+		Field key = EmbertidePlugin.class.getDeclaredField("clipKey");
+		key.setAccessible(true);
+		((HotkeyListener) key.get(plugin)).hotkeyPressed();
+		tick(609);
+		assertEquals(0, file.size());
+		tick(610);
+		checkWindow(file, 600, 605);
+		assertEquals(1, count(rows(), "osrs.clip_mark"));
+	}
+
+	@Test
+	public void warmupAndOverlappingRequestsDoNotConsumeTheRollingHistory() throws Exception
+	{
+		ByteArrayOutputStream second = new ByteArrayOutputStream();
+		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(file, second);
+		when(config.clipBefore()).thenReturn(60);
+		tick(1);
+		tick(7);
+		assertEquals(6, plugin.panelState().clipAvailable);
+		plugin.clipThat();
+		tick(10);
+		plugin.clipThat();
+		tick(15);
+		checkWindow(file, 6, 14);
+		for (int at = 16; at <= 121; at++) { tick(at); }
+		plugin.clipThat();
+		tick(126);
+		checkWindow(second, 60, 65);
+		assertEquals(1, count(rows(second), "osrs.clip_mark"));
+		assertEquals(2, plugin.panelState().clips.size());
+	}
+
+	@Test
+	public void longWindowCountsPlayAcrossHopsAndForgetsThePreviousAccount() throws Exception
+	{
+		when(config.clipBefore()).thenReturn(60);
+		for (int at = 1; at <= 42; at++) { tick(at); }
+		state(GameState.HOPPING);
+		seconds = 52;
+		when(client.getWorld()).thenReturn(302);
+		state(GameState.LOGGED_IN);
+		for (int at = 52; at <= 80; at++) { tick(at); }
+		plugin.clipThat();
+		tick(85);
+		checkWindow(file, 70, 75);
+		assertTrue(count(rows(), RowTypes.SCENE) >= 1);
+		state(GameState.HOPPING);
+		when(client.getAccountHash()).thenReturn(43L);
+		state(GameState.LOGGED_IN);
+		tick(86);
+		assertEquals(0, plugin.panelState().clipAvailable);
+	}
+
+	@Test
+	public void aClipStartingAfterAHopOpensInTheNewWorld() throws Exception
+	{
+		when(config.clipBefore()).thenReturn(60);
+		tick(1);
+		tick(3);
+		state(GameState.HOPPING);
+		seconds = 7;
+		when(client.getWorld()).thenReturn(302);
+		state(GameState.LOGGED_IN);
+		for (int at = 7; at <= 80; at++) { tick(at); }
+		plugin.clipThat();
+		tick(85);
+		checkWindow(file, 60, 65);
+		List<JsonObject> saved = rows();
+		assertEquals(302, saved.get(0).getAsJsonObject("world").get("world_number").getAsInt());
+		assertTrue(saved.stream().noneMatch(r -> RowTypes.SCENE.equals(r.get("type").getAsString())
+			&& r.get("elapsed_s").getAsDouble() == 0));
+	}
+
+	@Test
+	public void rollingAudioIsCutAtTheClipStartButNotAtTheNextCheckpoint() throws Exception
+	{
+		when(config.clipBefore()).thenReturn(60);
+		when(config.recordMicrophone()).thenReturn(true);
+		Field field = EmbertidePlugin.class.getDeclaredField("clips");
+		field.setAccessible(true);
+		ClipBuffers buffers = (ClipBuffers) field.get(plugin);
+		tick(1);
+		tick(10);
+		byte[] pcm = new byte[Microphone.BYTES];
+		buffers.each(c -> c.microphone(new Microphone.Block(9_950_000_000L, pcm)));
+		tick(61);
+		buffers.each(c -> c.microphone(new Microphone.Block(60_950_000_000L, pcm)));
+		tick(70);
+		plugin.clipThat();
+		tick(75);
+		checkWindow(file, 60, 65);
+		List<JsonObject> audio = payloads(rows(), RowTypes.MICROPHONE);
+		assertEquals(2, audio.size());
+		assertEquals(0, audio.get(0).get("start_s").getAsDouble(), 0.001);
+		assertEquals(pcm.length / 2, Base64.getDecoder().decode(audio.get(0).get("pcm16le").getAsString()).length);
+		assertEquals(50.95, audio.get(1).get("start_s").getAsDouble(), 0.001);
+		assertEquals(pcm.length, Base64.getDecoder().decode(audio.get(1).get("pcm16le").getAsString()).length);
+	}
+
+	@Test
+	public void crowdedHistoryEvictsOldestCompleteMinutesAndKeepsTheTail() throws Exception
+	{
+		// A large motion budget should shorten history, leaving a self-contained playable file.
+		List<ClipHistory> parts = new ArrayList<>();
+		List<ClipBuffers.Saved> result = new ArrayList<>();
+		LongClips rolling = new LongClips(gson, Runnable::run, Runnable::run, (recorder, names) ->
+		{
+			parts.add((ClipHistory) recorder);
+			OsrsCapture capture = new OsrsCapture(client, recorder, config, "osrs:surface", "local", 301,
+				"test", 1, names, 120);
+			capture.session().clock(plugin.nanos, java.time.Instant::now);
+			capture.start();
+			return capture;
+		}, tag -> new MccrFileRecorder(gson, folder, () -> "test", Runnable::run), row -> {},
+			(trigger, target, saved) -> result.add(saved), new ArrayList<>());
+		for (int at = 0; at <= 180; at++)
+		{
+			seconds = at;
+			rolling.tick(plugin.nanos.getAsLong(), 600, 5, 600);
+			if (at % 60 == 0) { parts.get(parts.size() - 1).samples = 100_000; }
+		}
+		seconds = 190;
+		rolling.tick(plugin.nanos.getAsLong(), 600, 5, 600);
+		assertEquals(70, rolling.available());
+		assertEquals(0, file.size());
+		rolling.queue(new ClipTriggers.Trigger("clip_key", "Save"), plugin.nanos.getAsLong());
+		seconds = 195;
+		rolling.tick(plugin.nanos.getAsLong(), 600, 5, 600);
+		assertEquals(75, result.get(0).seconds, 0.01);
+		checkWindow(file, 70, 75);
+	}
 }
