@@ -95,12 +95,13 @@ final class FloatingPlayer
 					back = new BufferedImage(ReplayRaster.WIDTH, ReplayRaster.HEIGHT, BufferedImage.TYPE_INT_RGB);
 				}
 				frame.render(raster, back);
+				for (ReplayHit.Marker hit : frame.hits) hit.project(raster);
 				// Keep the private back buffer if the user scrubbed while this frame was drawing.
 				synchronized (overlay)
 				{
 					if (version == seekVersion)
 					{
-						back = overlay.display(token, back, frame.actors.isEmpty() ? "Waiting for actor models…" : "");
+						back = overlay.display(token, back, frame.actors.isEmpty() ? "Waiting for actor models…" : "", frame.hits);
 					}
 				}
 			}

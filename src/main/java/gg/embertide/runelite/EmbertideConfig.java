@@ -12,16 +12,24 @@ public interface EmbertideConfig extends Config
 {
 	String GROUP = "embertide";
 
-	@ConfigSection(name = "Always clip", description = "Save a short clip of each of these, whether or not you are recording. Recent play is kept in memory and only saved when one happens.", position = 8)
+	// RuneLite wraps each title and description in HTML. Use <br> in tooltips and plain newlines in warnings.
+	@ConfigSection(name = "Always clip",
+		description = "Keep recent play in memory, even when<br>"
+			+ "you aren't recording. Save a clip for<br>"
+			+ "each event you select.", position = 8)
 	String CLIPS = "clips";
 
-	@ConfigSection(name = "Boss fights", description = "Mark your boss fights in the recording, or record only them.", position = 9)
+	@ConfigSection(name = "Boss fights",
+		description = "Mark boss fights in a longer recording<br>"
+			+ "or record just the fights.", position = 9)
 	String FIGHTS = "fights";
 
 	@ConfigItem(
 		keyName = "captureRadius",
 		name = "Ground radius",
-		description = "How many tiles around you the ground is recorded for the block view. Bigger means bigger files.",
+		description = "Set how many tiles of ground to save<br>"
+			+ "around you for the block view.<br>"
+			+ "A wider area makes larger files.",
 		position = 1
 	)
 	@Range(min = 4, max = 26)
@@ -33,7 +41,7 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "trackNpcs",
 		name = "Record NPCs",
-		description = "Record NPCs: where they go, what they look like and their fights.",
+		description = "Save how NPCs look, move and fight.",
 		position = 2
 	)
 	default boolean trackNpcs()
@@ -44,7 +52,9 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "trackPlayers",
 		name = "Record other players",
-		description = "Record other players as unnamed figures: where they go, what they wear and their fights. Their names are read only to tell them apart and are never saved.",
+		description = "Save other players' moves, gear and fights.<br>"
+			+ "Names help tell players apart and are<br>"
+			+ "never saved.",
 		position = 3
 	)
 	default boolean trackPlayers()
@@ -66,7 +76,9 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "recordOwnChat",
 		name = "Record your public chat",
-		description = "Record your own public chat. The sender of each public message is checked to find yours; other players' chat is never saved, and private, clan and friends chat are never read.",
+		description = "The recorder checks who sent each public<br>"
+			+ "message and saves only yours. It never<br>"
+			+ "reads private, clan or friends chat.",
 		position = 5
 	)
 	default boolean recordOwnChat()
@@ -77,7 +89,8 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "recordMoments",
 		name = "Record drops and milestones",
-		description = "Record your loot and milestones like kill counts, pets, collection log slots and quests, so Studio can find your best moments.",
+		description = "Mark drops, kills, pets, collection log<br>"
+			+ "slots and quests so Studio can find them.",
 		position = 6
 	)
 	default boolean recordMoments()
@@ -88,10 +101,13 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "recordInterface",
 		name = "Record the game interface",
-		description = "Also record what your interface shows, so Studio can draw it: your inventory and worn items, active prayers and spellbook, "
-			+ "the interface layout, every interface you open (the bank, shops, dialogues and the rest), and the chatbox's game messages, NPC dialogue "
-			+ "and your own public chat. Other players' names and chat, private, clan and friends chat, what you type, and the bank PIN and login screens "
-			+ "are never recorded. Off until you turn it on.",
+		description = "Save inventory, gear, prayers, spellbook,<br>"
+			+ "layout and open windows, including your<br>"
+			+ "bank. Save game messages, NPC dialogue<br>"
+			+ "and your public chat if enabled.<br>"
+			+ "Exclude other players' names and chat,<br>"
+			+ "private, clan and friends chat, typing,<br>"
+			+ "bank PIN and login screens.",
 		position = 7
 	)
 	default boolean recordInterface()
@@ -102,8 +118,10 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "recordClicks",
 		name = "Record your clicks",
-		description = "Also record each menu option you choose: what it was, on what, where you clicked on the game screen, and the game tick, "
-			+ "so Studio can show your clicks. Never what you type, other players' names, or anything while the bank PIN is open. Off until you turn it on.",
+		description = "Save menu choices, targets, click positions<br>"
+			+ "and game ticks for Studio. Skip typing,<br>"
+			+ "other players' names and all clicks while<br>"
+			+ "the bank PIN screen is open.",
 		position = 7
 	)
 	default boolean recordClicks()
@@ -111,10 +129,52 @@ public interface EmbertideConfig extends Config
 		return false;
 	}
 
+	@ConfigItem(keyName = "recordGameSounds", name = "Record game effects", position = 7,
+		description = "Save sound effect IDs and timing for<br>"
+			+ "playback from RuneLite's cache.<br>"
+			+ "Music and desktop audio are excluded.")
+	default boolean recordGameSounds()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "recordGameSounds", name = "", description = "")
+	void setRecordGameSounds(boolean enabled);
+
+	String MIC_WARNING = "Your microphone can pick up nearby conversations. Get permission before recording others.\n"
+		+ "Always clip listens while you play, even after you stop a full recording. Death clips are on by default.\n"
+		+ "Anyone with the original recording file can hear it. Turn this setting off to stop listening.";
+
+	@ConfigItem(keyName = "recordMicrophone", name = "Record microphone", position = 7,
+		description = "Record your chosen mic in sessions and<br>"
+			+ "clips. With Always clip on, it listens<br>"
+			+ "between clips. Watch for the MIC light.<br>"
+			+ "Select or test a mic on the Record tab.<br>"
+			+ "Uploads exclude your mic by default.",
+		warning = MIC_WARNING)
+	default boolean recordMicrophone()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "recordMicrophone", name = "", description = "")
+	void setRecordMicrophone(boolean enabled);
+
+	@ConfigItem(keyName = "micTiming", name = "Microphone timing (ms)", position = 7,
+		description = "Shift voice in new recordings and clip<br>"
+			+ "buffers. Negative moves it earlier,<br>"
+			+ "positive later. Use 0 for no shift.")
+	@Range(min = -1000, max = 1000)
+	default int micTiming() { return 0; }
+
+	@ConfigItem(keyName = "micTiming", name = "", description = "")
+	void setMicTiming(int milliseconds);
+
 	@ConfigItem(
 		keyName = "recordOnLogin",
 		name = "Record when you log in",
-		description = "Start recording every time you log in. When off, press Start recording in the side panel.",
+		description = "Start recording at each login. When off,<br>"
+			+ "use Start recording in the side panel.",
 		position = 8
 	)
 	default boolean recordOnLogin()
@@ -136,12 +196,13 @@ public interface EmbertideConfig extends Config
 	String PARTY_GUIDE = RECORDING_GUIDE + "#sharing-with-party";
 	String UPLOAD_WARNING = "Uploading sends your clip, its title, filename and your IP address to embertide.gg. "
 		+ "RuneLite does not run this site. Anyone with the link can watch your gameplay and see your character name "
-		+ "and any public chat you recorded.";
+		+ "and any public chat you recorded. Chat apps can cache the clip thumbnail.";
 
 	/** Said before connecting, unless the player has already agreed to an upload. */
 	String CONNECT_WARNING = "Connecting sends your IP address to embertide.gg and links this game to your account. "
 		+ "RuneLite does not run this site. Clips you upload are saved to your account. Anyone with a clip link "
-		+ "can watch your gameplay and see your character name and any public chat you recorded.";
+		+ "can watch your gameplay and see your character name and any public chat you recorded. "
+		+ "Chat apps can cache the clip thumbnail.";
 
 	/** Set once the player has agreed to an upload or to connecting, after reading UPLOAD_WARNING or CONNECT_WARNING. */
 	@ConfigItem(keyName = "clipShareAgreed", name = "Upload agreed", description = "", hidden = true)
@@ -166,7 +227,7 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "recordHotkey",
 		name = "Start or stop hotkey",
-		description = "A key that starts or stops recording, like the side panel's button.",
+		description = "Start or stop a session recording.",
 		position = 8
 	)
 	default Keybind recordHotkey()
@@ -177,7 +238,8 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "clipHotkey",
 		name = "Clip that hotkey",
-		description = "A key that marks the last moments as a clip while you record, so Studio finds it first.",
+		description = "Mark recent play in a recording for Studio.<br>"
+			+ "With Always clip on, save a clip file too.",
 		position = 8
 	)
 	default Keybind clipHotkey()
@@ -188,7 +250,9 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "clipShareHotkey",
 		name = "Upload last clip hotkey",
-		description = "Upload your newest clip to embertide.gg and copy its link. If the link still works, just copy it.",
+		description = "Upload the latest clip to embertide.gg<br>"
+			+ "and copy its link. Reuse an existing link<br>"
+			+ "if it still works.",
 		position = 8
 	)
 	default Keybind clipShareHotkey()
@@ -199,7 +263,8 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "clipSeconds",
 		name = "Clip reaches back",
-		description = "How many seconds before you press Clip that hotkey the clip starts.",
+		description = "Set how many seconds the hotkey marks<br>"
+			+ "in a session recording.",
 		position = 8
 	)
 	@Range(min = 5, max = 300)
@@ -211,7 +276,9 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "chunkMinutes",
 		name = "Minutes per file",
-		description = "Long sessions are saved as one file per this many minutes. Studio shows them as one recording.",
+		description = "Split longer recordings into files of up<br>"
+			+ "to this many minutes. Studio shows the<br>"
+			+ "parts as one recording.",
 		position = 9
 	)
 	@Range(min = 1, max = 20)
@@ -223,7 +290,8 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "openStudioOnLogout",
 		name = "Open Studio when you log out",
-		description = "Open Studio in your browser when you log out, ready for you to drag your recording in.",
+		description = "Open Studio in your browser at logout.<br>"
+			+ "Drag in your recording to edit it.",
 		position = 10
 	)
 	default boolean openStudioOnLogout()
@@ -234,7 +302,9 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(
 		keyName = "recordingLight",
 		name = "Show a recording light",
-		description = "Show a small red light and REC on the game screen while recording. Hold Alt to drag it somewhere else.",
+		description = "Show a red REC light during recordings.<br>"
+			+ "Hold Alt to drag it. The MIC light stays<br>"
+			+ "visible while the microphone is active.",
 		position = 10
 	)
 	default boolean recordingLight()
@@ -242,34 +312,54 @@ public interface EmbertideConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "fightNames", name = "Boss names", description = "NPC names, separated by commas, for example Zulrah, Vorkath. "
-		+ "Each fight with one of them is marked in the recording, so Studio can jump to it.", position = 1, section = FIGHTS)
+	@ConfigItem(keyName = "fightNames", name = "Boss names",
+		description = "Separate boss names with commas,<br>"
+			+ "for example Zulrah, Vorkath. Studio can<br>"
+			+ "jump to each marked fight.", position = 1, section = FIGHTS)
 	default String fightNames()
 	{
 		return "";
 	}
 
-	@ConfigItem(keyName = "fightsOnly", name = "Record only these fights", description = "Record only while one of the bosses above is near, "
-		+ "and for 30 seconds after it is gone. Each attempt is its own recording, named after the boss, and stops after 30 minutes at most.",
+	@ConfigItem(keyName = "fightsOnly", name = "Record only these fights",
+		description = "Start when a listed boss is nearby.<br>"
+			+ "Stop 30 seconds after it leaves or after<br>"
+			+ "30 minutes. Save each attempt as a<br>"
+			+ "separate recording named for the boss.",
 		position = 2, section = FIGHTS)
 	default boolean fightsOnly()
 	{
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipDeaths", name = "Your deaths", description = "Save a clip each time you die, with the hits that led to it.", position = 1, section = CLIPS)
+	@ConfigItem(keyName = "clipDeaths", name = "Your deaths", description = "Save each death and the hits before it.", position = 1, section = CLIPS)
 	default boolean clipDeaths()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "clipDrops", name = "Big drops", description = "Save a clip of each drop worth at least the amount below. Needs Record drops and milestones.", position = 2, section = CLIPS)
+	@ConfigItem(keyName = "clipManual", name = "Manual clip buffer", position = 0, section = CLIPS,
+		description = "Keep recent play in memory for manual<br>"
+			+ "clips. This includes your mic if enabled.")
+	default boolean clipManual()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "clipManual", name = "", description = "")
+	void setClipManual(boolean enabled);
+
+	@ConfigItem(keyName = "clipDrops", name = "Big drops",
+		description = "Save drops worth at least the amount below.<br>"
+			+ "Requires Record drops and milestones.", position = 2, section = CLIPS)
 	default boolean clipDrops()
 	{
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipDropValue", name = "Drop worth at least", description = "The Grand Exchange value, in coins, a drop needs to be clipped.", position = 3, section = CLIPS)
+	@ConfigItem(keyName = "clipDropValue", name = "Drop worth at least",
+		description = "Set the minimum Grand Exchange value<br>"
+			+ "in coins for a drop to trigger a clip.", position = 3, section = CLIPS)
 	@Range(min = 1)
 	default int clipDropValue()
 	{
@@ -282,20 +372,25 @@ public interface EmbertideConfig extends Config
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipPets", name = "Pets and collection log", description = "Save a clip of each pet and new collection log slot. Needs Record drops and milestones.", position = 5, section = CLIPS)
+	@ConfigItem(keyName = "clipPets", name = "Pets and collection log",
+		description = "Save each pet and new collection log slot.<br>"
+			+ "Requires Record drops and milestones.", position = 5, section = CLIPS)
 	default boolean clipPets()
 	{
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipKills", name = "Boss kills", description = "Save a clip of each boss kill the game counts. Needs Record drops and milestones.", position = 6, section = CLIPS)
+	@ConfigItem(keyName = "clipKills", name = "Boss kills",
+		description = "Save each boss kill the game counts.<br>"
+			+ "Requires Record drops and milestones.", position = 6, section = CLIPS)
 	default boolean clipKills()
 	{
 		return false;
 	}
 
 	@ConfigItem(keyName = "clipPlugins", name = "Allow clips from other plugins", position = 7, section = CLIPS,
-		description = "Let other RuneLite plugins save a clip with your Seconds before and Seconds after settings.",
+		description = "Let any RuneLite plugin request a clip.<br>"
+			+ "Your before and after times still apply.",
 		warning = "Any RuneLite plugin can request a clip and suggest a title and file name.\n"
 			+ "With Upload every clip on, these clips also go to embertide.gg, including the title and file name.\n"
 			+ "Turn on Always ask before uploading to review each upload first.")
@@ -304,17 +399,53 @@ public interface EmbertideConfig extends Config
 		return false;
 	}
 
-	@ConfigItem(keyName = "clipChatMessage", name = "Tell me in chat", description = "Show a local chat message when you save a clip, copy a link or receive a party replay invitation.", position = 10, section = CLIPS)
+	@ConfigItem(keyName = "clipPluginResults", name = "Return clip results to plugins", position = 7, section = CLIPS,
+		description = "All plugins can see the requested clip's<br>"
+			+ "file name and ID, plus its watch link<br>"
+			+ "if you upload it.",
+		warning = "All RuneLite plugins can see the file name, including your character name, and any resulting share link.\n"
+			+ "Other plugins may pass them on. Anyone with the link can watch the clip.\n"
+			+ "Replies do not start uploads or change your upload settings.")
+	default boolean clipPluginResults()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "clipPluginFiles", name = "Let plugins read original clips", position = 7, section = CLIPS,
+		description = "With requests and replies on, all plugins<br>"
+			+ "can copy the original clip for 60 seconds,<br>"
+			+ "including any recorded mic audio.",
+		warning = "Every RuneLite plugin can read and copy the entire original file when any plugin requests it.\n"
+			+ "This includes any recorded microphone audio, interface, clicks and chat, even if excluded from uploads.\n"
+			+ "Plugins can pass copies on. Only enable this if you trust all your installed plugins.")
+	default boolean clipPluginFiles()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "clipChatMessage", name = "Tell me in chat",
+		description = "Click Watch replay in chat to play any<br>"
+			+ "saved clip locally. Also show copied<br>"
+			+ "links and party invitations.", position = 10, section = CLIPS)
 	default boolean clipChatMessage()
 	{
 		return true;
 	}
 
+	@ConfigItem(keyName = "clipThumbnail", name = "Clip thumbnail", position = 15, section = CLIPS,
+		description = "Add a scene image to new upload links.<br>"
+			+ "No interface or chat is shown. Chat apps<br>"
+			+ "may keep the image after a link expires.")
+	default boolean clipThumbnail() { return true; }
+
 	@ConfigItem(keyName = "clipShareEvery", name = "Upload every clip", position = 11, section = CLIPS,
-		description = "Upload each saved clip to embertide.gg and copy its link. Party invitations are separate and always need your confirmation.",
+		description = "Upload saved clips to embertide.gg and<br>"
+			+ "copy their links. Party invites still need<br>"
+			+ "your confirmation.",
 		warning = "When enabled, each saved clip goes to embertide.gg, a site run independently of RuneLite.\n"
 			+ "The site receives your IP address, the clip, its title and filename. Anyone with the link can\n"
 			+ "see your character name, recorded public chat and any interface or clicks you include.\n"
+			+ "Chat apps can keep the clip thumbnail even after the link expires.\n"
 			+ "Learn more at " + SHARING_GUIDE)
 	default boolean clipShareEvery()
 	{
@@ -322,15 +453,18 @@ public interface EmbertideConfig extends Config
 	}
 
 	@ConfigItem(keyName = "clipShareAlwaysAsk", name = "Always ask before uploading", position = 12, section = CLIPS,
-		description = "Wait for your confirmation in the side panel before uploading any clip, even when Upload every clip is on.")
+		description = "Confirm each upload in the side panel,<br>"
+			+ "even with Upload every clip on. Choose<br>"
+			+ "whether to include your mic each time.")
 	default boolean clipShareAlwaysAsk()
 	{
 		return false;
 	}
 
 	@ConfigItem(keyName = "clipShareAsk", name = "Ask about my interface", position = 13, section = CLIPS,
-		description = "Ask whether to share your game interface and clicks if the clip recorded either. "
-			+ "When this is off, use “Include my interface”.")
+		description = "Ask whether to upload recorded windows<br>"
+			+ "and clicks. When you skip this question,<br>"
+			+ "Include my interface sets the default.")
 	default boolean clipShareAsk()
 	{
 		return true;
@@ -340,8 +474,10 @@ public interface EmbertideConfig extends Config
 	void setClipShareAsk(boolean ask);
 
 	@ConfigItem(keyName = "clipShareScreen", name = "Include my interface", position = 14, section = CLIPS,
-		description = "Include your recorded inventory, equipment panel, open windows (including your bank), chatbox and clicks. "
-			+ "This applies to automatic uploads and any other upload without an interface question.")
+		description = "When you skip the interface question,<br>"
+			+ "share inventory, gear, windows (including<br>"
+			+ "your bank), chatbox and clicks. This also<br>"
+			+ "applies to automatic uploads.")
 	default boolean clipShareScreen()
 	{
 		return true;
@@ -350,14 +486,14 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(keyName = "clipShareScreen", name = "", description = "")
 	void setClipShareScreen(boolean include);
 
-	@ConfigItem(keyName = "clipBefore", name = "Seconds before", description = "How much of what led up to it a clip shows.", position = 8, section = CLIPS)
+	@ConfigItem(keyName = "clipBefore", name = "Seconds before", description = "Seconds of play to keep before the event.", position = 8, section = CLIPS)
 	@Range(min = 5, max = 60)
 	default int clipBefore()
 	{
 		return 20;
 	}
 
-	@ConfigItem(keyName = "clipAfter", name = "Seconds after", description = "How much of what came after it a clip shows.", position = 9, section = CLIPS)
+	@ConfigItem(keyName = "clipAfter", name = "Seconds after", description = "Seconds of play to keep after the event.", position = 9, section = CLIPS)
 	@Range(min = 2, max = 30)
 	default int clipAfter()
 	{

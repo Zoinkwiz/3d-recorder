@@ -1,6 +1,7 @@
 package gg.embertide.runelite;
 
 import gg.embertide.runelite.viewer.Viewer;
+import gg.embertide.runelite.viewer.ClipThumbnail;
 import com.google.gson.Gson;
 import com.google.inject.Provides;
 import java.awt.Color;
@@ -10,6 +11,7 @@ import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -32,7 +34,6 @@ import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
-import lombok.AllArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Actor;
@@ -49,6 +50,7 @@ import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.HitsplatApplied;
 import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.events.ProjectileMoved;
 import net.runelite.api.events.SoundEffectPlayed;
 import net.runelite.api.events.AreaSoundEffectPlayed;
@@ -109,13 +111,31 @@ import net.runelite.http.api.loottracker.LootRecordType;
 )
 public class EmbertidePlugin extends Plugin
 {
-	@AllArgsConstructor
+	@RequiredArgsConstructor
 	static final class SavedFile
 	{
 		final String name;
 		final double seconds;
 		/** A clip's title ("Died to Vorkath"); null for a part of a recording. */
 		final String title;
+		final boolean hasMicrophone;
+		/** The actual completed file, even after the player changes destinations. */
+		transient Filepath path;
+		transient volatile boolean hidden;
+		String subfolder;
+
+		SavedFile at(Filepath file)
+		{
+			path = file;
+			return this;
+		}
+		/** Only the first successful upload of a new clip can notify destinations selected at save time. */
+		transient volatile ClipWebhooks.Delivery delivery;
+
+		SavedFile(String name, double seconds, String title)
+		{
+			this(name, seconds, title, false);
+		}
 
 		SavedFile(String name, double seconds)
 		{
@@ -136,9 +156,13 @@ public class EmbertidePlugin extends Plugin
 		final boolean askLoginChoice;
 		/** Always clip: the clips saved since the plugin started, what it saves, and whether Save a clip can save one now. */
 		List<SavedFile> clips = List.of();
+		boolean hasClearedClips;
+		List<ClipLinks.Kept> linksOnly = List.of();
 		/** The local shortcut, or null. A matching session clip retains its own actions. */
 		SavedFile pin;
 		boolean canClip;
+		boolean showManualBuffer, manualBuffer, microphoneEnabled, gameEffectsEnabled, audioReady;
+		int micTiming;
 		/** Seconds a clip keeps before and after what set it off. */
 		int clipBefore, clipAfter;
 		/** The Embertide account this game uploads to: connected, waiting for the browser, and how full it is. */
@@ -172,6 +196,7 @@ public class EmbertidePlugin extends Plugin
 	private ItemManager itemManager;
 	@Inject
 	private ChatMessageManager chatMessageManager;
+	private final ClipChat clipChat = new ClipChat();
 	@Inject
 	private KeyManager keyManager;
 	@Inject
@@ -182,12 +207,21 @@ public class EmbertidePlugin extends Plugin
 	private volatile ClipShare clipShare;
 	/** Each clip's link: being made, ready, expired or failed; the ones made are kept in the clips folder. */
 	private final ClipLinks links = new ClipLinks();
+	/** Guard the interval between approving a local deletion and finishing disk I/O, under links. */
+	private String removingLocal;
 	/** What the service last said about this game's account; null before it was asked. */
 	private volatile ClipShare.Status accountStatus;
 	/** Until when the panel waits for the player to connect in their browser, in milliseconds since 1970. */
 	private volatile long connectingUntil;
 	private final ClipToast toast = new ClipToast(() -> this.nanos.getAsLong());
 	private final RecordingLight light = new RecordingLight(this::lightShown, this::lightLabel);
+	private final Microphone microphone = new Microphone(() -> this.nanos.getAsLong());
+	private final MicrophoneChoice microphoneChoice = new MicrophoneChoice();
+	private final MicrophoneCheck microphoneCheck = new MicrophoneCheck();
+	private Object pendingCheck;
+	private volatile ClipWebhooks webhooks;
+	Consumer<String> clipboard = url -> java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+		.setContents(new java.awt.datatransfer.StringSelection(url), null);
 	/** When the clip key last marked a clip, for the light's CLIPPED; -1 for never. */
 	private volatile long clippedAt = -1;
 	static final long CLIPPED_SHOWN_NANOS = TimeUnit.SECONDS.toNanos(2);
@@ -197,13 +231,18 @@ public class EmbertidePlugin extends Plugin
 	private volatile OsrsCapture capture;
 	/** Always clip: recent play in memory, saved as a clip when something the player ticked happens. Client thread. */
 	private final ClipBuffers clips = new ClipBuffers(() -> this.nanos.getAsLong(),
-		watcher -> new ClipBuffer(watcher, gson, executor), this::clipCapture, this::clipFile, this::clipSaved);
+		watcher -> new ClipBuffer(watcher, gson, executor), this::clipCapture, this::clipFile, this::clipCompleted);
 	static final String READY = "Ready to record.";
 	private volatile String notice = READY;
 	private boolean rediscover = true;
 	private SceneIdentity sceneIdentity;
 	private volatile Filepath folder;
+	private volatile RecordingFolders recordings;
 	private volatile boolean enabled;
+	private final PluginClipResults clipResults = new PluginClipResults(task -> clientThread.invokeLater(task),
+		() -> enabled && config.clipPlugins() && config.clipPluginResults(), () -> config.clipPluginFiles(),
+		() -> !client.isClientThread() && !SwingUtilities.isEventDispatchThread(), () -> this.nanos.getAsLong(),
+		message -> eventBus.post(message));
 	private volatile boolean loggedIn;
 	private volatile boolean preparingFolder;
 	private volatile boolean manual;
@@ -277,6 +316,7 @@ public class EmbertidePlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		webhooks = new ClipWebhooks(okHttpClient);
 		enabled = true;
 		network = Executors.newSingleThreadScheduledExecutor(task ->
 		{
@@ -286,7 +326,9 @@ public class EmbertidePlugin extends Plugin
 		});
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
 		viewer.startUp();
-		viewer.onPin(pin::matches, this::togglePin);
+		viewer.onPin(name -> pin.matches(recordingFolder(), name),
+			(name, title) -> updatePin(name, title, pin.matches(recordingFolder(), name)));
+		viewer.onDelete(this::deleteRecording);
 		eventBus.register(viewer);
 		partyWorker = Executors.newSingleThreadExecutor(task -> {
 			Thread thread = new Thread(task, "Embertide party clips");
@@ -325,6 +367,8 @@ public class EmbertidePlugin extends Plugin
 	protected void shutDown()
 	{
 		enabled = false;
+		clipChat.clear();
+		stopSharingAndListening();
 		continuing = false;
 		keyManager.unregisterKeyListener(hotkey);
 		keyManager.unregisterKeyListener(clipKey);
@@ -388,10 +432,10 @@ public class EmbertidePlugin extends Plugin
 		Filepath from = folder;
 		if (replay == null || from == null) return;
 		clientThread.invokeLater(() -> {
-			if (replay == partyReplay && (savedClips.stream().anyMatch(clip -> clip.name.equals(name))
-				|| saved.stream().anyMatch(part -> part.name.equals(name))))
+			SavedFile local = savedFile(name);
+			if (replay == partyReplay && local != null && local.path != null)
 			{
-				replay.share(confirmed, from.joinSegment(name));
+				replay.share(confirmed, local.path);
 			}
 		});
 	}
@@ -426,12 +470,14 @@ public class EmbertidePlugin extends Plugin
 		long now = nanos.getAsLong();
 		ClipTriggers.Trigger trigger = requests.accept(message.getData(), now);
 		if (trigger == null) { return; }
+		clipResults.listen(trigger, message.getData().get("requestId"), Boolean.TRUE.equals(message.getData().get("includeFile")));
 		clientThread.invoke(() ->
 		{
 			if (requests == clips.pluginRequests() && enabled && loggedIn && config.clipPlugins() && clips.running())
 			{
 				clips.queue(trigger, now);
 			}
+			else { clipResults.saveFailed(trigger); }
 		});
 	}
 
@@ -439,6 +485,7 @@ public class EmbertidePlugin extends Plugin
 	public void onGameStateChanged(GameStateChanged event)
 	{
 		loggedIn = event.getGameState() == GameState.LOGGED_IN;
+		if (!loggedIn) { stopMicrophone(); }
 		if (loggedIn && clips.hopping() && clips.resumeHop(accountKey()))
 		{
 			// Even a hop to the same surface tile replaces the actors and scenery.
@@ -505,6 +552,7 @@ public class EmbertidePlugin extends Plugin
 	public void onGameTick(GameTick event)
 	{
 		loggedIn = client.getGameState() == GameState.LOGGED_IN;
+		drainMicrophone();
 		watchFights();
 		tickClips();
 		OsrsCapture current = capture;
@@ -554,6 +602,12 @@ public class EmbertidePlugin extends Plugin
 		PartyReplay replay = partyReplay;
 		if (replay != null) replay.tick();
 		OsrsCapture current = capture;
+		if (!microphoneCheck.active())
+		{
+			microphone.enable(enabled && loggedIn && !microphoneChoice.blocked()
+				&& ((current != null && current.opened()) || clips.running()) && config.recordMicrophone());
+			drainMicrophone();
+		}
 		if (current != null && current.recording() && !rediscover && client.getGameState() == GameState.LOGGED_IN)
 		{
 			current.clientTick();
@@ -561,12 +615,20 @@ public class EmbertidePlugin extends Plugin
 		if (client.getGameState() == GameState.LOGGED_IN) { clips.clientTick(); }
 	}
 
+	private void drainMicrophone()
+	{
+		if (microphoneCheck.active()) { return; }
+		for (Microphone.Block block = microphone.poll(); block != null; block = microphone.poll())
+		{
+			Microphone.Block samples = block;
+			forAllCaptures(c -> c.microphone(samples));
+		}
+	}
+
 	/** Always clip, once a game tick: which kinds the player ticked, and whether there is anywhere to save a clip. */
 	private void tickClips()
 	{
-		ClipTriggers.Wanted wanted = new ClipTriggers.Wanted(config.clipDeaths(), config.clipDrops() && config.recordMoments(),
-			config.clipDropValue(), config.clipLevels(), config.clipPets() && config.recordMoments(),
-			config.clipKills() && config.recordMoments(), config.clipPlugins());
+		ClipTriggers.Wanted wanted = new ClipTriggers.Wanted(config);
 		boolean available = enabled && folder != null && wanted.any();
 		if (available && clips.hopping()) { return; }
 		boolean can = available && loggedIn;
@@ -596,7 +658,7 @@ public class EmbertidePlugin extends Plugin
 	/** The file a kept clip is saved to, named after what set it off. */
 	private Recorder clipFile(String fileTag)
 	{
-		Filepath into = folder;
+		Filepath into = recordingFolder();
 		if (into == null) { return null; }
 		return new MccrFileRecorder(gson, into, () ->
 		{
@@ -671,12 +733,14 @@ public class EmbertidePlugin extends Plugin
 	@Subscribe
 	public void onSoundEffectPlayed(SoundEffectPlayed event)
 	{
+		if (!config.recordGameSounds() || (viewer != null && viewer.playingEffect())) { return; }
 		forSceneCaptures(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), null, null, null, client.getLocalPlayer()));
 	}
 
 	@Subscribe
 	public void onAreaSoundEffectPlayed(AreaSoundEffectPlayed event)
 	{
+		if (!config.recordGameSounds() || (viewer != null && viewer.playingEffect())) { return; }
 		forSceneCaptures(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), event.getSceneX(), event.getSceneY(), event.getRange(), client.getLocalPlayer()));
 	}
 
@@ -684,6 +748,16 @@ public class EmbertidePlugin extends Plugin
 	public void onActorDeath(ActorDeath event)
 	{
 		forSceneCaptures(c -> c.actorDied(event.getActor(), client.getLocalPlayer()));
+	}
+
+	@Subscribe
+	public void onPostMenuSort(PostMenuSort event)
+	{
+		if (!enabled || !config.clipChatMessage()) { return; }
+		clipChat.menu(client, (file, title) ->
+		{
+			if (enabled && config.clipChatMessage()) { viewer.load(file, title); }
+		});
 	}
 
 	@Subscribe
@@ -854,9 +928,21 @@ public class EmbertidePlugin extends Plugin
 	public void onClientShutdown(ClientShutdown event)
 	{
 		enabled = false;
+		stopSharingAndListening();
 		clips.stop("client closed");
 		event.waitFor(endCapture("client closed", false));
 	}
+
+	private void stopSharingAndListening()
+	{
+		stopMicrophone();
+		clipResults.clear();
+		ClipWebhooks routes = webhooks;
+		webhooks = null;
+		if (routes != null) { routes.clear(); }
+	}
+
+	ClipWebhooks webhooks() { return webhooks; }
 
 	/** Folder migration can touch disk, so it runs on RuneLite's worker. */
 	private synchronized void prepareFolder()
@@ -869,10 +955,18 @@ public class EmbertidePlugin extends Plugin
 			try
 			{
 				Filepath into = getPluginDirectory();
+				RecordingFolders locations = new RecordingFolders(into);
+				try { locations.restore(); }
+				catch (IOException | RuntimeException e)
+				{
+					toast.show("Saved folder unavailable. Using the default.", ClipToast.AMBER);
+				}
+				microphoneChoice.read(into, microphone);
 				try { pin.read(into, gson); }
 				catch (IOException | RuntimeException e) { log.warn("Could not read the pinned recording", e); }
+				recordings = locations;
+				viewer.folder(locations.current());
 				folder = into;
-				viewer.folder(into);
 				readLinks(folder);
 				refreshAccount();
 				notice = READY;
@@ -888,7 +982,35 @@ public class EmbertidePlugin extends Plugin
 
 	String folderPath()
 	{
-		return folder == null ? "The recording folder is not ready yet." : folder.toString();
+		Filepath where = recordingFolder();
+		return where == null ? "The recording folder is not ready yet." : where.toString();
+	}
+
+	Filepath recordingFolder()
+	{
+		RecordingFolders locations = recordings;
+		return locations == null ? folder : locations.current();
+	}
+
+	Filepath defaultFolder() { return folder; }
+
+	void chooseFolder(Filepath selected)
+	{
+		RecordingFolders locations = recordings;
+		if (!enabled || locations == null || selected == null) return;
+		executor.execute(() ->
+		{
+			try
+			{
+				locations.select(selected);
+				viewer.folder(locations.current());
+				toast.show(selected.startsWith(folder) ? "Recording folder saved" : "Recording folder set for this session", ClipToast.GREEN);
+			}
+			catch (IOException | RuntimeException unavailable)
+			{
+				toast.show("Cannot write there. Folder unchanged.", RecordingLight.RED);
+			}
+		});
 	}
 
 	boolean canRecover()
@@ -972,6 +1094,22 @@ public class EmbertidePlugin extends Plugin
 		OsrsCapture current = capture;
 		List<SavedFile> files = new ArrayList<>(saved);
 		StringBuilder text = new StringBuilder();
+		if (microphoneCheck.active())
+		{
+			text.append("Mic test in progress. Your test stays out of clips and recordings.\n\n");
+		}
+		else if (microphone.status() == Microphone.Status.RETRYING)
+		{
+			text.append("Mic disconnected. Retrying automatically.\n\n");
+		}
+		else if (microphone.failed())
+		{
+			text.append("Microphone unavailable. Check input permissions and toggle Record microphone to retry.\n\n");
+		}
+		else if (microphone.listening())
+		{
+			text.append(current == null ? "Microphone on for clips.\n\n" : "Microphone on.\n\n");
+		}
 		if (current == null)
 		{
 			OsrsCapture pending = pendingSave;
@@ -1013,8 +1151,25 @@ public class EmbertidePlugin extends Plugin
 	private PanelState withClips(PanelState state)
 	{
 		state.clips = new ArrayList<>(savedClips);
+		List<ClipLinks.Kept> live = links.live(System.currentTimeMillis());
+		if (!live.isEmpty())
+		{
+			Set<String> local = new HashSet<>();
+			for (SavedFile clip : state.clips) local.add(clip.name);
+			live.removeIf(link -> local.contains(link.name));
+			state.linksOnly = live;
+		}
 		state.pin = pin.promote(state.clips);
-		state.canClip = clips.running();
+		// Filter after matching local links so a cleared card doesn't reappear under Shared links.
+		state.hasClearedClips = state.clips.removeIf(clip -> clip.hidden && !RecordingPin.matches(state.pin, clip));
+		ClipTriggers.Wanted wanted = new ClipTriggers.Wanted(config);
+		state.canClip = enabled && loggedIn && wanted.any() && clips.running();
+		state.showManualBuffer = !wanted.hasTriggers();
+		state.manualBuffer = wanted.manual;
+		state.microphoneEnabled = config.recordMicrophone();
+		state.gameEffectsEnabled = config.recordGameSounds();
+		state.micTiming = config.micTiming();
+		state.audioReady = enabled && folder != null;
 		state.clipBefore = config.clipBefore();
 		state.clipAfter = config.clipAfter();
 		ClipShare.Status account = accountStatus;
@@ -1025,17 +1180,58 @@ public class EmbertidePlugin extends Plugin
 		return state;
 	}
 
+	/** Only change the sidebar. The upload hotkey and chat shortcuts still refer to the original files. */
+	void clearRecentClips(Collection<SavedFile> targets)
+	{
+		setClipsHidden(targets, true);
+	}
+
+	void restoreRecentClips()
+	{
+		setClipsHidden(savedClips, false);
+	}
+
+	private void setClipsHidden(Collection<SavedFile> targets, boolean hidden)
+	{
+		boolean persist = false;
+		synchronized (links)
+		{
+			for (SavedFile clip : targets)
+			{
+				if (clip.hidden == hidden || clip.title == null) continue;
+				if (hidden && (pin.matches(clip) || linkState(clip.name).pending())) continue;
+				clip.hidden = hidden;
+				ClipLinks.Kept kept = links.kept(clip.name);
+				if (kept != null)
+				{
+					kept.hidden = hidden;
+					persist = true;
+				}
+			}
+		}
+		Filepath into = folder;
+		if (persist && into != null) onNetwork(() -> keepLinks(into));
+	}
+
 	void togglePin(String name, String title)
+	{
+		updatePin(name, title, pin.matches(name));
+	}
+
+	private void updatePin(String name, String title, boolean remove)
 	{
 		Filepath into = folder;
 		if (!enabled || into == null) { return; }
-		SavedFile next = pin.matches(name) ? null : new SavedFile(name, secondsOf(name), title);
+		Filepath where = recordingFolder();
 		executor.execute(() ->
 		{
 			try
 			{
+				SavedFile next = remove ? null : pinnedFile(where, name, title).at(where.joinSegment(name));
+				if (next != null) next.subfolder = RecordingFolders.relative(into, where);
 				pin.save(into, gson, next);
-				toast.show(next == null ? "Recording unpinned" : "Pinned to Recent clips", ClipToast.GREEN);
+				toast.show(next == null ? "Recording unpinned" : RecordingFolders.EXTERNAL.equals(next.subfolder)
+					? "Pinned for this session" : "Pinned to Recent clips", ClipToast.GREEN);
 			}
 			catch (IOException | RuntimeException e)
 			{
@@ -1045,16 +1241,84 @@ public class EmbertidePlugin extends Plugin
 		});
 	}
 
-	/** A clip's file is written: listed in the panel, and said in the game's chat unless the player turned that off. */
-	private void clipSaved(ClipTriggers.Trigger trigger, Recorder file, double seconds)
+	/** Called on the viewer worker after confirmation in the picker. Never remove a remote link. */
+	void deleteRecording(Filepath path, long bytes, FileTime modified) throws IOException
 	{
+		Filepath where = recordingFolder();
+		String name = path.getFileName();
+		if (!enabled || where == null || !(name.endsWith(MccrFileRecorder.EXTENSION) || name.endsWith(".mccr")
+			|| name.endsWith(".embertide")) || name.contains("/") || name.contains("\\")
+			|| !path.equals(where.joinSegment(name)) || !path.isFile() || bytes < 0 || path.size() != bytes
+			|| modified == null || !modified.equals(path.getLastModifiedTime()))
+		{
+			throw new IOException("File changed or unavailable. Reopen the list.");
+		}
+		ClipLinks.State state;
+		synchronized (links)
+		{
+			state = linkState(name);
+			if (state.pending())
+			{
+				throw new IOException("Finish the upload or cancel it first.");
+			}
+			removingLocal = name;
+		}
+		try
+		{
+			path.delete();
+			clipChat.forget(path);
+			pin.deleted(path);
+			saved.removeIf(file -> path.equals(file.path));
+			if (savedClips.removeIf(file -> path.equals(file.path)))
+			{
+				if (state.kind == ClipLinks.Kind.FAILED) links.cancel(name);
+				clipResults.uploadStopped(name, true);
+			}
+		}
+		finally { synchronized (links) { removingLocal = null; } }
+	}
+
+	/** Reuse recent metadata. Only inspect an older file when it is explicitly pinned, on the worker. */
+	private SavedFile pinnedFile(Filepath into, String name, String title)
+	{
+		SavedFile known = savedFile(name);
+		if (known != null && known.path != null && !known.path.equals(into.joinSegment(name))) known = null;
+		if (known != null) { return new SavedFile(name, known.seconds, title, known.hasMicrophone); }
+		if (name.endsWith(MccrFileRecorder.EXTENSION))
+		{
+			try (InputStream in = into.joinSegment(name).openInputStream())
+			{
+				return new SavedFile(name, 0, title, ClipShare.contents(in, gson).microphone);
+			}
+			catch (IOException | RuntimeException unreadable) { /* The viewer reports unreadable files when opened. */ }
+		}
+		return new SavedFile(name, 0, title);
+	}
+
+	/** Only a finished file can be listed, uploaded or announced to other plugins. */
+	private void clipCompleted(ClipTriggers.Trigger trigger, Recorder file, OsrsCapture finished)
+	{
+		if (file == null)
+		{
+			clipResults.saveFailed(trigger);
+			return;
+		}
 		// A clip from the hotkey has no event to name it; the time tells one from the next.
 		String title = trigger.title;
 		if ("clip_key".equals(trigger.reason)) { title = "Clip · " + java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")); }
 		String name = fileName(file, title);
-		savedClips.add(new SavedFile(name, seconds, title));
+		SavedFile savedClip = new SavedFile(name, finished.seconds(), title, finished.hasMicrophone());
+		if (file instanceof MccrFileRecorder) savedClip.at(((MccrFileRecorder) file).path());
+		ClipWebhooks routes = webhooks;
+		if (routes != null) { savedClip.delivery = routes.plan(trigger.reason); }
+		savedClips.add(savedClip);
+		Filepath path = file.state() == Recorder.State.COMPLETE ? savedClip.path : null;
+		clipResults.saved(trigger, name, finished.session().id, path);
+		if (enabled && path != null && config.clipChatMessage() && chatMessageManager != null)
+		{
+			chatMessageManager.queue(clipChat.saved(path, title));
+		}
 		if (config.clipShareEvery()) { shareClip(name, title, true); }
-		clipNotice("Clip saved: " + title, " (" + name + ")");
 	}
 
 	/** The side panel's Upload action, also used by the hotkey. */
@@ -1066,7 +1330,7 @@ public class EmbertidePlugin extends Plugin
 	/** Upload the newest clip, or copy its existing link. */
 	void shareLastClip()
 	{
-		List<SavedFile> clips = savedClips;
+		List<SavedFile> clips = new ArrayList<>(savedClips);
 		if (clips.isEmpty())
 		{
 			toast.show("No clip to share yet", ClipToast.AMBER);
@@ -1081,7 +1345,16 @@ public class EmbertidePlugin extends Plugin
 	{
 		Filepath from = folder;
 		if (!enabled || from == null || name == null) { return; }
-		ClipLinks.State existing = links.existingOrBegin(name, System.currentTimeMillis());
+		ClipLinks.State existing;
+		SavedFile selected;
+		synchronized (links)
+		{
+			selected = savedFile(name);
+			if (selected == null || selected.path == null || name.equals(removingLocal)) return;
+			existing = links.existingOrBegin(name, System.currentTimeMillis());
+			// A hotkey can start an upload for a cleared clip. Keep its progress and consent prompt reachable.
+			if (existing == null) selected.hidden = false;
+		}
 		if (existing != null)
 		{
 			if (existing.kind == ClipLinks.Kind.READY) { copyLink(existing.url, title); }
@@ -1090,19 +1363,21 @@ public class EmbertidePlugin extends Plugin
 		int generation = uiGeneration;
 		executor.execute(() ->
 		{
-			try (InputStream in = from.joinSegment(name).openInputStream())
+			try (InputStream in = selected.path.openInputStream())
 			{
-				boolean screen = ClipShare.holdsScreen(in, gson);
+				ClipShare.Parts parts = ClipShare.contents(in, gson);
 				if (!enabled || generation != uiGeneration) { links.cancel(name); return; }
 				boolean confirm = !config.clipShareAgreed() || config.clipShareAlwaysAsk();
-				if (screen && (!auto || confirm) && config.clipShareAsk())
+				boolean askScreen = parts.screen && (!auto || confirm) && config.clipShareAsk();
+				boolean includeScreen = parts.screen && config.clipShareScreen();
+				if (confirm || askScreen || (!auto && parts.microphone))
 				{
-					askUpload(name, ClipLinks.Screen.ASK);
+					askUpload(name, askScreen ? ClipLinks.Screen.ASK :
+						(includeScreen ? ClipLinks.Screen.INCLUDE : ClipLinks.Screen.OMIT), parts.microphone);
 					return;
 				}
-				boolean include = screen && config.clipShareScreen();
-				if (confirm) { askUpload(name, include ? ClipLinks.Screen.INCLUDE : ClipLinks.Screen.OMIT); }
-				else { queueUpload(from, name, title, include); }
+				// Automatic uploads without a prompt always leave the microphone out.
+				queueUpload(from, name, title, new ClipShare.Parts(includeScreen, false), parts.microphone);
 			}
 			catch (IOException | RuntimeException e)
 			{
@@ -1111,9 +1386,9 @@ public class EmbertidePlugin extends Plugin
 		});
 	}
 
-	private void askUpload(String name, ClipLinks.Screen screen)
+	private void askUpload(String name, ClipLinks.Screen screen, boolean hasMicrophone)
 	{
-		links.asking(name, screen);
+		links.asking(name, screen, hasMicrophone);
 		toast.show("Confirm the upload in the Embertide panel", ClipToast.AMBER);
 		SwingUtilities.invokeLater(() ->
 		{
@@ -1126,7 +1401,7 @@ public class EmbertidePlugin extends Plugin
 	}
 
 	/** A null answer cancels. Remembering the interface choice never disables upload confirmation. */
-	void answerLink(String name, String title, Boolean screen, boolean remember)
+	void answerLink(String name, String title, Boolean screen, boolean remember, boolean includeMicrophone)
 	{
 		Filepath from = folder;
 		ClipLinks.State prompt = linkState(name);
@@ -1134,6 +1409,7 @@ public class EmbertidePlugin extends Plugin
 		if (screen == null || from == null)
 		{
 			links.cancel(name);
+			clipResults.uploadStopped(name, true);
 			toast.show("Upload cancelled", ClipToast.AMBER);
 			return;
 		}
@@ -1143,16 +1419,16 @@ public class EmbertidePlugin extends Plugin
 			config.setClipShareAsk(false);
 		}
 		agreeToUploads();
-		queueUpload(from, name, title, screen);
+		queueUpload(from, name, title, new ClipShare.Parts(screen, includeMicrophone && prompt.hasMicrophone), prompt.hasMicrophone);
 	}
 
-	private void queueUpload(Filepath from, String name, String title, boolean screen)
+	private void queueUpload(Filepath from, String name, String title, ClipShare.Parts include, boolean hasMicrophone)
 	{
 		links.uploading(name, 0);
 		toast.hold("Uploading clip…", ClipToast.AMBER);
 		onNetwork(() ->
 		{
-			try { uploadClip(from, name, title, readClip(from, name), screen); }
+			try { uploadClip(from, name, title, readClip(name), include, hasMicrophone); }
 			catch (IOException | RuntimeException e) { failedLink(name, title, e); }
 		});
 	}
@@ -1171,36 +1447,80 @@ public class EmbertidePlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (EmbertideConfig.GROUP.equals(event.getGroup()) && "clipShareEvery".equals(event.getKey()) && "true".equals(event.getNewValue()))
+		if (!EmbertideConfig.GROUP.equals(event.getGroup())) { return; }
+		if ("recordMicrophone".equals(event.getKey()))
+		{
+			stopMicrophone();
+		}
+		if ("clipPlugins".equals(event.getKey()) || "clipPluginResults".equals(event.getKey()))
+		{
+			clipResults.clear();
+		}
+		if ("clipPluginFiles".equals(event.getKey())) { clipResults.revokeFiles(); }
+		if ("clipManual".equals(event.getKey()) && !"true".equals(event.getNewValue()))
+		{
+			clientThread.invoke(() ->
+			{
+				if (new ClipTriggers.Wanted(config).any()) { return; }
+				clips.stop("clips off");
+				if (capture == null && !microphoneCheck.active()) { microphone.enable(false); }
+			});
+		}
+		if ("clipShareEvery".equals(event.getKey()) && "true".equals(event.getNewValue()))
 		{
 			agreeToUploads();
 		}
 	}
 
-	private static byte[] readClip(Filepath from, String name) throws java.io.IOException
+	private byte[] readClip(String name) throws IOException
 	{
-		try (java.io.InputStream in = from.joinSegment(name).openInputStream())
+		SavedFile current = savedFile(name);
+		if (current == null || current.path == null) throw new IOException("This clip is unavailable.");
+		try (InputStream in = current.path.openInputStream())
 		{
 			return in.readAllBytes();
 		}
 	}
 
-	/** Upload a clip as it is or without the player's screen, keep its link and copy it. Off the client thread. */
-	private void uploadClip(Filepath from, String name, String title, byte[] file, boolean screen) throws java.io.IOException
+	/** Upload the selected parts, keep the link and copy it. Off the client thread. */
+	private void uploadClip(Filepath from, String name, String title, byte[] file, ClipShare.Parts include,
+		boolean hasMicrophone) throws java.io.IOException
 	{
-		if (!screen) { file = ClipShare.withoutScreen(file, gson); }
 		ClipShare share = share(from);
-		double seconds = secondsOf(name);
-		ClipShare.Link link = share.upload(file, title, name, seconds,
+		SavedFile local = savedFile(name);
+		double seconds = local == null ? 0 : local.seconds;
+		byte[] thumbnail = config.clipThumbnail() ? ClipThumbnail.render(client, clientThread, file) : null;
+		ClipShare.Link link = share.upload(file, title, name, seconds, include, thumbnail,
 			percent ->
 			{
 				links.uploading(name, percent);
 				toast.hold("Uploading clip… " + percent + "%", ClipToast.AMBER);
 			});
-		links.ready(new ClipLinks.Kept(name, title, seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey));
+		ClipLinks.Kept kept = new ClipLinks.Kept(name, title, seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey,
+			hasMicrophone, include.microphone);
+		if (local != null && local.path != null) kept.subfolder = RecordingFolders.relative(from, local.path.getParent());
+		links.ready(kept);
+		clipResults.uploaded(name, link);
 		keepLinks(from);
 		copyLink(link.url, title);
+		notifyWebhooks(name, link.url);
 		if (share.connected()) { refreshAccount(); }
+	}
+
+	private void notifyWebhooks(String name, String url)
+	{
+		ClipWebhooks routes = webhooks;
+		if (!enabled || routes == null) { return; }
+		for (SavedFile clip : savedClips)
+		{
+			if (!clip.name.equals(name)) { continue; }
+			ClipWebhooks.Delivery delivery = clip.delivery;
+			clip.delivery = null;
+			routes.send(delivery, url, ok -> {
+				if (!ok && routes == webhooks) { toast.show("Clip uploaded. Webhook failed.", ClipToast.AMBER); }
+			});
+			return;
+		}
 	}
 
 	/** The uploader, made once, with this game's device key kept in the plugin's folder between sessions. */
@@ -1369,6 +1689,7 @@ public class EmbertidePlugin extends Plugin
 		log.warn("Could not upload a clip", e);
 		String why = e.getMessage() == null ? "something went wrong." : e.getMessage();
 		links.failed(name, why);
+		clipResults.uploadStopped(name, false);
 		toast.show("Upload failed: " + why, RecordingLight.RED);
 		say("Could not upload " + title + ": ", why);
 	}
@@ -1396,15 +1717,21 @@ public class EmbertidePlugin extends Plugin
 
 	private void copyLink(String url, String title)
 	{
-		java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(url), null);
+		try { clipboard.accept(url); }
+		catch (IllegalStateException | java.awt.HeadlessException | SecurityException unavailable)
+		{
+			toast.show("Link ready. Could not copy it.", ClipToast.AMBER);
+			return;
+		}
 		toast.show("Link copied", ClipToast.GREEN);
 		clipNotice("Link copied: " + title, " (paste it to share the clip)");
 	}
 
-	private double secondsOf(String name)
+	private SavedFile savedFile(String name)
 	{
-		for (SavedFile file : savedClips) { if (file.name.equals(name)) { return file.seconds; } }
-		return 0;
+		for (SavedFile file : savedClips) { if (file.name.equals(name)) { return file; } }
+		for (SavedFile file : saved) { if (file.name.equals(name)) { return file; } }
+		return null;
 	}
 
 	/** Read the links kept beside the clips, and list again the clips whose link still works. */
@@ -1426,7 +1753,18 @@ public class EmbertidePlugin extends Plugin
 		{
 			boolean listed = false;
 			for (SavedFile file : savedClips) { if (file.name.equals(link.name)) { listed = true; } }
-			if (!listed && into.joinSegment(link.name).exists()) { earlier.add(new SavedFile(link.name, link.seconds, link.title)); }
+			if (listed) continue;
+			try
+			{
+				Filepath where = RecordingFolders.resolve(into, link.subfolder);
+				if (where == null) continue;
+				Filepath local = where.joinSegment(link.name);
+				if (!local.isFile()) continue;
+				SavedFile clip = new SavedFile(link.name, link.seconds, link.title, link.hasMicrophone).at(local);
+				clip.hidden = link.hidden;
+				earlier.add(clip);
+			}
+			catch (RuntimeException unavailable) { /* A missing local file leaves the live link under Shared links. */ }
 		}
 		savedClips.addAll(0, earlier);
 	}
@@ -1461,7 +1799,12 @@ public class EmbertidePlugin extends Plugin
 		}
 		request.method(method, okhttp3.RequestBody.create(type == null ? null : okhttp3.MediaType.parse(type), body == null ? new byte[0] : body));
 		okhttp3.OkHttpClient direct = okHttpClient.newBuilder().followRedirects(false).followSslRedirects(false).build();
-		try (okhttp3.Response response = direct.newCall(request.build()).execute())
+		okhttp3.Call call = direct.newCall(request.build());
+		if (url.startsWith(ClipShare.SITE + "/api/recordings/") && url.endsWith("/poster"))
+		{
+			call.timeout().timeout(3, TimeUnit.SECONDS);
+		}
+		try (okhttp3.Response response = call.execute())
 		{
 			okhttp3.ResponseBody answer = response.body();
 			return new ClipShare.Answer(response.code(), answer == null ? "" : answer.string());
@@ -1485,6 +1828,58 @@ public class EmbertidePlugin extends Plugin
 			.build());
 	}
 
+	void setManualBuffer(boolean on)
+	{
+		config.setClipManual(on);
+	}
+
+	void setRecordGameSounds(boolean on) { config.setRecordGameSounds(on); }
+	void setRecordMicrophone(boolean on) { config.setRecordMicrophone(on); }
+	void setMicTiming(int ms) { config.setMicTiming(ms); }
+	Microphone microphone() { return microphone; }
+	MicrophoneCheck microphoneCheck() { return microphoneCheck; }
+	MicrophoneChoice microphoneChoice() { return microphoneChoice; }
+
+	void selectMicrophone(String id)
+	{
+		Filepath into = folder;
+		if (!enabled || into == null) { return; }
+		cancelMicTest();
+		microphoneChoice.select(microphone, id);
+		executor.execute(() -> microphoneChoice.save(into, microphone));
+	}
+
+	void testMicrophone()
+	{
+		Object request = new Object();
+		synchronized (microphoneCheck) { pendingCheck = request; }
+		clientThread.invoke(() ->
+		{
+			synchronized (microphoneCheck)
+			{
+				if (pendingCheck != request) { return; }
+				pendingCheck = null;
+				if (!enabled || folder == null || microphoneChoice.blocked()) { return; }
+				microphoneCheck.start(microphone);
+			}
+		});
+	}
+
+	void cancelMicTest()
+	{
+		synchronized (microphoneCheck)
+		{
+			pendingCheck = null;
+			microphoneCheck.cancel();
+		}
+	}
+
+	private void stopMicrophone()
+	{
+		cancelMicTest();
+		microphone.enable(false);
+	}
+
 	/** The clip key: marks the last moments as a clip in the recording, on the client thread. */
 	void clipThat()
 	{
@@ -1499,14 +1894,17 @@ public class EmbertidePlugin extends Plugin
 
 	private String lightLabel()
 	{
+		if (microphoneCheck.active()) { return "MIC TEST"; }
 		long at = clippedAt;
-		return at >= 0 && nanos.getAsLong() - at < CLIPPED_SHOWN_NANOS ? "CLIPPED" : "REC";
+		String label = at >= 0 && nanos.getAsLong() - at < CLIPPED_SHOWN_NANOS ? "CLIPPED" : "REC";
+		if (!microphone.listening()) { return label; }
+		return capture == null || !config.recordingLight() ? "MIC" : label + " + MIC";
 	}
 
 	private boolean lightShown()
 	{
 		OsrsCapture current = capture;
-		return config.recordingLight() && current != null && current.recording();
+		return microphone.listening() || (config.recordingLight() && current != null && current.recording());
 	}
 
 	/** The player's answer to the panel's question: record at every login, or only after Start. Asked once. */
@@ -1637,13 +2035,14 @@ public class EmbertidePlugin extends Plugin
 			pseudonyms.clear();
 		}
 		// Resolve the filename on the first scene tick, when the character name is available.
-		Recorder recorder = new MccrFileRecorder(gson, folder, () ->
+		Recorder recorder = new MccrFileRecorder(gson, recordingFolder(), () ->
 		{
 			Player who = client.getLocalPlayer();
 			return fileStem(who == null ? null : who.getName(), config.fightsOnly() ? fight : null);
 		}, executor);
 		OsrsCapture next = new OsrsCapture(client, recorder, config, dimension, me.getName(), client.getWorld(),
 			series, nextPart++, pseudonyms, config.chunkMinutes() * 60.0);
+		next.session().clock(nanos, Instant::now);
 		next.account(accountKey());
 		next.fightOnStart(fight, fightNpc);
 		capture = next;
@@ -1675,7 +2074,9 @@ public class EmbertidePlugin extends Plugin
 	private CompletableFuture<Void> endCapture(String reason, boolean openStudio)
 	{
 		OsrsCapture current = capture;
+		drainMicrophone();
 		capture = null;
+		if (!clips.running() && !microphoneCheck.active()) { microphone.enable(false); }
 		if (current == null)
 		{
 			return save;
@@ -1697,7 +2098,10 @@ public class EmbertidePlugin extends Plugin
 			{
 				if (current.recorder().state() == Recorder.State.COMPLETE)
 				{
-					saved.add(new SavedFile(fileName(current.recorder(), "recording " + current.part()), current.seconds()));
+					SavedFile part = new SavedFile(fileName(current.recorder(), "recording " + current.part()),
+						current.seconds(), null, current.hasMicrophone());
+					if (current.recorder() instanceof MccrFileRecorder) part.at(((MccrFileRecorder) current.recorder()).path());
+					saved.add(part);
 				}
 				pendingSave = null;
 				notice = current.recorder().state() == Recorder.State.IDLE

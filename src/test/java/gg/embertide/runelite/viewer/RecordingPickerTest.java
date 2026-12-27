@@ -13,10 +13,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -142,6 +144,57 @@ public class RecordingPickerTest
 			button(components, "Watch").doClick(0);
 			assertEquals(List.of("Close", "Pin " + other + " Level up", "Close", "Watch " + other + " Level up"), actions);
 		});
+	}
+
+	@Test
+	public void confirmsOnlyTheSelectedPathAndUpdatesUsageAfterDeletion() throws Exception
+	{
+		Filepath one = file("first.e4d", 1);
+		Filepath two = file("second.e4d", 2);
+		when(one.size()).thenReturn(2048L);
+		when(two.size()).thenReturn(1024L);
+		List<RecordingEntry> entries = List.of(RecordingEntry.read(one), RecordingEntry.read(two));
+		List<Component> components = new ArrayList<>();
+		List<Filepath> deleted = new ArrayList<>();
+		CompletableFuture<Void> result = new CompletableFuture<>();
+		SwingUtilities.invokeAndWait(() ->
+		{
+			RecordingPicker picker = new RecordingPicker(entries, name -> false, null, (name, title) -> fail(),
+				() -> fail(), entry -> { deleted.add(entry.file); return result; });
+			collect(picker, components);
+			JList<?> list = components.stream().filter(JList.class::isInstance).map(JList.class::cast).findFirst().orElseThrow();
+			assertTrue(hasLabel(components, "2 of 2 shown  ·  3.0 KiB in this folder"));
+			button(components, "Delete local…").doClick(0);
+			assertTrue(button(components, "Delete file").isVisible());
+			button(components, "Keep file").doClick(0);
+			assertFalse(button(components, "Delete file").isVisible());
+			button(components, "Delete local…").doClick(0);
+			list.setSelectedIndex(1);
+			assertFalse(button(components, "Delete file").isVisible());
+			assertTrue(deleted.isEmpty());
+			button(components, "Delete local…").doClick(0);
+			button(components, "Delete file").doClick(0);
+			assertEquals(List.of(two), deleted);
+			assertFalse(list.isEnabled());
+			assertFalse(button(components, "Delete file").isEnabled());
+			assertEquals(2, list.getModel().getSize());
+		});
+		result.complete(null);
+		SwingUtilities.invokeAndWait(() ->
+		{
+			assertTrue(hasLabel(components, "1 of 1 shown  ·  2.0 KiB in this folder"));
+			assertTrue(button(components, "Watch").isEnabled());
+			assertTrue(button(components, "Delete local…").isVisible());
+		});
+		assertEquals("Unknown", RecordingPicker.size(-1));
+		assertEquals("123 B", RecordingPicker.size(123));
+		assertEquals("1.0 MiB", RecordingPicker.size(1L << 20));
+		assertEquals("2.0 GiB", RecordingPicker.size(2L << 30));
+	}
+
+	private static boolean hasLabel(List<Component> components, String text)
+	{
+		return components.stream().anyMatch(c -> c instanceof JLabel && text.equals(((JLabel) c).getText()));
 	}
 
 	private static JButton button(List<Component> components, String text)

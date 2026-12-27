@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Where each clip's link is: none yet, uploading, ready to copy, expired, or failed. Links made are kept in a small
@@ -37,10 +38,17 @@ final class ClipLinks
 		/** Why the upload failed, in a player's words. */
 		final String reason;
 		final Screen screen;
+		final boolean hasMicrophone;
+		final boolean voiceIncluded;
 
 		State(Kind kind, int percent, String url, long expiresAt, String reason)
 		{
-			this(kind, percent, url, expiresAt, reason, null);
+			this(kind, percent, url, expiresAt, reason, null, false, false);
+		}
+
+		boolean pending()
+		{
+			return kind == Kind.CHECKING || kind == Kind.ASKING || kind == Kind.UPLOADING;
 		}
 
 		/** Round to the nearest day so a newly uploaded guest clip starts at seven. */
@@ -54,7 +62,7 @@ final class ClipLinks
 	}
 
 	/** A clip with a link: what the panel lists for it after a restart, and the link. */
-	@AllArgsConstructor
+	@RequiredArgsConstructor
 	static final class Kept
 	{
 		final String name;
@@ -68,6 +76,20 @@ final class ClipLinks
 		final String recordingId;
 		@SerializedName("owner_key")
 		final String ownerKey;
+		/** Local track and upload choice are independent. Legacy entries have neither badge. */
+		@SerializedName("has_microphone")
+		final boolean hasMicrophone;
+		@SerializedName("voice_included")
+		final boolean voiceIncluded;
+		/** Plugin-relative directory, or a marker for a session-only chooser grant. */
+		String subfolder;
+		/** Keep the link and its owner key even when its local clip is hidden from Recent clips. */
+		boolean hidden;
+
+		Kept(String name, String title, double seconds, String url, long expiresAt, String recordingId, String ownerKey)
+		{
+			this(name, title, seconds, url, expiresAt, recordingId, ownerKey, false, false);
+		}
 
 		/** The link the uploader opens: it also offers to save the clip to their account. */
 		String ownLink()
@@ -85,7 +107,8 @@ final class ClipLinks
 		if (live != null) { return live; }
 		Kept link = kept.get(name);
 		if (link == null) { return State.NONE; }
-		return new State(link.expiresAt > now ? Kind.READY : Kind.EXPIRED, 100, link.url, link.expiresAt, null);
+		return new State(link.expiresAt > now ? Kind.READY : Kind.EXPIRED, 100, link.url, link.expiresAt,
+			null, null, link.hasMicrophone, link.voiceIncluded);
 	}
 
 	/** Return an existing link or pending action, otherwise reserve this clip for a single local check. */
@@ -100,9 +123,9 @@ final class ClipLinks
 		return current;
 	}
 
-	synchronized void asking(String name, Screen screen)
+	synchronized void asking(String name, Screen screen, boolean hasMicrophone)
 	{
-		working.put(name, new State(Kind.ASKING, 0, null, 0, null, screen));
+		working.put(name, new State(Kind.ASKING, 0, null, 0, null, screen, hasMicrophone, false));
 	}
 
 	synchronized void uploading(String name, int percent)
@@ -181,7 +204,8 @@ final class ClipLinks
 			{
 				Kept link = gson.fromJson(row, Kept.class);
 				if (link.name == null || link.url == null || !link.url.startsWith("https://") || !Double.isFinite(link.seconds)) { continue; }
-				ready(link.title != null ? link : new Kept(link.name, link.name, link.seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey));
+				ready(link.title != null ? link : new Kept(link.name, link.name, link.seconds, link.url,
+					link.expiresAt, link.recordingId, link.ownerKey, link.hasMicrophone, link.voiceIncluded));
 			}
 			catch (RuntimeException e) { /* Left out. */ }
 		}

@@ -3,6 +3,8 @@
 Record your gameplay as a 3D replay and [watch it in RuneLite](#watch-in-runelite).
 Move the camera freely, [save clips](#how-to-make-a-clip) and
 [watch together with your RuneLite party](#watch-with-your-runelite-party).
+You can also [review game sounds and voice](#game-sounds-and-microphone) in RuneLite
+and [send watch links to webhooks](#send-watch-links-to-webhooks).
 
 You can record and watch replays in RuneLite without an Embertide account
 or any additional software.
@@ -13,18 +15,28 @@ If you'd like to edit a recording, you can open it in
 ## How to make a clip
 
 1. Install the plugin and log in. [Always clip](#always-clip) saves your
-   deaths by default. With any trigger on, you can also save a clip by hand
-   without recording the whole session.
+   deaths by default. If you turn off every trigger and plugin requests,
+   tick **Manual clip buffer** on the **Record** tab before you play.
+   You can save clips without recording the whole session.
 2. When something happens, press **Save clip** on the **Record** tab or use
    **Clip that hotkey** if you've set one. The times below the button show
    how much play the clip covers before and after you press it. Change
    **Seconds before** and **Seconds after** under **Always clip** in the
    plugin settings.
-3. Find the clip under **Recent clips**. Press **Watch** to replay it in
+3. Click **Watch replay** in the saved clip's chat message, or find the
+   clip under **Recent clips**. Press **Watch** to replay it in
    RuneLite or **Upload** to [share a link](#privacy). The list shows the
    three newest clips and keeps pending decisions visible. Use **Show 4
    earlier** to reveal older clips (the number varies) and **Show fewer**
    to return to the short list.
+
+To hide one clip, choose **… → Remove from list** on **Record** or press
+**×** beside it on **Watch**. **Clear** next to **Recent clips** hides
+unpinned clips on both tabs, including earlier clips. Pending uploads and
+confirmation prompts stay visible. **Restore** brings the cleared clips back.
+
+Clearing keeps your files and share links. You can still find a file under
+**Watch → Open recording…**. The upload hotkey still targets your newest clip.
 
 ## Record a whole session
 
@@ -35,9 +47,9 @@ small red light and REC appear on the game screen. Hold Alt to drag the light.
 
 During a recording, **Clip that hotkey** marks the last 30 seconds. The
 light says CLIPPED and Studio puts that clip first. Change **Clip reaches
-back** to adjust how much play it marks. With **Always clip** on, the hotkey
-and **Save clip** also save a separate clip using the before and after times
-above.
+back** to adjust how much play it marks. When the clip buffer is active,
+the hotkey and **Save clip** also save a separate clip using the before and
+after times above.
 
 Press **Stop** or log out to finish. Pressing **Start recording** again
 while still logged in continues the same recording. Set **Start or stop
@@ -47,6 +59,86 @@ parts by the time they began. Choose **Watch** on a finished part to replay it.
 The plugin splits long sessions into several files. If you hop worlds or
 reconnect within five minutes of losing your connection, the plugin starts
 a new file in the same recording. Logging out ends it.
+
+## Game sounds and microphone
+
+**Record game effects** is on by default. The file saves the game's
+sound effect IDs, their timing and your volume settings. Turn the setting
+off to leave these out. On the **Watch** tab, tick **Play game effects**
+to hear them alongside your recorded voice. This works with older clips
+that include sound events too.
+
+RuneLite plays the effects from the current game cache. Their start times
+follow replay speed, but each effect plays at its usual speed. Check the
+current master and sound effect volumes if the replay is silent. Distant
+effects use the recorded player's position for range. Volume and distance
+can sound different from the original game. Music, desktop audio and other
+apps aren't captured.
+
+Open **Record → Audio** to choose an input or use **System default**.
+**Refresh** looks for new devices. Your choice stays on this computer.
+If two inputs have identical device descriptions, set the one you want
+as the system default.
+
+Before recording, press **Test mic (3 s)** and confirm. Speak when the
+panel prompts you. The meter should move as you speak. The plugin plays
+your voice back once and discards the test. You can do this even with
+**Record microphone** off. Mic capture in recordings and clips pauses
+for the test. Press **Stop test** or leave the tab to cancel.
+
+**Record microphone** is off by default. Turn it on to save your chosen
+input inside local `.e4d` recordings and clips. Allow RuneLite to use
+the microphone if your system asks. Get permission from anyone nearby
+whose voice might be picked up.
+
+**Always clip keeps listening between clips**, even after you stop a full
+recording. Death clips are on by default. A **MIC** light stays visible
+while the microphone is running, even if you hide the recording light.
+Turn off **Record microphone** to stop listening. Logging out or hopping
+also stops the input. The Record tab shows the live level in dB relative
+to full scale. **Mic · quiet** means the input is connected and very
+quiet. **Mic on standby** means the setting is on and the plugin is
+waiting for a recording or clip buffer.
+
+If the mic disconnects, gameplay recording continues. The plugin retries
+the chosen input automatically. A named device never falls back to the
+system default. If access is denied, check system permissions, then turn
+**Record microphone** off and on. A saved file marked **MIC** contains
+mic samples, which may include silence.
+
+Open the file on the **Watch** tab in RuneLite. Voice follows the replay
+when you pause, seek, loop or change speed. Speed also changes the pitch.
+Use **Game** and **Voice** to adjust their levels separately. Select
+**Mute recorded voice** to listen to game effects alone. Gaps in
+microphone capture stay silent.
+
+If your voice sounds late, move **Sync** left. For example, try −100 ms
+for a Bluetooth microphone with a noticeable delay. Positive values
+move voice later. **Reset audio** restores both levels to 100% and sync
+to 0 ms without changing the mute or game effects checkboxes. These
+Watch controls affect your current review session only.
+
+To apply a correction to new recordings and clip buffers, set **Mic
+shift (ms)** under **Record → Audio**. You can shift voice up to one
+second either way. The adjustment is part of the file and applies on
+the website too if you include voice. A buffer already running keeps
+its previous setting. Use 0 to remove the adjustment for new files.
+
+The track uses 16 kHz mono audio and adds up to about 2 MiB per minute
+to the compressed file. Anyone who receives the original file can hear it.
+
+To hear your microphone on the website, press **Upload** on a saved clip
+and tick **Include microphone audio**. The box appears only on clips with
+a microphone track and starts unchecked every time. Anyone with the link
+can hear the audio, including people who get the link from a webhook or
+another plugin. Get permission before sharing other people's voices.
+
+The choice applies to that upload only. **Remember choice** saves only
+your interface setting. Automatic uploads without confirmation and
+party replays always leave out your microphone. To choose for each
+automatic upload, turn on **Always ask before uploading**. For a clip
+with a local mic track, the panel shows **Link includes voice** or
+**Link excludes voice** after upload.
 
 ## Boss fights
 
@@ -64,6 +156,13 @@ side panel says when it is waiting for one of your bosses.
 On the **Watch** tab, press **Open recording…** to search by title, date or
 file name. Filter the list to see just clips or full recordings. You can also
 press **Watch** beside a saved clip or finished part on the **Record** tab.
+
+Every saved clip gets its own underlined **Watch replay** action in chat
+when **Always clip → Tell me in chat** is on. It opens that local clip in
+the floating window, even if you saved another clip since. Manual clips,
+automatic clips and clips requested by another plugin all work the same
+way. Watching from chat requires no upload. Deleting the local file or
+disabling the plugin clears its chat action.
 
 Pin one file to the top of **Recent clips** on both tabs. Pinning a different
 file replaces the shortcut. Unpinning keeps the original file. The pin stays
@@ -102,6 +201,25 @@ you can [edit the recording in your browser](#edit-in-your-browser-optional).
 A recording saves the ground as you saw it. If one holds the floor only near
 where you walked, or no floor at all, the panel says which.
 
+### Review a death or capture clean footage
+
+Death clips open three recorded ticks before the last nearby damaging
+hit to your character, or before the death itself when the hit is missing.
+Other clips start at the beginning. Use **Review death** on the **Watch**
+tab to play that lead-up again, or **Restart** to see the whole clip.
+
+- **−1 tick** and **+1 tick** pause and move to the previous or next
+  recorded game tick. For older recordings without enough tick samples,
+  each step moves 0.6 seconds.
+- **Show hitsplats** displays the recorded amounts above characters in
+  a local replay. The panel shows incoming damage and your recorded HP
+  when available. This is off by default and unavailable for party
+  replays. The numbers come from the saved file.
+- **Creator mode** hides the floating window's title, controls, notices
+  and hitsplats. The camera gestures still work. Alt-drag the scene to
+  move it. Double-click the scene or untick **Creator mode** to bring
+  the controls back.
+
 ### Watch with your RuneLite party
 
 1. Join the same RuneLite party. Use matching recorder builds so the host
@@ -133,7 +251,7 @@ the host's window also ends sharing. The size limit is 32 MiB per file.
 
 The floating window plays saved recordings. It shows the recorded figures,
 effects such as level-up fireworks, scenery and ground. It leaves out prayers,
-hits, health bars, interfaces, chat and clicks. The plugin adds no information
+health bars, interfaces, chat and clicks. The plugin adds no information
 about live players or NPCs. For older recordings that missed scenery under
 bridges, the viewer can fill gaps from the local map when the game revision
 matches the recording. This applies only outside instances.
@@ -144,7 +262,8 @@ matches the recording. This applies only outside instances.
   and what they do: animations, projectiles, hits and deaths.
 - The prayer and skull icons over heads, and the health bar the game shows
   at the top of the screen.
-- The sound effects the game plays, and your game volume settings.
+- [Game sound effects and volume settings](#game-sounds-and-microphone)
+  by default, and microphone audio if you turn it on.
 - The scenery and ground items in the area the game has loaded, and when
   they change.
 - The ground of the area the game has loaded, with its colours, shapes and
@@ -199,19 +318,23 @@ open.
 
 ## Always clip
 
-**Always clip** saves a short clip each time something you ticked happens,
-whether or not you are recording: your deaths, drops worth at least an amount
-you choose, level-ups, pets and collection log slots, and boss kills. Deaths are on
-unless you turn them off; the others are off until you turn them on.
+**Always clip** can save your deaths, drops worth at least an amount you
+choose, level-ups, pets, collection log slots and boss kills. Only deaths
+are on by default. Any active trigger or **Allow clips from other plugins**
+also keeps **Save clip** and **Clip that hotkey** ready.
 
-With any of them on, the plugin keeps the last few seconds of play in memory,
-recorded the same way as a recording with your settings. When one of them
-happens, it saves a clip of the seconds before and after (20 and 5 unless you
-change them) to its folder, named after what happened. Studio opens it like any
-recording. The game's chat says when a clip is saved and what its file is called;
-turn off **Tell me in chat** to keep it quiet. Nothing is written while nothing happens, and what is kept in memory
-is let go every minute or so. With Always clip on, the Clip that hotkey saves a
-clip too.
+For **manual clips only**, turn off the triggers and plugin requests, then
+tick **Manual clip buffer** under **Always clip** or on the **Record** tab.
+It is off by default. The tab shows this option when nothing else keeps
+the buffer running. Untick it to stop buffering and finish any clip in
+progress. If **Record microphone** is on, the buffer also keeps listening
+between clips. Turn off **Record microphone** to capture gameplay alone.
+
+The buffer keeps recent play in memory using your recording settings. It
+starts collecting play when enabled and writes a clip only when requested
+or triggered. **Seconds before** and **Seconds after** default to 20 and
+5 seconds. Studio opens the file like any recording. Turn off
+**Tell me in chat** to hide the saved file message.
 
 After a world hop on the same account, you can save a clip that includes play
 from both worlds. The **Seconds before** and **Seconds after** timers pause
@@ -232,6 +355,22 @@ before** and **Seconds after** settings apply.
 The requesting plugin can suggest a title and file name. **Upload every clip**
 also applies to these clips, including both names. To review each upload,
 turn on **Always ask before uploading**.
+
+**Return clip results to plugins** is a separate choice, off by default.
+Turn it on if another plugin needs to know which file you saved or to
+pass on the link after you upload it. All RuneLite plugins can read these
+replies, including the file name with your character name and any share
+link. Anyone with the link can watch. Turning on replies leaves your upload
+settings alone.
+
+To give another plugin the actual `.e4d` file without an Embertide upload,
+also turn on **Let plugins read original clips**. This is off by default.
+When a plugin requests a file, **every installed RuneLite plugin can read and copy
+the original for 60 seconds**. It may contain microphone audio, chat,
+interface data and clicks even when a shared replay excludes them. Only
+enable this if you trust all your installed plugins. Turning it off stops
+further reads but cannot recall copies. Leave **Upload every clip** off
+if you only want to send files through another plugin.
 
 For an alert with a **Plugin Message** action, set the namespace to
 `3d-recorder` and the name to `clip`. Leave the data empty or use JSON
@@ -269,17 +408,20 @@ private void requestPersonalBestClip()
 }
 ```
 
-Both fields are optional strings. Each falls back independently if missing
-or invalid. The recorder ignores unknown fields.
+All fields are optional. Use strings except for the boolean `includeFile`.
+Each falls back independently if missing or invalid. The recorder ignores
+unknown fields.
 
 | Field | What it controls | Default |
 | --- | --- | --- |
 | `title` | Title in the clip, side panel and Studio. Use one line of plain text with `String.length() <= 80`. Avoid blank text, angle brackets, control and formatting characters. | `Plugin clip` |
 | `fileName` | Label in the file name. Use up to 48 ASCII letters, digits, spaces, underscores or hyphens. Omit folders and extensions. | No extra label |
+| `requestId` | A unique ID for routing replies to the right event. Use 1–64 ASCII letters, digits or `._:-`. A random UUID works. | No reply |
+| `includeFile` | Set to `true` with a valid `requestId` to request read access to the original file. Requires **Let plugins read original clips**. | `false` |
 
 The recorder turns `Wave 69` into `wave-69` and saves a file like
 `osrs-20261226-1430-player-clip-plugin-wave-69-<uuid>.e4d` in its usual
-folder. Keep player names, chat and private data out of both fields. Other
+folder. Keep player names, chat and private data out of all fields. Other
 plugins can see the message, and an upload includes the title and file name.
 
 Send one request per event. The recorder accepts at most one request every
@@ -287,7 +429,128 @@ Send one request per event. The recorder accepts at most one request every
 while disabled, logged out, loading, hopping or waiting for the buffer to start.
 Overlapping triggers share a clip. The first sets the names and later
 triggers can extend it. A request cannot change recording or upload settings.
-The recorder sends no reply, file path or share link.
+
+#### Getting the file and share link
+
+Include a fresh `requestId` in the request. Keep the association between
+that ID and the intended destination in your own plugin. With **Return
+clip results to plugins** on, the recorder posts `clipResult` on the client
+thread for each accepted ID, including those that share a clip.
+
+```java
+// Example for a single outstanding request.
+private String pendingId;
+
+private void requestClip()
+{
+    pendingId = java.util.UUID.randomUUID().toString();
+    eventBus.post(new PluginMessage("3d-recorder", "clip",
+        Map.of("requestId", pendingId)));
+}
+
+@net.runelite.client.eventbus.Subscribe
+public void onPluginMessage(PluginMessage message)
+{
+    if (!"3d-recorder".equals(message.getNamespace()) ||
+        !"clipResult".equals(message.getName())) return;
+    Map<String, Object> data = message.getData();
+    if (pendingId == null || !pendingId.equals(data.get("requestId"))) return;
+    if ("uploaded".equals(data.get("status")))
+    {
+        pendingId = null;
+        // Check the viewer URL and your own sharing permissions before forwarding.
+    }
+}
+```
+
+Every reply has `requestId` and `status`. The recorder never includes the
+guest owner key. The event bus is open to all plugins, so treat incoming
+data as untrusted.
+
+| Status | Other fields |
+| --- | --- |
+| `saved` | `clipId` (the file header's `session.id`), `fileName` (the finished file in the [recorder folder](#where-the-recordings-are)) and, when requested and permitted, `openFile`. |
+| `saveFailed` | None. No file was saved for this request. |
+| `uploaded` | `clipId`, the service's `recordingId`, the viewer `url` and `expiresAt` (milliseconds since the Unix epoch). |
+| `uploadCancelled` | `clipId`. The player declined and replies stop. |
+| `uploadFailed` | `clipId`. A successful retry can still return `uploaded`. |
+
+An upload can happen automatically or later by hand. A local clip may
+never be uploaded. The recorder remembers up to 50 files awaiting a link
+in memory and forgets a file after its first successful upload. Turning off
+plugin requests or replies, or stopping the recorder, clears pending replies.
+Ignore stale IDs and expire your own requests because ignored requests
+and requests without permission receive no reply.
+
+#### Reading the original file
+
+Use `Map.of("requestId", pendingId, "includeFile", true)` in the request.
+The `saved` reply can carry an `openFile` value of type
+`java.util.concurrent.Callable<java.io.InputStream>` if all three plugin
+permissions were on when requested. Treat this as optional. No hosted link
+is needed, and requesting the file never starts an upload.
+
+Call it on a background worker, then read and close the stream there.
+Opening and reading on the RuneLite client thread or Swing event thread
+fails. Finish within 60 seconds of the reply. Expiry or a permission
+change can interrupt a read. Handle exceptions and discard incomplete
+copies. The reply gives access only to the finished clip.
+
+```java
+// Pass the openFile value from a matching saved reply to a worker.
+private void readOriginal(Object openFile) throws Exception
+{
+    if (!(openFile instanceof java.util.concurrent.Callable<?>)) return;
+    Object source = ((java.util.concurrent.Callable<?>) openFile).call();
+    if (!(source instanceof java.io.InputStream)) return;
+    try (java.io.InputStream clip = (java.io.InputStream) source)
+    {
+        // Read the .e4d bytes here with a size limit.
+    }
+}
+```
+
+Ask the player for explicit consent before forwarding an original file to
+a destination. Access to the file alone gives no permission to send it.
+
+#### Build a converter
+
+The [recording format guide](docs/recording-format.md) documents the
+combat and movement rows for converter authors. The [Python example](examples/read_clip.py)
+reads a local file and writes an `osrs-timeline/1` JSON Lines timeline.
+It uses the standard library and leaves out chat, names, interfaces and
+microphone audio. Add `--positions` to include movement.
+
+```sh
+python3 examples/read_clip.py "clip.e4d" > timeline.jsonl
+```
+
+### Send watch links to webhooks
+
+1. On the **Record** tab, choose **Webhooks… → Add webhook…**.
+2. Enter a public HTTPS webhook URL, select the triggers it should receive
+   and choose **Enable sharing**. For example, send boss kills to one
+   destination and clips requested by plugins to another. You can set up
+   four destinations. Overlapping triggers use the one that began the clip.
+3. Upload a new matching clip. To do this automatically, turn on **Upload
+   every clip**. **Always ask before uploading** still waits for your
+   approval. By itself, adding a webhook never starts an upload.
+
+Each matching webhook receives one JSON POST containing
+`{"content":"<watch link>"}` after the first successful upload. Copying
+the link again, sharing with your party or opening an older recording
+doesn't send a message. A failed delivery leaves the watch link usable.
+Copy it yourself to share it again.
+
+Only use destinations you trust. The destination receives your IP address
+and the link. Anyone with the link can watch, hear any microphone audio
+you included and pass it on. The webhook receives no file, owner key or
+account details. Other plugins cannot supply a webhook URL through a clip
+request.
+
+Choose **Remove** to stop sending to a destination, including for clips
+waiting to upload. Webhook URLs stay in memory for this RuneLite session.
+Disabling the plugin or closing RuneLite clears them.
 
 ## Privacy
 
@@ -297,7 +560,7 @@ renames the file when each part is saved. Your recordings stay on your
 computer unless you choose to share them.
 
 **Share with party** always asks before uploading a temporary scene to
-Embertide. It leaves out all chat, your interface, inventory and clicks.
+Embertide. It leaves out all chat, your interface, inventory, clicks and microphone audio.
 The scene includes the recorded actors, their appearance and where they
 moved. No account is needed. This upload is separate from your saved links
 and account, even if **Upload every clip** is on.
@@ -317,6 +580,17 @@ without uploading again. To watch it in your browser, open **…** and choose
 **Open link**. Anyone with the link can watch the clip from any angle and
 pass the link on.
 
+**Clip thumbnail** is on by default under **Always clip**. When you upload
+while logged into the game, the plugin tries to draw a still from the replay
+about 0.3 seconds before the clip event. The image shows the scene and
+characters without names, chat, interface or overlays. Chat apps may keep
+that image even after you remove the link. Turn the setting off before
+uploading to use the standard Embertide image.
+
+Use **Copy link** in the plugin when sharing a guest clip. The browser hides
+part of the link once you open it. Existing links keep their original preview.
+If the plugin cannot draw the scene, you can still share the clip.
+
 Before the first upload, the side panel asks you to confirm unless you
 already agreed when connecting your account or enabling **Upload every clip**.
 Embertide receives your IP address, the clip, its title and its file name.
@@ -329,7 +603,8 @@ Under **Always clip** in the plugin settings, you can choose how uploads work.
   every time, including when you use the hotkey or turn on **Upload every clip**.
   Both settings are off by default.
 - **Ask about my interface** lets you choose what to include when a clip
-  contains interface data or clicks. **Upload the scene only** removes the
+  contains interface data or clicks. **Upload the scene only** (called
+  **Upload without interface** on clips with a microphone track) removes the
   recorded inventory, equipment panel, spellbook, open windows (including
   your bank), chatbox and clicks from the upload. Both choices keep your
   character name and any public chat you recorded.
@@ -366,15 +641,30 @@ after the client closes. That file stays on your computer.
 Studio runs in your browser and keeps the recording on your computer unless
 you make a share link. You don't need an account.
 
-The plugin records no audio and never uses your microphone. It notes which of
-the game's sound effects played, so a replay can play them again.
+Recording and sharing [microphone audio](#game-sounds-and-microphone)
+are separate choices. Both default to off.
 
 ## Where the recordings are
 
-`.runelite/plugin-data/3d-recorder/`, one `.e4d` file per part of a
-session, named with the date, time and your character's name, and the boss's
-name for a fight recorded on its own. **Folder path** at the bottom of either
-tab shows the full path.
+The default folder is `.runelite/plugin-data/3d-recorder/`. Each session
+part has its own `.e4d` file, named with the date, time, character and
+the boss's name for a fight recorded on its own.
+
+Use **Folder path → Choose folder…** on either tab to change where new
+clips and recording parts are saved. Existing files and a part already
+being written stay where they are. **Use default** returns to the
+plugin folder. Subfolders there are remembered across restarts.
+For a folder outside the plugin directory, select it again each time
+you start RuneLite. Pins for those files last for the current session.
+Device settings and link credentials stay in the plugin folder.
+
+**Watch → Open recording…** shows each finished file's size and how
+much space the recordings in the selected folder use. Select a file to
+copy its path. To permanently remove that local copy, choose **Delete
+local…** and then **Delete file**. **Keep file** cancels. Finish or
+cancel pending uploads first. A link stays active after local deletion
+and remains available in **Shared links** on the **Record** tab.
+Removing a hosted link is a separate action.
 
 On the **Watch** tab, choose **Open recording…** to replay an `.e4d` file or
 an older `.embertide` file in RuneLite. While a part is still recording, its

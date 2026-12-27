@@ -513,6 +513,7 @@ final class FloatingScene
 			if (at.instance != null)
 			{
 				frame.actors.add(at.instance);
+				ReplayHit.collect(frame.hits, scene.hits.get(at.actor.id), at, time);
 				faces += at.instance.mesh.faceCount();
 				if (at.effect != null)
 				{

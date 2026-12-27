@@ -1,6 +1,7 @@
 package gg.embertide.runelite;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -46,6 +47,20 @@ public class ClipLinksTest
 	}
 
 	@Test
+	public void localTrackAndLinkAudioSurviveRestartIndependently()
+	{
+		links.ready(new ClipLinks.Kept("local.e4d", "Local", 20, URL, 12345, "a", "key", true, false));
+		links.ready(new ClipLinks.Kept("shared.e4d", null, 15, URL, 12345, "b", null, true, true));
+		ClipLinks restored = new ClipLinks();
+		restored.read(links.toJson(gson), gson);
+		assertTrue(restored.state("local.e4d", 1).hasMicrophone);
+		assertFalse(restored.state("local.e4d", 1).voiceIncluded);
+		assertTrue(restored.state("shared.e4d", 1).hasMicrophone);
+		assertTrue(restored.state("shared.e4d", 1).voiceIncluded);
+		assertEquals("shared.e4d", restored.kept("shared.e4d").title);
+	}
+
+	@Test
 	public void legacyLinksSurviveInvalidNeighborsAndMissingTitles()
 	{
 		links.read("{\"links\":[null,42,"
@@ -59,6 +74,8 @@ public class ClipLinksTest
 		assertEquals("e", links.live(0).get(1).title);
 		assertNull(links.kept("e").recordingId);
 		assertNull(links.kept("e").ownerKey);
+		assertFalse(links.state("e", 1).hasMicrophone);
+		assertFalse(links.state("e", 1).voiceIncluded);
 		assertEquals(links.kept("e").url, links.kept("e").ownLink());
 		links.read("{", gson);
 		assertTrue(links.live(0).isEmpty());

@@ -1,8 +1,10 @@
 package gg.embertide.runelite;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -12,10 +14,12 @@ import gg.embertide.runelite.viewer.Viewer;
 import java.awt.Component;
 import java.awt.Container;
 import java.util.List;
+import java.util.Set;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import org.junit.Test;
 
@@ -42,14 +46,72 @@ public class ClipPanelTest
 				press(panel, "Upload");
 				verify(plugin).shareClip(file.name, file.title);
 				ClipLinks links = new ClipLinks();
-				links.asking(file.name, ClipLinks.Screen.ASK);
+				links.asking(file.name, ClipLinks.Screen.ASK, false);
 				when(plugin.linkState(file.name)).thenReturn(links.state(file.name, 0));
 				panel.showUploads();
 				assertNotNull(find(panel, JLabel.class, EmbertideConfig.UPLOAD_WARNING));
 				assertNotNull(find(panel, JButton.class, "What gets shared?"));
+				assertNull(find(panel, JCheckBox.class, "Include microphone audio"));
 				find(panel, JCheckBox.class, "Remember choice").setSelected(true);
 				find(panel, JButton.class, "Upload the scene only").doClick(0);
-				verify(plugin).answerLink(file.name, file.title, false, true);
+				verify(plugin).answerLink(file.name, file.title, false, true, false);
+				links.asking(file.name, ClipLinks.Screen.ASK, true);
+				when(plugin.linkState(file.name)).thenReturn(links.state(file.name, 0));
+				panel.showUploads();
+				JCheckBox microphone = find(panel, JCheckBox.class, "Include microphone audio");
+				assertFalse(microphone.isSelected());
+				microphone.doClick(0);
+				find(panel, JCheckBox.class, "Remember choice").setSelected(true);
+				find(panel, JButton.class, "Upload without interface").doClick(0);
+				verify(plugin).answerLink(file.name, file.title, false, true, true);
+				links.asking(file.name, ClipLinks.Screen.INCLUDE, true);
+				when(plugin.linkState(file.name)).thenReturn(links.state(file.name, 0));
+				panel.showUploads();
+				assertFalse(find(panel, JCheckBox.class, "Include microphone audio").isSelected());
+				find(panel, JButton.class, "Upload and copy link").doClick(0);
+				verify(plugin).answerLink(file.name, file.title, true, false, false);
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
+	public void microphoneBadgeDescribesTheFileAndTheLinkHasItsOwnVoiceChoice() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		EmbertidePlugin.SavedFile clip = new EmbertidePlugin.SavedFile("boss.e4d", 15, "Boss", true);
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("", "", "", List.of(), false, true, false);
+		state.clips = List.of(clip);
+		when(plugin.panelState()).thenReturn(state);
+		ClipLinks links = new ClipLinks();
+		when(plugin.linkState(clip.name)).thenAnswer(call -> links.state(clip.name, System.currentTimeMillis()));
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				assertNotNull(find(panel, JLabel.class, "MIC"));
+				assertNull(find(panel, JLabel.class, "Link includes voice"));
+				assertNull(find(panel, JLabel.class, "Link excludes voice"));
+				press(panel, "Watch");
+				assertNotNull(find(panel, JButton.class, "Watch Boss"));
+				assertNotNull(find(panel, JLabel.class, "MIC"));
+				long expiry = System.currentTimeMillis() + 86_400_000L;
+				for (boolean include : new boolean[]{false, true})
+				{
+					links.ready(new ClipLinks.Kept(clip.name, clip.title, 15, "url", expiry, "id", null, true, include));
+					panel.showUploads();
+					assertNotNull(find(panel, JLabel.class, "MIC"));
+					assertNotNull(find(panel, JLabel.class, include ? "Link includes voice" : "Link excludes voice"));
+					assertNull(find(panel, JLabel.class, include ? "Link excludes voice" : "Link includes voice"));
+				}
+				links.forget(clip.name);
+				panel.showUploads();
+				assertNull(find(panel, JLabel.class, "Link includes voice"));
+				assertNotNull(find(panel, JLabel.class, "MIC"));
 			}
 			finally { panel.dispose(); }
 		});
@@ -76,6 +138,8 @@ public class ClipPanelTest
 			try
 			{
 				assertNotNull(find(panel, JLabel.class, "Link expires in 7 days"));
+				assertNull(find(panel, JLabel.class, "MIC"));
+				assertNull(find(panel, JLabel.class, "Link excludes voice"));
 				assertNotNull(find(panel, JButton.class, "Watch"));
 				press(panel, "Copy link");
 				verify(plugin).copyExistingLink(file.name, file.title);
@@ -85,13 +149,116 @@ public class ClipPanelTest
 				assertNotNull(find(panel, JButton.class, "Save to account"));
 				press(panel, "Delete link…");
 				assertNotNull(find(panel, JLabel.class, "Delete this link for everyone?"));
+				assertNull(find(panel, JButton.class, "Clear"));
 				press(panel, "Keep");
+				assertNotNull(find(panel, JButton.class, "Clear"));
 				assertNull(find(panel, JLabel.class, "Delete this link for everyone?"));
 				verify(plugin, never()).deleteLink(file.name, file.title);
 				press(panel, "More actions");
 				press(panel, "Delete link…");
 				press(panel, "Delete link");
 				verify(plugin).deleteLink(file.name, file.title);
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
+	public void recordTabCanArmAndDisarmManualClipsWithAMicrophoneReminder() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("Not recording", "", "", List.of(), false, true, false);
+		state.showManualBuffer = true;
+		state.microphoneEnabled = true;
+		when(plugin.panelState()).thenReturn(state);
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				JCheckBox buffer = find(panel, JCheckBox.class, "Manual clip buffer");
+				JTextArea reminder = find(panel, JTextArea.class, "Record microphone is on");
+				assertTrue(reminder.isVisible());
+				assertTrue(buffer.isVisible());
+				assertFalse(buffer.isSelected());
+				assertFalse(find(panel, JButton.class, "Save clip").isEnabled());
+				buffer.doClick(0);
+				verify(plugin).setManualBuffer(true);
+				state.manualBuffer = true;
+				state.canClip = true;
+				panel.showUploads();
+				assertFalse(reminder.isVisible());
+				press(panel, "Save clip");
+				verify(plugin).clipThat();
+				buffer.doClick(0);
+				verify(plugin).setManualBuffer(false);
+				state.manualBuffer = false;
+				state.showManualBuffer = false;
+				panel.showUploads();
+				assertFalse(buffer.isVisible());
+				verify(plugin, never()).toggleRecording();
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
+	public void bothTabsClearOnlyEligibleClipsIncludingEarlierRows() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		EmbertidePlugin.SavedFile part = new EmbertidePlugin.SavedFile("part.e4d", 60);
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("", "", "", List.of(part), false, false, false);
+		EmbertidePlugin.SavedFile old = new EmbertidePlugin.SavedFile("old.e4d", 1, "Old");
+		EmbertidePlugin.SavedFile busy = new EmbertidePlugin.SavedFile("busy.e4d", 2, "Busy");
+		EmbertidePlugin.SavedFile first = new EmbertidePlugin.SavedFile("first.e4d", 3, "First");
+		EmbertidePlugin.SavedFile last = new EmbertidePlugin.SavedFile("last.e4d", 4, "Last");
+		EmbertidePlugin.SavedFile pin = new EmbertidePlugin.SavedFile("pin.e4d", 5, "Pinned");
+		state.pin = pin;
+		state.clips = List.of(old, busy, first, last, pin);
+		when(plugin.panelState()).thenReturn(state);
+		for (EmbertidePlugin.SavedFile clip : List.of(old, first, last))
+		{
+			when(plugin.linkState(clip.name)).thenReturn(ClipLinks.State.NONE);
+		}
+		when(plugin.linkState(busy.name)).thenReturn(new ClipLinks.State(ClipLinks.Kind.UPLOADING, 20, null, 0, null));
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				assertNull(find(panel, JButton.class, "Restore"));
+				press(panel, "More actions");
+				state.clips = List.of(old, busy, first, pin);
+				state.hasClearedClips = true;
+				press(panel, "Remove from list");
+				verify(plugin).clearRecentClips(List.of(last));
+				assertNull(find(panel, JLabel.class, "Last"));
+				press(panel, "Watch");
+				assertNull(find(panel, JButton.class, "Watch Last"));
+				assertNull(find(panel, JButton.class, "Remove Pinned from Recent clips"));
+				assertNull(find(panel, JButton.class, "Remove Busy from Recent clips"));
+				assertNull(find(panel, JButton.class, "Watch Old"));
+				state.clips = List.of(busy, pin);
+				press(panel, "Clear");
+				verify(plugin).clearRecentClips(Set.of(old, first));
+				assertNull(find(panel, JButton.class, "Clear"));
+				assertNotNull(find(panel, JButton.class, "Watch Busy"));
+				assertNotNull(find(panel, JButton.class, "Watch Pinned"));
+				state.clips = List.of(old, busy, first, last, pin);
+				state.hasClearedClips = false;
+				press(panel, "Restore");
+				verify(plugin).restoreRecentClips();
+				press(panel, "Remove First from Recent clips");
+				verify(plugin).clearRecentClips(List.of(first));
+				panel.showUploads();
+				assertNotNull(find(panel, JLabel.class, "This session"));
+				assertNotNull(find(panel, JLabel.class, "Uploading 20%"));
 			}
 			finally { panel.dispose(); }
 		});
@@ -145,14 +312,30 @@ public class ClipPanelTest
 					assertNotNull(action, find(panel, JButton.class, action));
 				}
 				ClipLinks links = new ClipLinks();
-				links.asking("one.e4d", ClipLinks.Screen.ASK);
+				links.asking("one.e4d", ClipLinks.Screen.ASK, false);
 				when(plugin.linkState("one.e4d")).thenReturn(links.state("one.e4d", 0));
 				panel.showUploads();
 				assertNotNull(find(panel, JLabel.class, "First"));
 				press(panel, "Cancel");
-				verify(plugin).answerLink("one.e4d", "First", null, false);
+				verify(plugin).answerLink("one.e4d", "First", null, false, false);
 			}
 			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
+	public void webhookListHidesTheSecretAndLetsYouStopSharing() throws Exception
+	{
+		ClipWebhooks routes = new ClipWebhooks(request -> { throw new AssertionError("Unexpected network call"); });
+		routes.add("https://hooks.example.org/hidden-path?key=hidden-query", java.util.Set.of("plugin", "death"));
+		SwingUtilities.invokeAndWait(() -> {
+			WebhookPanel panel = new WebhookPanel(routes);
+			assertNotNull(find(panel, JLabel.class, "hooks.example.org"));
+			assertNotNull(find(panel, JLabel.class, "Deaths, Other plugins"));
+			assertNull(find(panel, JLabel.class, "hidden-"));
+			press(panel, "Remove");
+			assertNull(routes.plan("plugin"));
+			assertNotNull(find(panel, JLabel.class, "No webhooks enabled"));
 		});
 	}
 
@@ -189,6 +372,38 @@ public class ClipPanelTest
 		});
 	}
 
+	@Test
+	public void linkOnlyCardsRemainUsableWithoutOfferingAnotherLocalUpload() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("", "", "", List.of(), false, false, false);
+		state.linksOnly = List.of(new ClipLinks.Kept("clip.e4d", "Boss", 25, "https://embertide.gg/replay/example",
+			Long.MAX_VALUE, "example", "owner", true, true));
+		when(plugin.panelState()).thenReturn(state);
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				assertNotNull(find(panel, JLabel.class, "Shared links"));
+				assertNotNull(find(panel, JLabel.class, "Link includes voice"));
+				assertNull(find(panel, JButton.class, "Upload"));
+				press(panel, "Copy link");
+				verify(plugin).copyExistingLink("clip.e4d", "Boss");
+				press(panel, "Delete link…");
+				press(panel, "Keep");
+				verify(plugin, never()).deleteLink("clip.e4d", "Boss");
+				press(panel, "Delete link…");
+				press(panel, "Delete link");
+				verify(plugin).deleteLink("clip.e4d", "Boss");
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
 	private static void press(Container panel, String label)
 	{
 		JButton action = find(panel, JButton.class, label);
@@ -207,6 +422,7 @@ public class ClipPanelTest
 					String text = ((JLabel) child).getText();
 					if (text != null && text.contains(label)) { return type.cast(child); }
 				}
+				else if (child instanceof JTextArea && ((JTextArea) child).getText().contains(label)) { return type.cast(child); }
 				else if (label.equals(child.getAccessibleContext().getAccessibleName())) { return type.cast(child); }
 			}
 			if (child instanceof Container)

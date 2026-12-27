@@ -44,17 +44,23 @@ final class RecordingReader
 	private int boatRows, boatCorners, boatSamples;
 	private long boatCells;
 
-	/** A file in the plugin's own folder; Filepath cannot name one outside it. */
+	/** A local file from the plugin directory or a user-selected recording folder. */
 	Recording read(Filepath file) throws IOException
 	{
 		if (!file.isFile() || file.size() > MAX_BYTES)
 		{
 			throw new IOException("Choose a recording file smaller than 128 MiB.");
 		}
-		return read(file.openInputStream());
+		return read(file.openInputStream(), true);
 	}
 
+	/** Party replays arrive as streams. Even a forged party clip cannot supply audio. */
 	Recording read(InputStream source) throws IOException
+	{
+		return read(source, false);
+	}
+
+	private Recording read(InputStream source, boolean local) throws IOException
 	{
 		itemChanges = samples = cells = objects = actors = appearances = terrainValues = 0;
 		shots = graphics = 0;
@@ -137,7 +143,27 @@ final class RecordingReader
 							crowd.clear();
 							recording.scenes.add(scene);
 						}
-						// The viewer leaves out prayers, hits, interfaces and chat.
+						else if (RowTypes.MICROPHONE.equals(type))
+						{
+							if (local) recording.voice.add(p, t);
+						}
+						else if ("osrs.sound".equals(type))
+						{
+							if (local) recording.sounds.add(p, t);
+						}
+						else if (RowTypes.HIT.equals(type))
+						{
+							if (local) recording.review.hit(scene, p, t);
+						}
+						else if ("player.death".equals(type))
+						{
+							JsonElement actor = row.get("user_id");
+							if (local && (actor == null || actor.isJsonPrimitive() && "player".equals(actor.getAsString())))
+							{
+								recording.review.death(t, recording.clipAt);
+							}
+						}
+						// The viewer leaves out prayers, interfaces and chat.
 						else if (!RowTypes.NOT_SHOWN_IN_GAME.contains(type))
 						{
 							parse(recording, scene, type, str(row, "user_id", "player"), t, p);
@@ -154,6 +180,8 @@ final class RecordingReader
 		{
 			throw new IOException("The recording has no actor positions to replay.");
 		}
+		recording.sounds.finish();
+		recording.review.finish(recording, local);
 		int deckFaces = 0;
 		for (Scene scene : recording.scenes)
 		{
@@ -212,6 +240,14 @@ final class RecordingReader
 			throw new IOException("This is not an OSRS Embertide recording (mccr/0.1).");
 		}
 		recording.revision = integer(osrs, "cache_revision", 0);
+		JsonObject clip = obj(row, "clip");
+		JsonElement reason = clip.get("reason");
+		recording.review.deathClip = reason != null && reason.isJsonPrimitive() && "death".equals(reason.getAsString());
+		JsonElement trigger = clip.get("at_s");
+		if (trigger != null && trigger.isJsonPrimitive() && trigger.getAsJsonPrimitive().isNumber())
+		{
+			recording.clipAt = trigger.getAsDouble();
+		}
 		String encoding = str(osrs, "motion_xy", "");
 		deltaMotion = MccrFileRecorder.MOTION_XY.equals(encoding);
 		if (!encoding.isEmpty() && !deltaMotion)
