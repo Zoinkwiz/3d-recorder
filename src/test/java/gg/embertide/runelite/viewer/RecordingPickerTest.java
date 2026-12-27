@@ -164,6 +164,13 @@ public class RecordingPickerTest
 			collect(picker, components);
 			JList<?> list = components.stream().filter(JList.class::isInstance).map(JList.class::cast).findFirst().orElseThrow();
 			assertTrue(hasLabel(components, "2 of 2 shown  ·  3.0 KiB in this folder"));
+			assertFalse(picker.confirmDeletion(mock(Filepath.class)));
+			assertTrue(picker.confirmDeletion(two));
+			assertEquals(entries.get(1), list.getSelectedValue());
+			assertTrue(button(components, "Delete file").isVisible());
+			assertTrue(deleted.isEmpty());
+			button(components, "Keep file").doClick(0);
+			list.setSelectedIndex(0);
 			button(components, "Delete local…").doClick(0);
 			assertTrue(button(components, "Delete file").isVisible());
 			button(components, "Keep file").doClick(0);

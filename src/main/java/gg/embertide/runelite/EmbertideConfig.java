@@ -141,9 +141,11 @@ public interface EmbertideConfig extends Config
 	@ConfigItem(keyName = "recordGameSounds", name = "", description = "")
 	void setRecordGameSounds(boolean enabled);
 
-	String MIC_WARNING = "Your microphone can pick up nearby conversations. Get permission before recording others.\n"
-		+ "Always clip listens while you play, even after you stop a full recording. Death clips are on by default.\n"
-		+ "Anyone with the original recording file can hear it. Turn this setting off to stop listening.";
+	String MIC_WARNING = "Your voice is saved locally. This plugin only uploads it if you tick\n"
+		+ "Include microphone audio when sharing a clip.\n"
+		+ "Anyone with the original file can hear it. Ask before recording others.\n\n"
+		+ "The clip buffer keeps listening between clips, even after you stop\n"
+		+ "a full recording. Turn off Record microphone to stop listening.";
 
 	@ConfigItem(keyName = "recordMicrophone", name = "Record microphone", position = 7,
 		description = "Record your chosen mic in sessions and<br>"
@@ -339,11 +341,13 @@ public interface EmbertideConfig extends Config
 	}
 
 	@ConfigItem(keyName = "clipManual", name = "Manual clip buffer", position = 0, section = CLIPS,
-		description = "Keep recent play in memory for manual<br>"
-			+ "clips. This includes your mic if enabled.")
+		description = "Keep Save clip and its hotkey ready<br>"
+			+ "when all automatic triggers are off.<br>"
+			+ "On by default. Includes your mic if<br>"
+			+ "Record microphone is on.")
 	default boolean clipManual()
 	{
-		return false;
+		return true;
 	}
 
 	@ConfigItem(keyName = "clipManual", name = "", description = "")

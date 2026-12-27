@@ -21,6 +21,8 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
+import net.runelite.client.config.Keybind;
+import net.runelite.client.util.Filepath;
 import org.junit.Test;
 
 public class ClipPanelTest
@@ -215,12 +217,23 @@ public class ClipPanelTest
 				assertTrue(reminder.isVisible());
 				assertTrue(buffer.isVisible());
 				assertFalse(buffer.isSelected());
-				assertFalse(find(panel, JButton.class, "Save clip").isEnabled());
+				JButton save = find(panel, JButton.class, "Save clip");
+				assertFalse(save.isEnabled());
+				assertTrue(save.getToolTipText().contains("Manual clip buffer"));
+				assertTrue(save.getToolTipText().contains("Set Clip that hotkey"));
+				assertNotNull(find(panel, JLabel.class, "Clip buffer off"));
+				assertNotNull(find(panel, JLabel.class, "Idle"));
 				buffer.doClick(0);
 				verify(plugin).setManualBuffer(true);
 				state.manualBuffer = true;
 				state.canClip = true;
+				state.clipHotkey = new Keybind(java.awt.event.KeyEvent.VK_F6, java.awt.event.InputEvent.CTRL_DOWN_MASK);
 				panel.showUploads();
+				assertTrue(save.getToolTipText().contains(state.clipHotkey.toString()));
+				assertNotNull(find(panel, JLabel.class, "Buffering"));
+				state.clipHotkey = Keybind.NOT_SET;
+				panel.showUploads();
+				assertTrue(save.getToolTipText().contains("Set Clip that hotkey"));
 				assertFalse(reminder.isVisible());
 				press(panel, "Save clip");
 				verify(plugin).clipThat();
@@ -231,6 +244,38 @@ public class ClipPanelTest
 				panel.showUploads();
 				assertFalse(buffer.isVisible());
 				verify(plugin, never()).toggleRecording();
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
+	public void localDeleteUsesTheExactFileAndLeavesConfirmationToThePicker() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		Filepath path = mock(Filepath.class);
+		EmbertidePlugin.SavedFile clip = new EmbertidePlugin.SavedFile("one.e4d", 15, "Boss").at(path);
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("", "", "", List.of(), false, true, false);
+		state.clips = List.of(clip);
+		when(plugin.panelState()).thenReturn(state);
+		when(plugin.linkState(clip.name)).thenReturn(ClipLinks.State.NONE);
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				press(panel, "More actions");
+				assertNotNull(find(panel, JButton.class, "Remove from list"));
+				press(panel, "Delete local…");
+				verify(viewer).choose(panel, path);
+				verify(plugin, never()).clearRecentClips(List.of(clip));
+				verify(plugin, never()).deleteLink(clip.name, clip.title);
+				when(plugin.linkState(clip.name)).thenReturn(new ClipLinks.State(ClipLinks.Kind.ASKING, 0, null, 0, null));
+				panel.showUploads();
+				assertNull(find(panel, JButton.class, "Delete local…"));
 			}
 			finally { panel.dispose(); }
 		});
@@ -305,6 +350,7 @@ public class ClipPanelTest
 			"active.partial", List.of(), true, true, false);
 		state.canClip = true;
 		state.clipBefore = 20;
+		state.clipHistory = 7;
 		state.clipAfter = 5;
 		state.clips = List.of(new EmbertidePlugin.SavedFile("one.e4d", 10, "First"),
 			new EmbertidePlugin.SavedFile("two.e4d", 15, "Second"),
@@ -320,7 +366,11 @@ public class ClipPanelTest
 			try
 			{
 				assertEquals(PanelIcon.RECORD, find(panel, JLabel.class, "Recording · 0:26").getIcon());
-				assertNotNull(find(panel, JLabel.class, "20s before · 5s after"));
+				JLabel history = find(panel, JLabel.class, "7s before · 5s after");
+				assertTrue(history.getToolTipText().contains("20s"));
+				state.clipHistory = 28;
+				panel.showUploads();
+				assertEquals("28s before · 5s after", history.getText());
 				assertNull(find(panel, JLabel.class, "This session"));
 				press(panel, "Save clip");
 				verify(plugin).clipThat();

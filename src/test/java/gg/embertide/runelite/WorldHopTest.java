@@ -53,6 +53,8 @@ import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.SoundEffectPlayed;
 import net.runelite.api.events.StatChanged;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
@@ -206,7 +208,7 @@ public class WorldHopTest
 	@Test
 	public void manualBufferAloneKeepsRecentPlayForTheHotkey() throws Exception
 	{
-		assertFalse(mock(EmbertideConfig.class, org.mockito.Mockito.CALLS_REAL_METHODS).clipManual());
+		assertTrue(mock(EmbertideConfig.class, org.mockito.Mockito.CALLS_REAL_METHODS).clipManual());
 		when(config.clipDeaths()).thenReturn(false);
 		tick(1);
 		assertFalse(plugin.panelState().canClip);
@@ -235,6 +237,76 @@ public class WorldHopTest
 		assertEquals(6, clip.get("at_s").getAsDouble(), 0.001);
 		assertEquals(5, clip.get("after_s").getAsInt());
 		assertFalse(plugin.panelState().recording);
+	}
+
+	@Test
+	public void waitingAtTheWelcomeScreenIsNotRecordedPlay() throws Exception
+	{
+		state(GameState.LOGIN_SCREEN);
+		Widget screen = mock(Widget.class);
+		when(client.getWidget(InterfaceID.WelcomeScreen.UNIVERSE)).thenReturn(screen);
+		TargetDataLine input = mock(TargetDataLine.class);
+		when(input.isOpen()).thenReturn(true);
+		Microphone microphone = new Microphone(plugin.nanos, () -> input);
+		set("microphone", microphone);
+		when(config.recordMicrophone()).thenReturn(true);
+		try
+		{
+			state(GameState.LOGGED_IN);
+			tick(1);
+			tick(45);
+			plugin.onClientTick(new ClientTick());
+			assertFalse(plugin.panelState().canClip);
+			assertEquals(Microphone.Status.OFF, microphone.status());
+			when(screen.isHidden()).thenReturn(true);
+			tick(46);
+			plugin.onClientTick(new ClientTick());
+			verify(input, timeout(2000).atLeastOnce()).available();
+			tick(52);
+			assertTrue(plugin.panelState().canClip);
+			assertEquals(6, plugin.panelState().clipHistory);
+		}
+		finally { microphone.enable(false); }
+	}
+
+	@Test
+	public void bufferShowsPlayTimeThroughRotationAndAHop()
+	{
+		assertEquals(0, plugin.panelState().clipHistory);
+		tick(7);
+		assertEquals(7, plugin.panelState().clipHistory);
+		tick(21);
+		tick(40);
+		// The second capture has only 19s, so the first cannot retire yet.
+		assertEquals(40, plugin.panelState().clipHistory);
+		tick(41);
+		assertEquals(20, plugin.panelState().clipHistory);
+		state(GameState.HOPPING);
+		seconds = 45;
+		state(GameState.LOGGED_IN);
+		tick(47);
+		assertEquals(22, plugin.panelState().clipHistory);
+		state(GameState.LOGIN_SCREEN);
+		assertEquals(0, plugin.panelState().clipHistory);
+	}
+
+	@Test
+	public void longLookbackKeepsRoomForTheFullTailOnDeath() throws IOException
+	{
+		when(config.clipBefore()).thenReturn(60);
+		when(config.clipAfter()).thenReturn(30);
+		for (int t = 1; t <= 112; t++) { tick(t); }
+		assertTrue(plugin.panelState().clipHistory >= 60);
+		plugin.onActorDeath(new ActorDeath(player));
+		tick(113);
+		tick(141);
+		assertTrue(plugin.panelState().clips.isEmpty());
+		tick(142);
+		JsonObject clip = rows().get(0).getAsJsonObject("clip");
+		assertEquals("death", clip.get("reason").getAsString());
+		double before = clip.get("at_s").getAsDouble();
+		assertTrue(before >= 60);
+		assertEquals(before + 30, plugin.panelState().clips.get(0).seconds, 0.001);
 	}
 
 	private void disableManualBuffer()

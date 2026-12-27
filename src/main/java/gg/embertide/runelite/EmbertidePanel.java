@@ -25,6 +25,7 @@ import javax.swing.JSeparator;
 import javax.swing.JTextArea;
 import javax.swing.Timer;
 import javax.swing.text.DefaultCaret;
+import net.runelite.client.config.Keybind;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.materialtabs.MaterialTab;
@@ -92,7 +93,7 @@ public final class EmbertidePanel extends PluginPanel
 		top.add(Box.createVerticalStrut(8));
 		manualBuffer.setAlignmentX(LEFT_ALIGNMENT);
 		manualBuffer.setOpaque(false);
-		manualBuffer.setToolTipText("Keep recent play ready for manual clips.");
+		manualBuffer.setToolTipText("<html>Keep recent play ready for Save clip<br>and its hotkey. Includes your mic if on.</html>");
 		manualBuffer.addActionListener(e -> plugin.setManualBuffer(manualBuffer.isSelected()));
 		top.add(manualBuffer);
 		microphoneReminder.setForeground(new Color(0xFFC366));
@@ -226,10 +227,13 @@ public final class EmbertidePanel extends PluginPanel
 		path.setColumns(42);
 		path.setRows(3);
 		path.selectAll();
-		Object[] details = {"Recording folder", path,
+		Object[] details = {path,
 			"New clips and recording parts go here. Existing files stay in place.",
-			"Folders inside the plugin directory are remembered across restarts.",
-			"Choose an external folder again each time you start RuneLite."};
+			"Choose an external folder again each time you start RuneLite.",
+			" ",
+			"Desktop Studio finds the default folder and your selected subfolder.",
+			"For external folders, use Add folder in Studio under Settings > Recording.",
+			"In a browser, drag the .e4d file into Studio or choose Open a file."};
 		String[] options = {"Choose folder…", "Use default", "Close"};
 		int choice = JOptionPane.showOptionDialog(this, details, "Recording folder", JOptionPane.DEFAULT_OPTION,
 			JOptionPane.PLAIN_MESSAGE, null, options, options[2]);
@@ -251,13 +255,15 @@ public final class EmbertidePanel extends PluginPanel
 		drawParty();
 		EmbertidePlugin.PanelState state = plugin.panelState();
 		boolean live = state.headline.startsWith("Recording");
-		if (!state.headline.equals(headline.getText()))
+		String heading = "Not recording".equals(state.headline) ? (state.canClip ? "Buffering" : "Idle") : state.headline;
+		if (!heading.equals(headline.getText()))
 		{
-			headline.setText(state.headline);
+			headline.setText(heading);
 			headline.setIcon(live ? PanelIcon.RECORD : null);
 			headline.setForeground(live ? Color.WHITE : ColorScheme.LIGHT_GRAY_COLOR);
 		}
-		headline.setToolTipText(live ? partName(state.current, state.headline) : state.headline);
+		headline.setToolTipText(live ? partName(state.current, state.headline) :
+			state.canClip ? "Keeping recent play in memory for clips." : state.headline);
 		if (!state.text.equals(status.getText()))
 		{
 			status.setText(state.text);
@@ -273,10 +279,16 @@ public final class EmbertidePanel extends PluginPanel
 		audio.update(state);
 		microphoneReminder.setVisible(state.showManualBuffer && state.microphoneEnabled && !state.manualBuffer);
 		clip.setEnabled(state.canClip);
-		timing.setText(state.clipBefore + "s before · " + state.clipAfter + "s after");
-		clip.setToolTipText(state.canClip ? "Save a clip of this moment."
-			: state.showManualBuffer && !state.manualBuffer ? "Turn on Manual clip buffer first."
-			: "Waiting for login and buffered play.");
+		boolean off = state.showManualBuffer && !state.manualBuffer;
+		int before = state.canClip ? state.clipHistory : state.clipBefore;
+		timing.setText(off ? "Clip buffer off" : before + "s before · " + state.clipAfter + "s after");
+		timing.setToolTipText(off ? null : "<html>You asked for " + state.clipBefore + "s before the event.<br>"
+			+ (state.canClip ? "You can save " + state.clipHistory + "s of recent play." : "Buffering starts when you play.") + "</html>");
+		String action = state.canClip ? "Save recent play from the clip buffer."
+			: off ? "Turn on Manual clip buffer first." : "Waiting for login and buffered play.";
+		String shortcut = state.clipHotkey == null || Keybind.NOT_SET.equals(state.clipHotkey)
+			? "Set Clip that hotkey in plugin settings." : "Press " + state.clipHotkey + " to save a clip.";
+		clip.setToolTipText("<html>" + action + "<br>" + shortcut + "</html>");
 		status.setVisible(!state.text.isEmpty());
 		showRecover(plugin.canRecover());
 		drawAccount(state);
@@ -716,7 +728,9 @@ public final class EmbertidePanel extends PluginPanel
 			primary.setToolTipText(failed ? state.reason : "Upload this clip to embertide.gg and copy a link anyone can open.");
 		}
 		JButton more = null;
-		if ((ready || canShareWithParty() || clearable.contains(file)) && !file.name.equals(confirming) && !file.name.equals(deleting))
+		boolean canDelete = file.path != null && (state == null || !state.pending());
+		if ((ready || canShareWithParty() || clearable.contains(file) || canDelete)
+			&& !file.name.equals(confirming) && !file.name.equals(deleting))
 		{
 			more = link("", () -> { expanded = file.name.equals(expanded) ? null : file.name; render(); });
 			more.setIcon(PanelIcon.MORE);
@@ -755,13 +769,13 @@ public final class EmbertidePanel extends PluginPanel
 		}
 		if ((more != null && file.name.equals(expanded)) || file.name.equals(deleting))
 		{
-			secondaryActions(card, file, ready);
+			secondaryActions(card, file, ready, canDelete);
 		}
 		partyQuestion(card, file);
 		return fitHeight(card);
 	}
 
-	private void secondaryActions(JPanel card, EmbertidePlugin.SavedFile file, boolean ready)
+	private void secondaryActions(JPanel card, EmbertidePlugin.SavedFile file, boolean ready, boolean canDelete)
 	{
 		ClipLinks.Kept kept = ready ? plugin.keptLink(file.name) : null;
 		boolean own = kept != null && kept.ownerKey != null;
@@ -798,6 +812,17 @@ public final class EmbertidePanel extends PluginPanel
 			JButton remove = link("Remove from list", () -> removeRecent(file));
 			remove.setToolTipText("Hide this clip on both tabs. Keep the file and any link.");
 			card.add(remove);
+		}
+		if (canDelete)
+		{
+			JButton delete = link("Delete local…", () -> {
+				expanded = null;
+				render();
+				plugin.viewer().choose(this, file.path);
+			});
+			delete.setForeground(ColorScheme.PROGRESS_ERROR_COLOR);
+			delete.setToolTipText("<html>Review the file before deleting it.<br>Shared links stay active.</html>");
+			card.add(delete);
 		}
 		if (own) guestActions(card, file);
 	}

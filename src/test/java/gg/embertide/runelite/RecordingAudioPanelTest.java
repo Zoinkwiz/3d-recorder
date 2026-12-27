@@ -76,10 +76,14 @@ public class RecordingAudioPanelTest
 				panel.update(state);
 				assertEquals("Mic connected", first(panel, JLabel.class).getText());
 				assertEquals(-6, first(panel, JProgressBar.class).getValue());
-				button(panel, "Audio").doClick(0);
 				panel.setSize(190, panel.getPreferredSize().height);
 				layout(panel);
-				for (String text : List.of("Test mic (3 s)", "Refresh", "Done", "Record game effects", "Record microphone"))
+				JLabel micState = first(panel, JLabel.class);
+				assertTrue(micState.getWidth() >= micState.getFontMetrics(micState.getFont()).stringWidth(micState.getText()));
+				button(panel, "Audio settings").doClick(0);
+				panel.setSize(190, panel.getPreferredSize().height);
+				layout(panel);
+				for (String text : List.of("Test mic (3 s)", "Refresh", "Hide audio settings", "Record game effects", "Record microphone"))
 				{
 					AbstractButton button = button(panel, text);
 					assertTrue(text + " is clipped at " + button.getWidth(), button.getWidth() - button.getInsets().left

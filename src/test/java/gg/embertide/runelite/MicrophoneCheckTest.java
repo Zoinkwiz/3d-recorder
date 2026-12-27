@@ -2,6 +2,9 @@ package gg.embertide.runelite;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.ShortBuffer;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.sound.sampled.Clip;
@@ -51,8 +54,37 @@ public class MicrophoneCheckTest
 		verify(line, timeout(2000)).close();
 		verify(speaker).start();
 		verify(speaker).close();
-		assertEquals("Test complete", check.message());
+		assertEquals("Mic level OK", check.message());
+		assertNotNull(check.advice());
 		assertArrayEquals(new byte[96_000], played[0]);
+	}
+
+	@Test
+	public void separatesSilenceFromQuietAndLoudInputs()
+	{
+		byte[] pcm = new byte[30 * Microphone.BYTES];
+		assertEquals("No mic signal", MicrophoneCheck.diagnose(pcm));
+		ShortBuffer samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+		for (int i = 0; i < samples.limit(); i++) { samples.put(i, (short) (i % 2 == 0 ? 100 : -100)); }
+		assertEquals("Mic too quiet", MicrophoneCheck.diagnose(pcm));
+		for (int i = 0; i < samples.limit(); i++) { samples.put(i, (short) (i % 2 == 0 ? 30000 : -30000)); }
+		assertEquals("Mic too loud", MicrophoneCheck.diagnose(pcm));
+	}
+
+	@Test
+	public void warnsAboutBriefClippingAtEitherLimitButIgnoresIsolatedPeaks()
+	{
+		for (short peak : new short[]{Short.MIN_VALUE, Short.MAX_VALUE})
+		{
+			byte[] pcm = new byte[30 * Microphone.BYTES];
+			Arrays.fill(pcm, (byte) 16);
+			ShortBuffer samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+			samples.put(15, peak).put(17, peak).put(19, peak);
+			assertEquals("Mic level OK", MicrophoneCheck.diagnose(pcm));
+			samples.put(18, peak);
+			assertTrue(Microphone.dbfs(pcm) < -10);
+			assertEquals("Mic too loud", MicrophoneCheck.diagnose(pcm));
+		}
 	}
 
 	@Test
@@ -74,6 +106,7 @@ public class MicrophoneCheckTest
 		await(check);
 		verify(speaker).close();
 		assertEquals("", check.message());
+		assertNull(check.advice());
 		assertEquals(Microphone.Status.OFF, mic.status());
 		assertNull(mic.poll());
 	}
