@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import net.runelite.api.Constants;
 import net.runelite.api.Scene;
@@ -37,6 +38,8 @@ public final class GroundRows
 		void corner(int plane, int x, int y, int height);
 
 		void bridge(int x, int y);
+
+		default void bridge(int x, int y, boolean objectsRecorded) { bridge(x, y); }
 	}
 
 	private GroundRows()
@@ -90,11 +93,11 @@ public final class GroundRows
 	/** The client moves a bridge's floors down one display plane; rows keep the map's own planes. */
 	static boolean bridge(byte[][][] settings, int x, int y)
 	{
-		return settings != null && settings.length > 1 && settings[1] != null && x < settings[1].length
+		return x >= 0 && y >= 0 && settings != null && settings.length > 1 && settings[1] != null && x < settings[1].length
 			&& settings[1][x] != null && y < settings[1][x].length && (settings[1][x][y] & 2) != 0;
 	}
 
-	private static Tile physical(Tile[][][] tiles, byte[][][] settings, int plane, int x, int y)
+	static Tile physical(Tile[][][] tiles, byte[][][] settings, int plane, int x, int y)
 	{
 		if (!bridge(settings, x, y))
 		{
@@ -108,10 +111,22 @@ public final class GroundRows
 		return top == null ? null : top.getBridge();
 	}
 
-	private static Tile at(Tile[][][] tiles, int plane, int x, int y)
+	static Tile at(Tile[][][] tiles, int plane, int x, int y)
 	{
 		return plane < tiles.length && tiles[plane] != null && x < tiles[plane].length && tiles[plane][x] != null
 			&& y < tiles[plane][x].length ? tiles[plane][x][y] : null;
+	}
+
+	/** A ground band only promises coverage when every displaced tile in it was scanned. */
+	static void markBridgeObjects(JsonObject row, BitSet covered)
+	{
+		JsonArray bridges = row.getAsJsonArray("bridges");
+		if (bridges == null || bridges.size() == 0) { return; }
+		for (int i = 0; i < bridges.size(); i += 2)
+		{
+			if (!covered.get(bridges.get(i).getAsInt() * SIZE + bridges.get(i + 1).getAsInt())) { return; }
+		}
+		row.addProperty("bridge_objects", true);
 	}
 
 	private static void tile(JsonArray column, Tile tile)
@@ -196,16 +211,16 @@ public final class GroundRows
 	/** Reads one row back, absolute values out, refusing anything the writer cannot produce. */
 	public static void read(JsonObject row, Sink sink) throws IOException
 	{
-		read(row, sink, number(row, "base_x"), number(row, "base_y"), SIZE, SIZE);
+		read(row, sink, number(row, "base_x"), number(row, "base_y"), SIZE, SIZE, true);
 	}
 
 	/** A boat has its own, smaller scene. Its cache region is unrelated to its position at sea. */
 	public static void readDeck(JsonObject row, Sink sink, int width, int height) throws IOException
 	{
-		read(row, sink, 0, 0, width, height);
+		read(row, sink, 0, 0, width, height, false);
 	}
 
-	private static void read(JsonObject row, Sink sink, int baseX, int baseY, int width, int length) throws IOException
+	private static void read(JsonObject row, Sink sink, int baseX, int baseY, int width, int length, boolean mainWorld) throws IOException
 	{
 		int plane = number(row, "plane"), x0 = number(row, "x");
 		JsonArray tiles = array(row, "tiles"), heights = array(row, "heights"), bridges = array(row, "bridges");
@@ -238,11 +253,14 @@ public final class GroundRows
 				sink.corner(plane, baseX + x0 + c, baseY + y, height);
 			}
 		}
+		JsonElement flag = row.get("bridge_objects");
+		boolean objectsRecorded = mainWorld && plane == 1 && flag != null && flag.isJsonPrimitive()
+			&& flag.getAsJsonPrimitive().isBoolean() && flag.getAsBoolean();
 		for (int i = 0; i < bridges.size(); i += 2)
 		{
 			int x = value(bridges, i, SIZE), y = value(bridges, i + 1, SIZE);
 			if (x < 0 || y < 0 || x >= width || y >= length) { throw new IOException("Invalid bridge tile"); }
-			sink.bridge(baseX + x, baseY + y);
+			sink.bridge(baseX + x, baseY + y, objectsRecorded);
 		}
 	}
 
