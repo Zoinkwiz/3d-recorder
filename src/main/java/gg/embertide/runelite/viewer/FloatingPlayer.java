@@ -16,6 +16,7 @@ final class FloatingPlayer
 	private ReplayCamera lastCamera;
 	private double lastTime = -1;
 	private long nextRefresh;
+	private volatile long seekVersion;
 	private ReplayRaster raster;
 	private BufferedImage back;
 
@@ -35,14 +36,32 @@ final class FloatingPlayer
 		{
 			throw failure;
 		}
-		overlay.update(clock.time(), clock.duration(), clock.playing());
+		// Publish a seek and the new clock together, before any old render can finish.
+		synchronized (overlay)
+		{
+			if (seekVersion != clock.seekVersion())
+			{
+				seekVersion = clock.seekVersion();
+				lastTime = -1;
+			}
+			overlay.update(clock.time(), clock.duration(), clock.playing());
+		}
 		ReplayCamera camera = overlay.camera();
 		long now = System.nanoTime();
-		if (busy || (camera == lastCamera && clock.time() == lastTime && now < nextRefresh))
+		if (!busy && (camera != lastCamera || clock.time() != lastTime || now >= nextRefresh))
 		{
-			return;
+			submit(recording, clock.time(), camera, now);
 		}
-		lastTime = clock.time();
+		// A slow raster need not hold up the next location. Cache access stays on the client thread.
+		if (clock.playing() || scene.pending())
+		{
+			scene.prewarm(recording, clock.time(), now, clock.playing());
+		}
+	}
+
+	private void submit(Recording recording, double time, ReplayCamera camera, long now)
+	{
+		lastTime = time;
 		lastCamera = camera;
 		FloatingFrame frame = scene.capture(recording, lastTime, camera);
 		// Paused frames only need updates for camera input, seeking or outstanding cache requests.
@@ -52,11 +71,21 @@ final class FloatingPlayer
 			back = overlay.display(token, null, "No recorded actors here");
 			return;
 		}
+		if (frame.loadingGround)
+		{
+			// Retry next tick without spending worker time drawing an incomplete floor.
+			nextRefresh = now;
+			BufferedImage previous = overlay.display(token, null, "Loading scene…");
+			if (previous != null) back = previous;
+			return;
+		}
+		long version = seekVersion;
 		busy = true;
 		worker.execute(() ->
 		{
 			try
 			{
+				if (version != seekVersion) return;
 				if (raster == null)
 				{
 					raster = new ReplayRaster();
@@ -66,7 +95,14 @@ final class FloatingPlayer
 					back = new BufferedImage(ReplayRaster.WIDTH, ReplayRaster.HEIGHT, BufferedImage.TYPE_INT_RGB);
 				}
 				frame.render(raster, back);
-				back = overlay.display(token, back, frame.actors.isEmpty() ? "Waiting for actor models…" : "");
+				// Keep the private back buffer if the user scrubbed while this frame was drawing.
+				synchronized (overlay)
+				{
+					if (version == seekVersion)
+					{
+						back = overlay.display(token, back, frame.actors.isEmpty() ? "Waiting for actor models…" : "");
+					}
+				}
 			}
 			catch (RuntimeException e)
 			{

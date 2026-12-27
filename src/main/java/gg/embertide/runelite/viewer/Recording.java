@@ -11,8 +11,23 @@ final class Recording
 	int revision;
 	double duration;
 	int rows;
+	final List<Variant> sky = new ArrayList<>();
 	final List<Scene> scenes = new ArrayList<>();
 	final Map<String, List<Appearance>> appearances = new LinkedHashMap<>();
+
+	int skyAt(double time)
+	{
+		int i = floor(sky, time);
+		if (i < 0) return ReplayRaster.BACKGROUND;
+		Variant key = sky.get(i);
+		// Ignore the brief black flash while the game changes areas.
+		if (key.id == 0 && i + 1 < sky.size() && sky.get(i + 1).id != 0)
+		{
+			if (i == 0 && key.t < .05 && sky.get(1).t <= .6) return sky.get(1).id;
+			if (i > 0 && sky.get(i + 1).t - key.t <= .2) return sky.get(i - 1).id;
+		}
+		return key.id;
+	}
 
 	Scene sceneAt(double time)
 	{
@@ -58,6 +73,8 @@ final class Recording
 		final double start;
 		final String dimension;
 		final Map<String, Actor> actors = new LinkedHashMap<>();
+		final ReplayWorldEffects effects = new ReplayWorldEffects();
+		final List<List<Drop>> drops = new ArrayList<>();
 		final Map<String, List<ReplayBoat>> boats = new LinkedHashMap<>();
 		final Map<String, Ground> ground = new LinkedHashMap<>();
 		final Map<String, List<Scenery>> objects = new LinkedHashMap<>();
@@ -121,6 +138,25 @@ final class Recording
 
 	static String groundKey(int x, int y, int plane) { return x + ":" + y + ":" + plane; }
 
+	static final class Drop implements Timed
+	{
+		final double start;
+		double end = Double.POSITIVE_INFINITY;
+		final int x, y, plane, id, quantity;
+
+		Drop(double start, int x, int y, int plane, int id, int quantity)
+		{
+			this.start = start;
+			this.x = x;
+			this.y = y;
+			this.plane = plane;
+			this.id = id;
+			this.quantity = quantity;
+		}
+
+		public double time() { return start; }
+	}
+
 	static final class Ground
 	{
 		final int x, y, plane;
@@ -167,6 +203,8 @@ final class Recording
 			boolean precise = fine != null && fine.plane == coarse.plane && (state == null || fine.t >= state.t);
 			Sample result = precise ? interpolate(motion, index, time) : interpolate(poses, floor(poses, time), time);
 			result.npcId = shown == null ? coarse.npcId : shown.id;
+			// Motion supplies sub-tile movement, only the tick pose carries the effect.
+			result.graphic = coarse.graphic;
 			result.slot = coarse.slot;
 			result.precise = precise;
 			return result;
@@ -198,6 +236,19 @@ final class Recording
 		}
 	}
 
+	static final class Graphic
+	{
+		final int id, height;
+		final double start;
+
+		Graphic(int id, int height, double start)
+		{
+			this.id = id;
+			this.height = height;
+			this.start = start;
+		}
+	}
+
 	static final class Sample implements Timed
 	{
 		final double t;
@@ -205,6 +256,7 @@ final class Recording
 		double x, y;
 		final int plane, animation, frame, pose;
 		int orientation, npcId, slot = -1;
+		Graphic graphic;
 		boolean precise;
 		Sample(double t, double x, double y, int plane, int orientation, int animation, int frame, int pose, int npcId)
 		{
@@ -227,6 +279,7 @@ final class Recording
 			Sample copy = new Sample(t, x, y, plane, orientation, animation, frame, pose, npcId);
 			copy.poseStart = poseStart;
 			copy.frameStart = frameStart;
+			copy.graphic = graphic;
 			copy.slot = slot;
 			copy.precise = precise;
 			return copy;

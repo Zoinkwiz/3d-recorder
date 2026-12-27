@@ -29,6 +29,7 @@ final class CacheModels
 	private final Map<Integer, ItemDef> items = lru(1024);
 	private final Map<Integer, KitDef> kits = lru(512);
 	private final Map<Integer, NpcDef> npcs = lru(512);
+	private final Map<Integer, Definitions.SpotDef> spots = lru(MAX_MODELS);
 	private final Map<Integer, Definitions.UnderlayDef> underlays = new HashMap<>();
 	private final Map<Integer, Definitions.OverlayDef> overlays = new HashMap<>();
 	private final Map<String, Long> retryAfter = lru(2048);
@@ -77,6 +78,25 @@ final class CacheModels
 
 	ObjectDef definition(int id) { return definition(objects, Definitions.OBJECT, id, Definitions::object); }
 
+	Model drop(Recording.Drop item)
+	{
+		return cached("item:" + item.id + ":" + item.quantity, () ->
+		{
+			if (item.id >= client.getItemCount()) return null;
+			ItemDef def = definition(items, Definitions.ITEM, item.id, Definitions::item);
+			if (def == null) return null;
+			int id = def.variant(item.id, item.quantity);
+			if (id != item.id) def = definition(items, Definitions.ITEM, id, Definitions::item);
+			if (def == null) return null;
+			net.runelite.api.ItemComposition d = client.getItemDefinition(id);
+			ModelData data = merge(new int[]{d.getInventoryModel()});
+			if (data == null) return null;
+			data.scale(def.sizeX, def.sizeY, def.sizeZ);
+			paint(data, d.getColorToReplace(), d.getColorToReplaceWith(), d.getTextureToReplace(), d.getTextureToReplaceWith(), def.fullRecolor);
+			return data.light(d.getAmbient() + 64, d.getContrast() + 768, -50, -10, -50);
+		});
+	}
+
 	Model scenery(Recording.Scenery object)
 	{
 		String key = sceneryKey(object);
@@ -87,12 +107,10 @@ final class CacheModels
 			{
 				return null;
 			}
-			if (d.models == null)
+			if (d.models == null || d.impostors)
 			{
-				if (!d.impostors)
-				{
-					emptyModels.put(key, true);
-				}
+				// A visible transform has its own recorded ID and cache key.
+				emptyModels.put(key, true);
 				return null;
 			}
 			int type = object.type == 11 ? 10 : object.type >= 5 && object.type <= 8 ? 4 : object.type;
@@ -172,6 +190,21 @@ final class CacheModels
 	{
 		return "object:" + object.id + ":" + object.type + ":" + object.orientation;
 	}
+
+	Model spot(int id)
+	{
+		return cached("spot:" + id, () ->
+		{
+			Definitions.SpotDef d = definition(spots, Definitions.SPOT, id, Definitions::spot);
+			if (d == null || d.model < 0) return null;
+			ModelData data = merge(new int[]{d.model});
+			if (data == null) return null;
+			paint(data, d.recolorFrom, d.recolorTo, d.retextureFrom, d.retextureTo, -1);
+			return data.light(64 + d.ambient, 850 + d.contrast, -30, -50, -30);
+		});
+	}
+
+	Definitions.SpotDef spotDefinition(int id) { return spots.get(id); }
 
 	private Model npc(int id)
 	{

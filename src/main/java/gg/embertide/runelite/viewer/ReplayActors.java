@@ -18,7 +18,7 @@ final class ReplayActors
 		final Recording.Appearance appearance;
 		final int npc;
 		final double distance, eyeDistance;
-		FloatingFrame.Instance instance;
+		FloatingFrame.Instance instance, effect;
 
 		Figure(Recording.Actor actor, Recording.Sample sample, Recording.Appearance appearance,
 			int npc, double distance, double eyeDistance)

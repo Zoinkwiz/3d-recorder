@@ -34,9 +34,10 @@ final class RecordingReader
 	static final long MAX_GROUND_VALUES = 40_000_000;
 	static final int MAX_SCENE_OBJECTS = 100_000, MAX_OBJECTS = 2_000_000;
 	private static final String PLAIN_GROUND = "osrs:ground";
-	private int samples, cells, objects, actors, appearances, terrainValues;
+	private int itemChanges, samples, cells, objects, actors, appearances, terrainValues;
 	private long groundValues;
 	private boolean deltaMotion;
+	private int shots, graphics;
 	private final Map<String, long[]> motionCoordinates = new HashMap<>();
 	private final Map<String, ReplayBoat> loaded = new HashMap<>();
 	private final Set<Actor> crowd = new HashSet<>();
@@ -55,7 +56,8 @@ final class RecordingReader
 
 	Recording read(InputStream source) throws IOException
 	{
-		samples = cells = objects = actors = appearances = terrainValues = 0;
+		itemChanges = samples = cells = objects = actors = appearances = terrainValues = 0;
+		shots = graphics = 0;
 		groundValues = 0;
 		motionCoordinates.clear();
 		boatRows = boatCorners = boatSamples = 0;
@@ -75,14 +77,15 @@ final class RecordingReader
 			{
 				peek.unread(first);
 			}
-			InputStream decoded = first == 31 && second == 139 ? new GZIPInputStream(peek) : peek;
+			InputStream decoded = first == 31 && second == 139 ? new GZIPInputStream(peek, 16384) : peek;
 			try (BufferedReader in = new BufferedReader(new InputStreamReader(new LimitedInput(decoded), StandardCharsets.UTF_8)))
 			{
 				long consumed = 0;
 				String line;
 				Scene scene = null;
 				double previous = 0;
-				while ((line = line(in)) != null)
+				Lines lines = new Lines(in);
+				while ((line = lines.next()) != null)
 				{
 					if (Thread.currentThread().isInterrupted())
 					{
@@ -154,6 +157,7 @@ final class RecordingReader
 		int deckFaces = 0;
 		for (Scene scene : recording.scenes)
 		{
+			scene.effects.finish();
 			for (List<ReplayBoat> track : scene.boats.values())
 			{
 				for (ReplayBoat boat : track)
@@ -167,7 +171,12 @@ final class RecordingReader
 			{
 				track.sort(Comparator.comparingDouble(Scenery::time));
 				Scenery first = track.get(0);
-				long block = Scene.block(first.x >> 3, first.y >> 3, first.plane);
+				// At a bridge the client shifts the deck down to plane 0 and keeps the
+				// displaced ground in slot 3. Its scenery (e.g. Exchange paving) is visible below the deck.
+				int displayPlane = first.plane == 3 && scene.terrain.isBridge(first.x, first.y) ? 0 : first.plane;
+				// Even a despawn is evidence that the recorder saw the displaced tile.
+				if (displayPlane != first.plane) scene.terrain.recordedBridgeObject(first.x, first.y);
+				long block = Scene.block(first.x >> 3, first.y >> 3, displayPlane);
 				scene.nearby.computeIfAbsent(block, key -> new ArrayList<>()).add(track);
 				Scenery previous = null;
 				for (Scenery object : track)
@@ -178,6 +187,12 @@ final class RecordingReader
 					}
 					previous = object;
 				}
+			}
+			// In a mixed block, prepare the displaced paving before individual props.
+			// Stable ordering keeps the recorded order within each layer.
+			for (List<List<Scenery>> block : scene.nearby.values())
+			{
+				block.sort(Comparator.comparingInt(track -> -track.get(0).plane));
 			}
 			for (Actor actor : scene.actors.values())
 			{
@@ -209,10 +224,63 @@ final class RecordingReader
 		return scene;
 	}
 
+	// Disjoint lifetimes per slot allow a binary search even when scrubbing backwards.
+	private void drops(List<List<Drop>> slots, JsonObject p, double time)
+	{
+		String scope = str(p, "scope", "");
+		boolean remove = scope.equals("despawned");
+		if (scope.equals("scene"))
+		{
+			int x = integer(p, "base_x", -1), y = integer(p, "base_y", -1), size = integer(p, "size", 0);
+			if (x < 0 || y < 0 || size <= 0 || size > 256) return;
+			for (List<Drop> track : slots)
+			{
+				Drop d = track.get(track.size() - 1);
+				if (d.end > time && d.x >= x && d.x - x < size && d.y >= y && d.y - y < size) d.end = time;
+			}
+		}
+		else if (!remove && !scope.equals("baseline") && !scope.equals("spawned")) return;
+		for (JsonElement e : array(p, "items"))
+		{
+			if (itemChanges++ >= 50_000) return;
+			if (!e.isJsonArray() || e.getAsJsonArray().size() != 5) continue;
+			JsonArray a = e.getAsJsonArray();
+			int x = ReplayWorldEffects.integer(a.get(0), 65535), y = ReplayWorldEffects.integer(a.get(1), 65535);
+			int plane = ReplayWorldEffects.integer(a.get(2), 3), id = ReplayWorldEffects.integer(a.get(3), 65535);
+			int quantity = ReplayWorldEffects.integer(a.get(4), Integer.MAX_VALUE);
+			if (x < 0 || y < 0 || plane < 0 || id < 0 || quantity <= 0) continue;
+			List<Drop> free = null;
+			for (List<Drop> track : slots)
+			{
+				Drop d = track.get(track.size() - 1);
+				if (!remove && d.end <= time) { free = track; break; }
+				if (remove && d.end > time && d.x == x && d.y == y && d.plane == plane && d.id == id && d.quantity == quantity)
+				{
+					d.end = time;
+					break;
+				}
+			}
+			if (remove) continue;
+			if (free == null)
+			{
+				if (slots.size() >= 256) continue;
+				slots.add(free = new ArrayList<>());
+			}
+			free.add(new Drop(time, x, y, plane, id, quantity));
+		}
+	}
+
 	private void parse(Recording r, Scene s, String type, String user, double t, JsonObject p) throws IOException
 	{
 		switch (type)
 		{
+			case "osrs.environment":
+				int sky = ReplayWorldEffects.integer(p.get("sky_color"), 0xffffff);
+				if (sky >= 0 && r.sky.size() < 100_000) r.sky.add(new Variant(t, sky));
+				break;
+			case "osrs.ground_items":
+				drops(s.drops, p, t);
+				break;
 			case RowTypes.REGION:
 				s.terrain.instance = bool(p, "instance");
 				s.terrain.baseX = integer(p, "base_x", 0);
@@ -280,6 +348,11 @@ final class RecordingReader
 					Sample sample = new Sample(t, num(a, 1) + .5, num(a, 2) + .5, plane((int) num(a, 3)),
 						(int) num(a, 5), (int) num(a, 6), (int) num(a, 8), (int) num(a, 7), (int) num(a, 10));
 					if (a.size() > 12 && !a.get(12).isJsonNull()) sample.slot = (int) num(a, 12);
+					if (!a.get(9).isJsonNull())
+					{
+						graphic(target, sample, (int) num(a, 9),
+							a.size() > 11 && !a.get(11).isJsonNull() ? (int) num(a, 11) : 0);
+					}
 					add(target, target.poses, sample);
 				}
 				// The crowd batch is a snapshot. A departed actor must not cover its replacement.
@@ -289,6 +362,12 @@ final class RecordingReader
 				}
 				crowd.clear();
 				crowd.addAll(here);
+				break;
+			case "osrs.projectile":
+				if (shots < 20_000 && s.effects.projectile(t, p)) shots++;
+				break;
+			case "osrs.graphics":
+				graphics += s.effects.graphics(t, p, 10_000 - graphics);
 				break;
 			case RowTypes.BOAT:
 				boat(s, t, p);
@@ -416,9 +495,27 @@ final class RecordingReader
 			return;
 		}
 		Actor actor = actor(s, user);
-		add(actor, actor.poses, new Sample(t, number(o, "world_x", 0) + .5, number(o, "world_y", 0) + .5,
+		Sample sample = new Sample(t, number(o, "world_x", 0) + .5, number(o, "world_y", 0) + .5,
 			plane(integer(p, "plane", 0)), integer(o, "orientation", 0), integer(o, "animation", -1),
-			integer(o, "animation_frame", -1), integer(o, "pose_animation", -1), integer(o, "npc_id", actor.npcId)));
+			integer(o, "animation_frame", -1), integer(o, "pose_animation", -1), integer(o, "npc_id", actor.npcId));
+		graphic(actor, sample, integer(o, "graphic", -1), integer(o, "graphic_height", 0));
+		add(actor, actor.poses, sample);
+	}
+
+	private static void graphic(Actor actor, Sample sample, int id, int height)
+	{
+		if (id < 0 || id > 65535) return;
+		// The same spot animation is reported every tick. Preserve its clock across
+		// intermediate motion rows, but never across a despawn or a missing pose.
+		Sample last = actor.poses.isEmpty() ? null : actor.poses.get(actor.poses.size() - 1);
+		Presence state = actor.presence.isEmpty() ? null : actor.presence.get(actor.presence.size() - 1);
+		if (last != null && last.plane == sample.plane && sample.t - last.t < 2
+			&& (state == null || last.t >= state.t) && last.graphic != null && last.graphic.id == id)
+		{
+			sample.graphic = last.graphic.height == height ? last.graphic : new Recording.Graphic(id, height, last.graphic.start);
+			return;
+		}
+		sample.graphic = new Recording.Graphic(id, height, sample.t);
 	}
 
 	private void motion(Scene s, double t, JsonArray a) throws IOException
@@ -487,10 +584,15 @@ final class RecordingReader
 		Scenery object = scenery(j, baseline ? s.start : t, !"despawned".equals(scope));
 		// Impostors may change between spawn and despawn; identity is the original object.
 		List<Scenery> track = s.objects.computeIfAbsent(object.key(integer(j, "id", object.id)), ignored -> new ArrayList<>());
-		if (!baseline || track.stream().noneMatch(v -> v.t == s.start))
+		if (baseline && !track.isEmpty())
 		{
-			track.add(object);
+			// Earlier recorders could pair a despawn with a new baseline on rediscovery.
+			// Only the first sighting may be extended back to the start of this scene.
+			Scenery previous = track.get(track.size() - 1);
+			if (previous.present && previous.id == object.id) return;
+			object = scenery(j, t, true);
 		}
+		track.add(object);
 	}
 
 	private Scenery scenery(JsonObject j, double t, boolean present)
@@ -617,19 +719,42 @@ final class RecordingReader
 		}
 	}
 
-	static String line(BufferedReader in) throws IOException
+	/** Read bounded rows in chunks. A normal row fits a single buffer and needs no builder. */
+	static final class Lines
 	{
-		StringBuilder out = new StringBuilder();
-		int c;
-		while ((c = in.read()) != -1 && c != '\n')
+		private final BufferedReader input;
+		private final char[] chars = new char[16384];
+		private int offset, end;
+
+		Lines(BufferedReader input) { this.input = input; }
+
+		String next() throws IOException
 		{
-			if (out.length() >= MAX_LINE)
+			StringBuilder tail = null;
+			while (true)
 			{
-				throw new IOException("A recording line exceeds 2 MiB.");
+				if (offset >= end)
+				{
+					end = input.read(chars, 0, chars.length);
+					offset = 0;
+					if (end < 0) return tail == null ? null : tail.toString();
+				}
+				int from = offset;
+				while (offset < end && chars[offset] != '\n') offset++;
+				int count = offset - from;
+				if ((tail == null ? 0 : tail.length()) + count > MAX_LINE)
+				{
+					throw new IOException("A recording line exceeds 2 MiB.");
+				}
+				if (offset < end)
+				{
+					offset++;
+					return tail == null ? new String(chars, from, count) : tail.append(chars, from, count).toString();
+				}
+				if (tail == null) tail = new StringBuilder(count);
+				tail.append(chars, from, count);
 			}
-			out.append((char) c);
 		}
-		return c == -1 && out.length() == 0 ? null : out.toString();
 	}
 
 	static void depth(String line)

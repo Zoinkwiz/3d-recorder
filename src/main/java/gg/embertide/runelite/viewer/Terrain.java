@@ -2,8 +2,10 @@ package gg.embertide.runelite.viewer;
 
 import gg.embertide.runelite.GroundRows;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The ground a recording saved: its osrs.ground rows, keyed by world tile and map plane, or for a recording without them a floor
@@ -65,17 +67,74 @@ final class Terrain implements GroundRows.Sink
 	@Override
 	public void bridge(int x, int y)
 	{
+		bridge(x, y, false);
+	}
+
+	@Override
+	public void bridge(int x, int y, boolean objectsRecorded)
+	{
 		Block block = block(1, x, y, true);
 		if (block != null)
 		{
 			block.bridge[index(x, y)] = true;
+			block.bridgePatches[patch(x, y)] = true;
+			block.missingObjects.set(index(x, y), !objectsRecorded);
 		}
+	}
+
+	void recordedBridgeObject(int x, int y)
+	{
+		Block block = block(1, x, y, false);
+		if (block != null) block.missingObjects.clear(index(x, y));
+	}
+
+	/** Positions in a 64 by 64 map square, in the same order as the cache layout. */
+	BitSet missingBridgeObjects(int x, int y)
+	{
+		Block block = block(1, x, y, false);
+		return block == null ? null : block.missingObjects;
 	}
 
 	boolean isBridge(int x, int y)
 	{
 		Block block = block(1, x, y, false);
 		return block != null && block.bridge[index(x, y)];
+	}
+
+	boolean hasBridgeInPatch(int x, int y)
+	{
+		Block block = block(1, x, y, false);
+		return block != null && block.bridgePatches[patch(x, y)];
+	}
+
+	private static int patch(int x, int y)
+	{
+		return (x & 63) / ReplayFloor.SIZE * (64 / ReplayFloor.SIZE) + (y & 63) / ReplayFloor.SIZE;
+	}
+
+	// An aligned patch fits within a single map square. Collect only the texture IDs
+	// needed on the client thread. Geometry can then be built on the render worker.
+	void patchTextures(int x, int y, int plane, Set<Integer> result)
+	{
+		Block base = block(plane, x, y, false);
+		Block bridges = block(1, x, y, false);
+		Block upper = plane < 3 && bridges != null ? block(plane + 1, x, y, false) : null;
+		for (int dx = 0; dx < ReplayFloor.SIZE; dx++)
+		{
+			for (int dy = 0; dy < ReplayFloor.SIZE; dy++)
+			{
+				int i = index(x + dx, y + dy);
+				boolean raised = plane < 3 && bridges != null && bridges.bridge[i];
+				if (raised && upper != null) textures(upper.tiles[i], result);
+				if (base != null && (!raised || plane == 0)) textures(base.tiles[i], result);
+			}
+		}
+	}
+
+	private static void textures(int[] tile, Set<Integer> result)
+	{
+		if (tile == null) return;
+		for (int i = 5; i < tile.length; i += 4) if (tile[i] >= 0) result.add(tile[i]);
 	}
 
 	Tile tile(int x, int y, int plane)
@@ -128,9 +187,13 @@ final class Terrain implements GroundRows.Sink
 	/** Height inside a tile, interpolated between its recorded corners. */
 	double surface(double x, double y, int plane)
 	{
-		int tx = (int) Math.floor(x), ty = (int) Math.floor(y);
 		// A bridge flag belongs to the tile. Its neighbours can be water even at a shared corner.
-		int p = mapPlane(tx, ty, plane);
+		return physicalSurface(x, y, mapPlane((int) Math.floor(x), (int) Math.floor(y), plane));
+	}
+
+	double physicalSurface(double x, double y, int p)
+	{
+		int tx = (int) Math.floor(x), ty = (int) Math.floor(y);
 		return interpolate(x - tx, y - ty, height(tx, ty, p), height(tx + 1, ty, p), height(tx + 1, ty + 1, p), height(tx, ty + 1, p));
 	}
 
@@ -168,6 +231,8 @@ final class Terrain implements GroundRows.Sink
 		final int[][] tiles = new int[4096][];
 		final int[] heights = new int[4096];
 		final boolean[] bridge = new boolean[4096];
+		final boolean[] bridgePatches = new boolean[4096 / (ReplayFloor.SIZE * ReplayFloor.SIZE)];
+		final BitSet missingObjects = new BitSet();
 		Block() { Arrays.fill(heights, Integer.MIN_VALUE); }
 	}
 

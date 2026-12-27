@@ -128,9 +128,14 @@ public class ViewerTest
 		assertTrue(viewer.playing());
 		assertSame(camera, window.camera());
 		assertEquals(controls, viewer.controls());
+		viewer.scrub(4);
+		viewer.scrub(5);
 		viewer.scrub(9);
 		next();
-		assertTrue(viewer.controls() > controls);
+		next();
+		assertEquals(controls, viewer.controls());
+		next();
+		assertEquals(controls + 1, viewer.controls());
 		assertFalse(viewer.playing());
 		assertFalse(viewer.openParty(clip, selection, true));
 		assertEquals(9, viewer.seconds(), 0);

@@ -5,11 +5,14 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -121,6 +124,8 @@ public final class OsrsCapture
 	private final LongMap<String> known = new LongMap<>();
 	// Per baselined tile, the sorted signatures of the objects written for it; absent means empty.
 	private final Map<Long, long[]> sceneObjects = new HashMap<>();
+	// One lookup per changing definition each game tick, even when many tiles use it.
+	private final Map<Integer, ChangingObject> changingObjects = new LinkedHashMap<>();
 	private final Set<String> actors = new HashSet<>();
 	private final Map<String, Integer> appearance = new HashMap<>();
 	private final Map<String, Integer> shownNpc = new HashMap<>();
@@ -1006,6 +1011,7 @@ public final class OsrsCapture
 		ownHits.clear();
 		known.clear();
 		sceneObjects.clear();
+		changingObjects.clear();
 		boatScenes.clear();
 		boatsChanged.clear();
 		boatPoses.clear();
@@ -1163,6 +1169,7 @@ public final class OsrsCapture
 		osrs.addProperty("coordinates", "game world tiles: x east, y north, plane; in an instance the scene's own coordinates");
 		osrs.addProperty("records", "osrs.region on each scene load; osrs.object baselines of the whole loaded scene on all planes at each scene load (only what changed for tiles already written), "
 			+ "and transitions anywhere in the loaded scene, with id, kind, type and orientation from the object config, a game object once, on its anchor tile; "
+			+ "a change of impostor_id replaces the old appearance with a despawn and spawn on the same game tick; "
 			+ "osrs.ground_items [x, y, plane, id, quantity], scope scene (replacing the box it names), baseline, spawned or despawned; "
 			+ "osrs.appearance for players; every player.position carries osrs.{npc_id, orientation, animation, pose_animation, animation_frame, graphic}; "
 			+ "osrs.motion on the 20 ms client tick with the visible state of nearby actors as [id, x, y, plane, orientation, animation, frame, pose_animation], x and y in fractional tiles, only when changed; "
@@ -1174,6 +1181,7 @@ public final class OsrsCapture
 			+ "{base_x, base_y, plane, x, columns, tiles, heights, bridges on plane 1}, tiles a column of " + GroundRows.SIZE + " per scene column from x, each 0 for none, "
 			+ "a paint [sw, se - sw, ne - sw, nw - sw] with a fifth texture if it has one, or a shaped tile [-shape, rotation, then colour a, b - a, c - a and texture per face], colours as the client's HSL with 12345678 for hidden; "
 			+ "heights the plane's corner heights for scene columns x to x + columns, each column its first then each corner's difference from the one before; bridges [x, y, ...] the scene tiles whose floors draw one plane down; "
+			+ "bridge_objects on a plane 1 band marks complete lower object coverage in display slot 3 under its bridges; "
 			+ "osrs.poses entries end with the id of the actor each one is targeting (\"player\" for the local player) or null, and player.position carries osrs.interacting the same way; "
 			+ "with drops and milestones on, osrs.loot {source_kind, source_name, npc_id, source_actor, items [[item_id, quantity, ge_each]], total_ge} per loot received "
 			+ "and osrs.game_message {kind, fields} for a closed list of the game's own milestone messages, never their text; "
@@ -1401,13 +1409,6 @@ public final class OsrsCapture
 			region(view, t);
 		}
 		if (!recording) { return false; }
-		if (rediscover)
-		{
-			for (JsonObject ground : GroundRows.of(view, session.dimension))
-			{
-				if (!emit(RowTypes.GROUND, t, ground, PLAYER)) { return false; }
-			}
-		}
 		Scene skyScene = view.getScene();
 		JsonObject sky = sceneSkybox.changed(skyScene == null ? null : skyScene.getSkybox(),
 			client.getTextureProvider() == null ? 0.8 : client.getTextureProvider().getBrightness());
@@ -1421,8 +1422,9 @@ public final class OsrsCapture
 		if (rediscover)
 		{
 			scene = baselineScene(view, t);
-			if (!recording) { return false; }
 		}
+		else { changedImpostors(t); }
+		if (!recording) { return false; }
 		long cell = SceneMapper.key(at.getX(), at.getPlane(), at.getY());
 		if (rediscover || cell != lastPlayerCell)
 		{
@@ -1898,7 +1900,7 @@ public final class OsrsCapture
 					for (Found found : here)
 					{
 						if (objects.size() >= MAX_BOAT_OBJECTS) { continue; }
-						JsonObject entry = entry(found, sx, sy, plane);
+						JsonObject entry = entry(found.signature, sx, sy, plane);
 						DynamicObject moving = dynamic(found.object);
 						if (moving != null && animated.size() < MAX_BOAT_OBJECTS)
 						{
@@ -2495,16 +2497,12 @@ public final class OsrsCapture
 	private static final class Found
 	{
 		final TileObject object;
-		final int kind;
-		final int config;
 		final int impostor;
 		final long signature;
 
 		Found(TileObject object, int kind, int config, int impostor)
 		{
 			this.object = object;
-			this.kind = kind;
-			this.config = config;
 			this.impostor = impostor;
 			this.signature = signature(object.getId(), impostor, kind, config);
 		}
@@ -2512,8 +2510,13 @@ public final class OsrsCapture
 
 	private static long signature(int id, int impostor, int kind, int config)
 	{
-		return ((long) (id & 0xFFFFFF) << 33) | ((long) ((impostor + 1) & 0xFFFFFF) << 9)
+		return ((long) (id & 0xFFFFFF) << 33) | impostorBits(impostor)
 			| ((long) kind << 7) | ((long) SceneMapper.objectType(config) << 2) | SceneMapper.objectOrientation(config);
+	}
+
+	private static long impostorBits(int impostor)
+	{
+		return (long) ((Math.max(-1, impostor) + 1) & 0xFFFFFF) << 9;
 	}
 
 	/** The signature without its impostor, which follows game state rather than the object. */
@@ -2529,6 +2532,7 @@ public final class OsrsCapture
 	 */
 	private int[] baselineScene(WorldView view, double t)
 	{
+		changingObjects.clear();
 		int[] counts = new int[4];
 		Scene scene = view.getScene();
 		Tile[][][] tiles = scene == null ? null : scene.getTiles();
@@ -2537,50 +2541,66 @@ public final class OsrsCapture
 			return counts;
 		}
 		int baseX = view.getBaseX(), baseY = view.getBaseY();
+		byte[][][] settings = view.getTileSettings();
+		BitSet covered = new BitSet();
 		JsonArray objects = new JsonArray();
 		JsonArray gone = new JsonArray();
+		JsonArray replaced = new JsonArray();
 		JsonArray items = new JsonArray();
 		List<Found> here = new ArrayList<>();
 		sceneTruncated = false;
-		for (int plane = 0; plane < tiles.length; plane++)
+		for (int plane = 0; plane < Constants.MAX_Z; plane++)
 		{
-			for (int sx = 0; sx < tiles[plane].length; sx++)
+			for (int sx = 0; sx < GroundRows.SIZE; sx++)
 			{
-				for (int sy = 0; sy < tiles[plane][sx].length; sy++)
+				for (int sy = 0; sy < GroundRows.SIZE; sy++)
 				{
-					Tile tile = tiles[plane][sx][sy];
+					Tile tile = GroundRows.at(tiles, plane, sx, sy);
+					// Bridges shift the upper three floors into slots 0..2. The displaced
+					// ground is linked from the deck and only sometimes also in slot 3.
+					if (plane == 3 && GroundRows.bridge(settings, sx, sy))
+					{
+						Tile below = GroundRows.physical(tiles, settings, 0, sx, sy);
+						if (below != null)
+						{
+							tile = below;
+							covered.set(sx * GroundRows.SIZE + sy);
+						}
+					}
 					int worldX = baseX + sx, worldY = baseY + sy;
 					long tileKey = SceneMapper.key(worldX, plane, worldY);
+					long[] before = sceneObjects.get(tileKey);
+					if (tile == null && before == null) { continue; }
 					here.clear();
 					if (tile != null)
 					{
 						anchoredObjects(tile, sx, sy, here);
 						items(tile, worldX, worldY, plane, items, counts);
 					}
-					long[] before = sceneObjects.get(tileKey);
 					long[] now = new long[here.size()];
 					for (int i = 0; i < now.length; i++) { now[i] = here.get(i).signature; }
 					Arrays.sort(now);
-					if (before == null ? now.length == 0 : Arrays.equals(before, now))
-					{
-						continue;
-					}
-					if (counts[0] + now.length > MAX_SCENE_OBJECTS)
+					boolean same = before == null ? now.length == 0 : Arrays.equals(before, now);
+					if (!same && counts[0] + now.length > MAX_SCENE_OBJECTS)
 					{
 						sceneTruncated = true;
 						continue;
 					}
+					for (Found found : here) { watchObject(found, worldX, worldY, plane); }
+					if (same) { continue; }
 					if (before != null)
 					{
 						for (long old : before)
 						{
-							if (Arrays.binarySearch(now, old) < 0) { gone.add(removedEntry(old, worldX, worldY, plane)); counts[1]++; }
+							if (Arrays.binarySearch(now, old) < 0) { gone.add(entry(base(old), worldX, worldY, plane)); counts[1]++; }
 						}
 					}
 					for (Found found : here)
 					{
 						if (before != null && Arrays.binarySearch(before, found.signature) >= 0) { continue; }
-						objects.add(entry(found, worldX, worldY, plane));
+						// A changed look on a previously seen tile starts now, not at the scene's start.
+						JsonArray target = containsBase(before, found.signature) ? replaced : objects;
+						target.add(entry(found.signature, worldX, worldY, plane));
 						counts[0]++;
 					}
 					if (now.length == 0) { sceneObjects.remove(tileKey); }
@@ -2589,8 +2609,14 @@ public final class OsrsCapture
 			}
 		}
 		counts[3] = sceneTruncated ? 1 : 0;
+		for (JsonObject ground : GroundRows.of(view, session.dimension))
+		{
+			if (!sceneTruncated) { GroundRows.markBridgeObjects(ground, covered); }
+			if (!emit(RowTypes.GROUND, t, ground, PLAYER)) { return counts; }
+		}
 		// Removals first: an object whose look changed is written as gone and then as it stands now.
-		if (!emitObjects("despawned", gone, t) || !emitObjects("baseline", objects, t)) { return counts; }
+		if (!emitObjects("despawned", gone, t) || !emitObjects("spawned", replaced, t)
+			|| !emitObjects("baseline", objects, t)) { return counts; }
 		emitItems(view, items, t);
 		return counts;
 	}
@@ -2678,31 +2704,8 @@ public final class OsrsCapture
 		if (emit("osrs.ground_items", t, payload, PLAYER)) { objectEvents++; }
 	}
 
-	/** An object row; a game object's anchor is its own tile. */
-	private static JsonObject entry(Found found, int worldX, int worldY, int plane)
-	{
-		JsonObject entry = new JsonObject();
-		entry.addProperty("x", worldX);
-		entry.addProperty("y", worldY);
-		entry.addProperty("plane", plane);
-		entry.addProperty("id", found.object.getId());
-		entry.addProperty("kind", found.kind);
-		entry.addProperty("type", SceneMapper.objectType(found.config));
-		entry.addProperty("orientation", SceneMapper.objectOrientation(found.config));
-		if (found.impostor >= 0)
-		{
-			entry.addProperty("impostor_id", found.impostor);
-		}
-		if (found.kind == KIND_GAME)
-		{
-			entry.addProperty("anchor_x", worldX);
-			entry.addProperty("anchor_y", worldY);
-		}
-		return entry;
-	}
-
-	/** What a despawn needs from a stored signature: tile, id, kind, type and orientation. */
-	private static JsonObject removedEntry(long signature, int worldX, int worldY, int plane)
+	/** A game object's anchor is its own tile. Removal uses the original identity, without the impostor. */
+	private static JsonObject entry(long signature, int worldX, int worldY, int plane)
 	{
 		int kind = (int) ((signature >>> 7) & 3);
 		JsonObject entry = new JsonObject();
@@ -2713,6 +2716,8 @@ public final class OsrsCapture
 		entry.addProperty("kind", kind);
 		entry.addProperty("type", (int) ((signature >>> 2) & 31));
 		entry.addProperty("orientation", (int) (signature & 3));
+		int impostor = (int) ((signature >>> 9) & 0xFFFFFF) - 1;
+		if (impostor >= 0) { entry.addProperty("impostor_id", impostor); }
 		if (kind == KIND_GAME)
 		{
 			entry.addProperty("anchor_x", worldX);
@@ -2721,6 +2726,9 @@ public final class OsrsCapture
 		return entry;
 	}
 
+	// -1 is a changing object with no visible form right now. It must stay under observation.
+	private static final int STATIC_OBJECT = -2;
+
 	private int impostor(int objectId)
 	{
 		try
@@ -2728,15 +2736,79 @@ public final class OsrsCapture
 			ObjectComposition definition = client.getObjectDefinition(objectId);
 			if (definition == null || definition.getImpostorIds() == null)
 			{
-				return -1;
+				return STATIC_OBJECT;
 			}
 			ObjectComposition impostor = definition.getImpostor();
 			return impostor == null ? -1 : impostor.getId();
 		}
 		catch (RuntimeException e)
 		{
-			return -1;
+			return STATIC_OBJECT;
 		}
+	}
+
+	private static final class ChangingObject
+	{
+		final Set<WorldPoint> tiles = new LinkedHashSet<>();
+		int shown;
+	}
+
+	private void watchObject(Found found, int x, int y, int plane)
+	{
+		if (found.impostor == STATIC_OBJECT) { return; }
+		ChangingObject group = changingObjects.computeIfAbsent(found.object.getId(), ignored -> new ChangingObject());
+		// A second copy can spawn after a change, before the other copies have been sampled.
+		group.shown = group.tiles.isEmpty() || group.shown == found.impostor ? found.impostor : STATIC_OBJECT;
+		group.tiles.add(new WorldPoint(x, y, plane));
+	}
+
+	private void forgetObject(int id, int x, int y, int plane)
+	{
+		ChangingObject group = changingObjects.get(id);
+		if (group == null) { return; }
+		long[] remaining = sceneObjects.get(SceneMapper.key(x, plane, y));
+		if (remaining != null)
+		{
+			for (long value : remaining) { if (value >>> 33 == id) { return; } }
+		}
+		group.tiles.remove(new WorldPoint(x, y, plane));
+		if (group.tiles.isEmpty()) { changingObjects.remove(id); }
+	}
+
+	/** A transform changes the visible model without spawning a new TileObject. Keep its original identity. */
+	private void changedImpostors(double t)
+	{
+		if (changingObjects.isEmpty()) { return; }
+		JsonArray gone = new JsonArray(), shown = new JsonArray();
+		for (Map.Entry<Integer, ChangingObject> group : changingObjects.entrySet())
+		{
+			int id = group.getKey(), look = impostor(id);
+			ChangingObject object = group.getValue();
+			if (look == STATIC_OBJECT || look == object.shown) { continue; }
+			object.shown = look;
+			for (WorldPoint tile : object.tiles)
+			{
+				int x = tile.getX(), y = tile.getY(), plane = tile.getPlane();
+				long[] held = sceneObjects.get(SceneMapper.key(x, plane, y));
+				if (held == null) { continue; }
+				boolean changed = false;
+				for (int i = 0; i < held.length; i++)
+				{
+					long old = held[i];
+					if (old >>> 33 != id) { continue; }
+					long next = base(old) | impostorBits(look);
+					if (next == old) { continue; }
+					if (objectEvents + 2 > MAX_OBJECT_EVENTS) { stop("object event limit", true); return; }
+					objectEvents += 2;
+					gone.add(entry(base(old), x, y, plane));
+					shown.add(entry(next, x, y, plane));
+					held[i] = next;
+					changed = true;
+				}
+				if (changed) { Arrays.sort(held); }
+			}
+		}
+		if (emitObjects("despawned", gone, t)) { emitObjects("spawned", shown, t); }
 	}
 
 	private boolean emitObjects(String scope, JsonArray objects, double t)
@@ -2860,6 +2932,18 @@ public final class OsrsCapture
 		}
 	}
 
+	/** The deck and its displaced ground can both report plane 0. Only the linked tile is underneath. */
+	private static int objectPlane(WorldView view, Tile tile, WorldPoint at)
+	{
+		if (at.getPlane() != 0) { return at.getPlane(); }
+		int x = at.getX() - view.getBaseX(), y = at.getY() - view.getBaseY();
+		byte[][][] settings = view.getTileSettings();
+		if (!GroundRows.bridge(settings, x, y)) { return 0; }
+		Scene scene = view.getScene();
+		Tile[][][] tiles = scene == null ? null : scene.getTiles();
+		return tiles != null && GroundRows.physical(tiles, settings, 0, x, y) == tile ? 3 : 0;
+	}
+
 	public void objectChanged(Tile tile, TileObject object, boolean spawned)
 	{
 		if (!opened() || tile == null || object == null)
@@ -2902,8 +2986,12 @@ public final class OsrsCapture
 			anchorY = view.getBaseY() + ((GameObject) object).getSceneMinLocation().getY();
 		}
 		Found found = new Found(object, kind, config, impostor(object.getId()));
-		if (transition(SceneMapper.key(anchorX, at.getPlane(), anchorY), found.signature, spawned))
+		int plane = objectPlane(view, tile, at);
+		long tileKey = SceneMapper.key(anchorX, plane, anchorY);
+		if (transition(tileKey, found.signature, spawned))
 		{
+			if (spawned) { watchObject(found, anchorX, anchorY, plane); }
+			else { forgetObject(object.getId(), anchorX, anchorY, plane); }
 			if (objectEvents >= MAX_OBJECT_EVENTS)
 			{
 				stop("object event limit", true);
@@ -2912,10 +3000,11 @@ public final class OsrsCapture
 			JsonObject payload = scenePayload();
 			payload.addProperty("scope", spawned ? "spawned" : "despawned");
 			JsonArray objects = new JsonArray();
-			objects.add(entry(found, anchorX, anchorY, at.getPlane()));
+			objects.add(entry(found.signature, anchorX, anchorY, plane));
 			payload.add("objects", objects);
 			if (emit(RowTypes.OBJECT, t, payload, PLAYER)) { objectEvents++; }
 		}
+		if (plane != at.getPlane()) { return; } // A change underneath does not change the deck's material.
 		WorldPoint mine = onMap(me);
 		int dx = at.getX() - mine.getX();
 		int dy = at.getY() - mine.getY();
@@ -2974,13 +3063,20 @@ public final class OsrsCapture
 		}
 	}
 
+	private static boolean containsBase(long[] held, long signature)
+	{
+		if (held == null) { return false; }
+		for (long value : held) { if (base(value) == base(signature)) { return true; } }
+		return false;
+	}
+
 	/** Update a tile's written objects; false when the change is already written (or a despawn of nothing written). */
 	private boolean transition(long tileKey, long signature, boolean spawned)
 	{
 		long[] held = sceneObjects.get(tileKey);
 		if (spawned)
 		{
-			if (held != null && Arrays.binarySearch(held, signature) >= 0) { return false; }
+			if (containsBase(held, signature)) { return false; }
 			long[] next = held == null ? new long[]{signature} : Arrays.copyOf(held, held.length + 1);
 			next[next.length - 1] = signature;
 			Arrays.sort(next);

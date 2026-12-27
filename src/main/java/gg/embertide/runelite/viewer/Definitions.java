@@ -38,7 +38,7 @@ package gg.embertide.runelite.viewer;
  */
 final class Definitions
 {
-	static final int UNDERLAY = 1, KIT = 3, OVERLAY = 4, OBJECT = 6, NPC = 9, ITEM = 10;
+	static final int UNDERLAY = 1, KIT = 3, OVERLAY = 4, OBJECT = 6, NPC = 9, ITEM = 10, SPOT = 13;
 
 	private Definitions() { }
 
@@ -58,10 +58,29 @@ final class Definitions
 		int fullRecolor = -1, ambient, contrast, widthScale = 128, heightScale = 128, size = 1;
 	}
 
+	static final class SpotDef
+	{
+		int model = -1, animation = -1, widthScale = 128, heightScale = 128, rotation, ambient, contrast;
+		short[] recolorFrom, recolorTo, retextureFrom, retextureTo;
+	}
+
 	static final class ItemDef
 	{
 		int maleModel0 = -1, maleModel1 = -1, maleModel2 = -1, femaleModel0 = -1, femaleModel1 = -1, femaleModel2 = -1;
 		int maleOffset, femaleOffset, fullRecolor = -1;
+		int[] variants;
+		int sizeX = 128, sizeY = 128, sizeZ = 128;
+		int variant(int id, int count)
+		{
+			if (variants != null && count > 1)
+			{
+				for (int i = 0; i < variants.length; i += 2)
+				{
+					if (variants[i + 1] > 0 && count >= variants[i + 1]) id = variants[i];
+				}
+			}
+			return id;
+		}
 		short[] recolorFrom, recolorTo, retextureFrom, retextureTo;
 	}
 
@@ -172,10 +191,18 @@ final class Definitions
 			else if (op == 70) { d.offsetX = in.u16(); }
 			else if (op == 71) { d.offsetHeight = in.u16(); }
 			else if (op == 72) { d.offsetY = in.u16(); }
-			else if (op == 77 || op == 92)
+			else if (op == 77 || op == 92 || op == 97 || op == 98)
 			{
-				in.u16(); in.u16(); if (op == 92) { in.u16(); }
-				int n = in.u8(); for (int i = 0; i <= n; i++) { in.u16(); }
+				// The recording supplies the resolved variant. Skip the selectors and
+				// optional fallback, including the newer 24-bit object IDs.
+				in.u16(); in.u16();
+				if (op == 92) { in.u16(); }
+				if (op == 98) { in.u24(); }
+				int n = in.u8();
+				for (int i = 0; i <= n; i++)
+				{
+					if (op >= 97) { in.u24(); } else { in.u16(); }
+				}
 				d.impostors = true;
 			}
 			else if (op == 78) { in.u16(); in.u8(); in.u8(); }
@@ -186,6 +213,27 @@ final class Definitions
 			else if (op == 102) { in.u8(); in.u16(); in.u16(); in.u16(); in.i32(); in.i32(); in.string(); }
 			else if (op == 249) { in.params(); }
 			else { throw new IllegalArgumentException("Unknown object opcode " + op); }
+		}
+		return d;
+	}
+
+	static SpotDef spot(byte[] bytes)
+	{
+		In in = new In(bytes); SpotDef d = new SpotDef();
+		for (int op = in.u8(); op != 0; op = in.u8())
+		{
+			if (op == 1) { d.model = in.u16(); }
+			else if (op == 2) { d.animation = in.u16(); }
+			else if (op == 3) { d.model = in.i32(); }
+			else if (op == 4) { d.widthScale = in.u16(); }
+			else if (op == 5) { d.heightScale = in.u16(); }
+			else if (op == 6) { d.rotation = in.u16(); }
+			else if (op == 7) { d.ambient = in.u8(); }
+			else if (op == 8) { d.contrast = in.u8(); }
+			else if (op == 10) { continue; }
+			else if (op == 40) { short[][] pairs = pairs(in); d.recolorFrom = pairs[0]; d.recolorTo = pairs[1]; }
+			else if (op == 41) { short[][] pairs = pairs(in); d.retextureFrom = pairs[0]; d.retextureTo = pairs[1]; }
+			else { throw new IllegalArgumentException("Unknown spot animation opcode " + op); }
 		}
 		return d;
 	}
@@ -237,7 +285,7 @@ final class Definitions
 		for (int op = in.u8(); op != 0; op = in.u8())
 		{
 			if (op == 1 || op == 4 || op == 5 || op == 6 || op == 7 || op == 8 || op == 90 || op == 91 || op == 92 || op == 93
-				|| op == 94 || op == 95 || op == 97 || op == 98 || (op >= 110 && op <= 112) || op == 139 || op == 140 || op == 148 || op == 149
+				|| op == 94 || op == 95 || op == 97 || op == 98 || op == 139 || op == 140 || op == 148 || op == 149
 				|| op == 75) { in.u16(); }
 			else if (op == 2 || op == 3 || op == 9 || (op >= 30 && op < 40)) { in.string(); }
 			else if (op == 11 || op == 15 || op == 16 || op == 65 || op == 160 || op == 251) { continue; }
@@ -259,7 +307,16 @@ final class Definitions
 			else if (op == 41) { short[][] pairs = pairs(in); d.retextureFrom = pairs[0]; d.retextureTo = pairs[1]; }
 			else if (op == 43) { in.u8(); while (in.u8() != 0) { in.string(); } }
 			else if (op == 99) { d.fullRecolor = (short) in.u16(); }
-			else if (op >= 100 && op < 110) { in.u16(); in.u16(); }
+			else if (op >= 100 && op < 110)
+			{
+				if (d.variants == null) d.variants = new int[20];
+				int i = (op - 100) * 2;
+				d.variants[i] = in.u16();
+				d.variants[i + 1] = in.u16();
+			}
+			else if (op == 110) { d.sizeX = in.u16(); }
+			else if (op == 111) { d.sizeY = in.u16(); }
+			else if (op == 112) { d.sizeZ = in.u16(); }
 			else if (op == 161) { int n = in.u16(); for (int i = 0; i < n; i++) { in.u16(); } }
 			else if (op == 200) { in.u8(); in.u8(); in.string(); }
 			else if (op == 201) { in.u8(); in.u16(); in.u16(); in.i32(); in.i32(); in.string(); }

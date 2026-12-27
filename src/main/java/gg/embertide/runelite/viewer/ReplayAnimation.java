@@ -28,6 +28,17 @@ final class ReplayAnimation
 
 	static int frameAt(Animation animation, int recordedFrame, double elapsed)
 	{
+		return frameAt(animation, recordedFrame, elapsed, true);
+	}
+
+	/** Spot animations finish once, even when the next recorded tick clearing one is late. */
+	static int spotFrameAt(Animation animation, double elapsed)
+	{
+		return frameAt(animation, 0, elapsed, false);
+	}
+
+	private static int frameAt(Animation animation, int recordedFrame, double elapsed, boolean repeat)
+	{
 		if (animation == null || animation.getDuration() <= 0)
 		{
 			return 0;
@@ -39,6 +50,7 @@ final class ReplayAnimation
 		{
 			int duration = animation.getDuration();
 			long frame = Math.max(0, Math.min(duration - 1, recordedFrame)) + ticks;
+			if (!repeat && frame >= duration) return -1;
 			int loop = loopStart(duration, animation.getFrameStep());
 			return frame < duration ? (int) frame : loop + (int) ((frame - duration) % (duration - loop));
 		}
@@ -69,6 +81,7 @@ final class ReplayAnimation
 		// loop suffix repeats, and RuneLite advances when elapsed > frame length.
 		if (ticks > firstTicks)
 		{
+			if (!repeat) return -1;
 			ticks = 1 + (ticks - firstTicks - 1) % loopTicks;
 			start = loop;
 		}

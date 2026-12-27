@@ -61,10 +61,13 @@ side panel says when it is waiting for one of your bosses.
 
 ## Watch in RuneLite
 
-On the **Watch** tab, press **Open recording…** to pick a file from your
-recordings folder. If you have recent clips, you can pick one directly below
-the button. You can also press **Watch** beside a saved clip or finished part
-on the **Record** tab.
+On the **Watch** tab, press **Open recording…** to search by title, date or
+file name. Filter the list to see just clips or full recordings. You can also
+press **Watch** beside a saved clip or finished part on the **Record** tab.
+
+Pin one file to the top of **Recent clips** on both tabs. Pinning a different
+file replaces the shortcut. Unpinning keeps the original file. The pin stays
+on this computer and never uploads a recording.
 
 Playback controls appear once a recording loads. Hover over its title for the
 file name. When you're logged in, the replay starts in a floating window
@@ -83,10 +86,16 @@ of your game camera. Click **Camera controls** to show or hide the gestures.
 
 The window draws the recorded player's floor, nearby actors and scenery,
 and Sailing boats when the recording includes their deck and motion data.
+Local replays also show recorded projectiles, ground effects, dropped
+items and sky colours. These extra records stay out of party clips.
+Foreground scenery fades when it would hide the recorded player.
+
 When several people or NPCs stop on a tile, the window shows the one with
 the lowest recorded client slot. It uses the nearest to the camera when a
 slot is missing. Walkers and the recorded player stay visible.
 
+The viewer prepares nearby scenery ahead of teleports. Jumping directly
+to a new area can briefly show **Loading scene…** while the floor loads.
 The window limits how much it draws in busy areas. For more camera options,
 you can [edit the recording in your browser](#edit-in-your-browser-optional).
 
@@ -123,8 +132,11 @@ the host's window also ends sharing. The size limit is 32 MiB per file.
 ## What the plugin shows in game
 
 The floating window plays saved recordings. It shows the recorded figures,
-scenery and ground. It leaves out prayers, hits, health bars, interfaces, chat and
-clicks. The plugin adds no information about live players or NPCs.
+effects such as level-up fireworks, scenery and ground. It leaves out prayers,
+hits, health bars, interfaces, chat and clicks. The plugin adds no information
+about live players or NPCs. For older recordings that missed scenery under
+bridges, the viewer can fill gaps from the local map when the game revision
+matches the recording. This applies only outside instances.
 
 ## What is recorded
 

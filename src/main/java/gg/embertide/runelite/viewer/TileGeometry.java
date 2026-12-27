@@ -27,12 +27,26 @@ final class TileGeometry
 		{64,32}, {96,64}, {64,96}, {32,64}, {32,32}, {96,32}, {96,96}, {32,96}
 	};
 
+	private static final List<List<Face>> SHAPES = new ArrayList<>();
+	static
+	{
+		for (int shape = 0; shape < VERTICES.length; shape++)
+		{
+			for (int rotation = 0; rotation < 4; rotation++) SHAPES.add(List.copyOf(build(shape, rotation)));
+		}
+	}
+
 	static List<Face> faces(int shape, int rotation)
 	{
 		if (shape < 0 || shape >= VERTICES.length)
 		{
 			throw new IllegalArgumentException("Unknown floor shape " + shape);
 		}
+		return SHAPES.get(shape * 4 + (rotation & 3));
+	}
+
+	private static List<Face> build(int shape, int rotation)
+	{
 		Vertex[] vertices = new Vertex[VERTICES[shape].length];
 		for (int i = 0; i < vertices.length; i++)
 		{

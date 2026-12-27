@@ -4,16 +4,17 @@ import gg.embertide.runelite.MccrFileRecorder;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.io.IOException;
-import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.inject.Inject;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -43,9 +44,12 @@ public class Viewer
 	private volatile boolean enabled;
 	private volatile WatchPanel panel;
 	private volatile Filepath folder;
+	private Predicate<String> pinned = name -> false;
+	private BiConsumer<String, String> pin;
 	private ExecutorService worker;
 	private Future<?> loadTask;
 	private final AtomicLong generation = new AtomicLong();
+	private final AtomicLong drag = new AtomicLong();
 	private final AtomicLong lifecycle = new AtomicLong();
 	private final PlaybackClock clock = new PlaybackClock();
 	private long controls;
@@ -114,6 +118,13 @@ public class Viewer
 	/** The plugin's own folder, the only place recordings are read from. */
 	public void folder(Filepath folder) { this.folder = folder; }
 
+	/** The picker supplies the original file name and the readable title on the Swing thread. */
+	public void onPin(Predicate<String> isPinned, BiConsumer<String, String> pin)
+	{
+		this.pinned = isPinned;
+		this.pin = pin;
+	}
+
 	/** Opens a recording in the plugin's folder by file name. */
 	public void load(String name) { load(name, null); }
 
@@ -144,12 +155,14 @@ public class Viewer
 		{
 			return;
 		}
+		long epoch = lifecycle.get();
 		worker.execute(() ->
 		{
-			List<String> names;
+			List<RecordingEntry> entries;
 			try
 			{
-				names = recordings(where);
+				entries = recordings(where).stream().map(name -> RecordingEntry.read(where.joinSegment(name)))
+					.collect(Collectors.toList());
 			}
 			catch (IOException | RuntimeException e)
 			{
@@ -158,16 +171,13 @@ public class Viewer
 			}
 			SwingUtilities.invokeLater(() ->
 			{
-				if (names.isEmpty())
+				if (!enabled || lifecycle.get() != epoch || where != folder) return;
+				if (entries.isEmpty())
 				{
 					JOptionPane.showMessageDialog(parent, "No saved recordings yet. Play, then stop recording or log out.");
 					return;
 				}
-				JComboBox<String> list = new JComboBox<>(names.toArray(new String[0]));
-				if (JOptionPane.showConfirmDialog(parent, list, "Watch a recording", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
-				{
-					load((String) list.getSelectedItem());
-				}
+				RecordingPicker.show(parent, entries, pinned, pin, this::load);
 			});
 		});
 	}
@@ -178,7 +188,10 @@ public class Viewer
 		{
 			return files.filter(f -> f.getFileName().endsWith(MccrFileRecorder.EXTENSION) || f.getFileName().endsWith(".embertide")
 				|| f.getFileName().endsWith(".mccr"))
-				.sorted(Comparator.comparing(Viewer::modified).reversed()).map(Filepath::getFileName)
+				.filter(Filepath::isFile)
+				.map(file -> Map.entry(file.getFileName(), modified(file)))
+				.sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+				.map(Map.Entry::getKey)
 				.collect(Collectors.toList());
 		}
 	}
@@ -314,8 +327,11 @@ public class Viewer
 
 	private void seek(double time, boolean pause)
 	{
+		long request = drag.incrementAndGet();
 		onClient(() ->
 		{
+			// Mouse drags can arrive faster than the client thread drains its queue.
+			if (pause && request != drag.get()) return;
 			if (loading || recording == null || (pause && floating == null))
 			{
 				return;
