@@ -98,6 +98,37 @@ public class ClipPanelTest
 	}
 
 	@Test
+	public void linksWithNoDeadlineCanBeCheckedAndRevokedLinksOfferAnExplicitUpload() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		EmbertidePlugin.SavedFile file = new EmbertidePlugin.SavedFile("clip.e4d", 15, "Boss");
+		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("", "", "", List.of(), false, false, false);
+		state.clips = List.of(file);
+		when(plugin.panelState()).thenReturn(state);
+		when(plugin.linkState(file.name)).thenReturn(new ClipLinks.State(ClipLinks.Kind.READY, 100, "url", ClipShare.PERMANENT, null));
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				assertNotNull(find(panel, JLabel.class, "Link stays on"));
+				press(panel, "Copy link");
+				verify(plugin).copyExistingLink(file.name, file.title);
+				when(plugin.linkState(file.name)).thenReturn(new ClipLinks.State(ClipLinks.Kind.UNAVAILABLE, 0, null, 0, null));
+				panel.showUploads();
+				assertNull(find(panel, JButton.class, "Copy link"));
+				verify(plugin, never()).shareClip(file.name, file.title);
+				press(panel, "Upload again");
+				verify(plugin).shareClip(file.name, file.title);
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
 	public void recordingAndRecentClipsWorkFromBothTabs() throws Exception
 	{
 		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
