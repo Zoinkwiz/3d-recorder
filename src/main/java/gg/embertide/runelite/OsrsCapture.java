@@ -64,7 +64,7 @@ public final class OsrsCapture {
 	private Integer skyColor;
 	private final SceneSkybox sceneSkybox = new SceneSkybox();
 	private int skyboxCount, chatboxCount;
-	private final InterfaceRows interfaceRows = new InterfaceRows();
+	private InterfaceRows interfaceRows;
 	private final WidgetRows widgetRows = new WidgetRows();
 	private int widgetRowCount, environmentCount, graphicCount, projectileCount, clickCount;
 	private int soundCount;
@@ -440,12 +440,24 @@ public final class OsrsCapture {
 	}
 
 	private void playerInterface(double t) {
+		if (interfaceRows == null) interfaceRows = new InterfaceRows();
 		for (var row : interfaceRows.changed(client)) {
 			row.payload.addProperty("dimension", session.dimension);
 			if (!emit(row.type, t, row.payload, PLAYER)) return;
 		}
-		var widgets = widgetRows.changed(client, this::pseudonym,
-			name -> pseudonyms.get(Text.removeTags(name).toLowerCase(Locale.ROOT)));
+		emitWidgets(t, widgetRows.changed(client, this::pseudonym,
+			name -> pseudonyms.get(Text.removeTags(name).toLowerCase(Locale.ROOT))));
+	}
+
+	private void endInterface(double t) {
+		if (interfaceRows == null) return;
+		interfaceRows = null;
+		var closed = scenePayload();
+		closed.addProperty("closed", true);
+		if (emit(InterfaceRows.LAYOUT, t, closed, PLAYER)) emitWidgets(t, widgetRows.close());
+	}
+
+	private void emitWidgets(double t, List<JsonObject> widgets) {
 		if (widgetRowCount + widgets.size() > MAX_WIDGET_ROWS) { stop("interface limit", true); return; }
 		for (var row : widgets) {
 			row.addProperty("dimension", session.dimension);
@@ -475,7 +487,11 @@ public final class OsrsCapture {
 		if (type != null && type.name().startsWith("GAME_OBJECT")) payload.addProperty("object", entry.getIdentifier());
 		var mouse = client.getMouseCanvasPosition();
 
-		if (mouse != null && mouse.getX() >= 0 && mouse.getY() >= 0) { payload.add("at", ints(new int[]{mouse.getX(), mouse.getY()})); }
+		if (mouse != null && mouse.getX() >= 0 && mouse.getY() >= 0) {
+			payload.add("at", ints(new int[]{mouse.getX(), mouse.getY()}));
+			// Clicks can be recorded without the interface, or between two layout samples.
+			payload.add("canvas", ints(new int[]{client.getCanvasWidth(), client.getCanvasHeight()}));
+		}
 		payload.addProperty("panel", client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL));
 		payload.addProperty("tick", client.getTickCount());
 		payload.addProperty("cycle", client.getGameCycle());
@@ -697,6 +713,11 @@ public final class OsrsCapture {
 		lastRegions = new int[0];
 		lastPlayerCell = Long.MIN_VALUE;
 		instanceHeightsWritten = false;
+		// ClipWindow can discard all rows before this reset. Seed the next enabled tick in full.
+		if (recorder instanceof ClipHistory && interfaceRows != null) {
+			interfaceRows = new InterfaceRows();
+			widgetRows.reset();
+		}
 		session.dimension = dimension;
 		instance = view != null && view.isInstance();
 		segment++;
@@ -865,7 +886,7 @@ public final class OsrsCapture {
 			osrs.addProperty("interface", "The player's own interface, recorded because Record the game interface is on; each at its change, looked for every game tick and at once when the side tab changes, and whole as a part opens: "
 				+ "osrs.inventory {items: 28 [item id, quantity], [-1, 0] empty}; osrs.equipment {slots: 14 [item id, quantity] by equipment slot}; "
 				+ "osrs.prayers {active: prayer names, quick: quick-prayers on}; osrs.spellbook {book: the SPELLBOOK varbit}; "
-				+ "osrs.interface {resizable, stones: RESIZABLE_STONE_ARRANGEMENT, panel: the open side tab (TOPLEVEL_PANEL), minimap_zoom}; "
+				+ "osrs.interface {resizable, stones: RESIZABLE_STONE_ARRANGEMENT, panel: the open side tab (TOPLEVEL_PANEL), minimap_zoom} or {closed: true} when recording the interface stops; "
 				+ "osrs.chatbox {kind: game|npc|examine|own, type, name for an NPC, text as the game sent it, a player's name in it replaced as in osrs.widgets} for game messages, NPC dialogue, examines and the player's own public chat, "
 				+ "at most " + MAX_CHATBOX + " lines a part. "
 				+ "osrs.widgets: every open interface, the bank included, drawn as the client laid it out. A row is {canvas: [width, height], resizable, rel: true, positions are relative} when the "
@@ -895,7 +916,7 @@ public final class OsrsCapture {
 		if (config.recordClicks()) {
 			osrs.addProperty("clicks", "Recorded because Record your clicks is on: osrs.click for each menu option the player chose, {option, action: the menu action type, "
 				+ "actor: the recorded figure it was on, target: the menu's target text without tags, group: the interface group clicked in, item, object: the object id, "
-				+ "at: [x, y] on the canvas, tile: [x, y, plane] the world tile an object, ground item or walk click was on (none on a boat's deck), "
+				+ "at: [x, y] on the canvas, canvas: [width, height], tile: [x, y, plane] the world tile an object, ground item or walk click was on (none on a boat's deck), "
 				+ "panel: the open side tab, tick: the game tick, cycle: the client cycle}, at most " + MAX_EVENTS + " a part. "
 				+ "Never typed text, and nothing while the bank PIN, name entry or report screens are open; a player is named only by their figure, "
 				+ "and a target inside the chatbox, private chat or a social screen is left out.");
@@ -1015,6 +1036,9 @@ public final class OsrsCapture {
 			t = session.time();
 			rediscover = true;
 		}
+		boolean showInterface = config.recordInterface();
+		if (!showInterface) endInterface(t);
+		if (!recording) return false;
 		WorldPoint at = onMap(me);
 		int cellsBefore = known.size();
 		int[] scene = null;
@@ -1025,7 +1049,7 @@ public final class OsrsCapture {
 			fight(fightAtStart, fightAtStartNpc, true);
 			fightAtStart = null;
 		}
-		if (config.recordInterface()) playerInterface(t);
+		if (showInterface) playerInterface(t);
 		if (rediscover || !Arrays.equals(lastRegions, regions(view))) region(view, t);
 		if (!recording) return false;
 		var skyScene = view.getScene();
@@ -1125,8 +1149,9 @@ public final class OsrsCapture {
 		seeBoats(view);
 		var me = client.getLocalPlayer();
 		if (view == null || me == null || me.getWorldLocation() == null) return;
-		if (config.recordInterface() && interfaceRows.tabChanged(client)) {
-			playerInterface(session.time());
+		if (interfaceRows != null) {
+			if (!config.recordInterface()) endInterface(session.time());
+			else if (interfaceRows.tabChanged(client)) playerInterface(session.time());
 			if (!recording) return;
 		}
 		WorldPoint at = onMap(me);
@@ -2378,6 +2403,8 @@ public final class OsrsCapture {
 	}
 
 	public synchronized CompletableFuture<Void> finish(String why, boolean openStudio, boolean planned) {
+		// A checkpoint rotates before this tick reaches the old capture.
+		if (recording && "checkpoint".equals(why) && !config.recordInterface()) endInterface(session.time());
 		if (finishing != null) return finishing;
 		recording = false;
 		sealedAt = armed ? 0 : session.time();

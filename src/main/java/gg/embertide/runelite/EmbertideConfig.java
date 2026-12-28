@@ -59,7 +59,7 @@ public interface EmbertideConfig extends Config {
 
 	@ConfigItem(keyName="recordClicks", name="Record your clicks",
 		description="Save menu choices, targets, click positions<br>"
-			+ "and game ticks for Studio. Skip typing,<br>other players' names and all clicks while<br>"
+			+ "and game ticks for replays. Skip typing,<br>other players' names and all clicks while<br>"
 			+ "the bank PIN screen is open.",
 		position=7)
 	default boolean recordClicks() { return false; }

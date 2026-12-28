@@ -100,9 +100,9 @@ final class RecordingReader {
 							if (local && (actor == null || actor.isJsonPrimitive() && "player".equals(actor.getAsString()))) {
 								recording.review.death(t, recording.clipAt);
 							}
-						}
-
-						else if (!RowTypes.NOT_SHOWN_IN_GAME.contains(type)) {
+						} else if (RowTypes.REPLAY_SCREEN.contains(type)) {
+							if (local) recording.screen.read(type, t, p);
+						} else if (!RowTypes.NOT_SHOWN_IN_GAME.contains(type)) {
 							parse(recording, scene, type, str(row, "user_id", "player"), t, p);
 						}
 					} catch (IllegalArgumentException | IllegalStateException | IndexOutOfBoundsException e) {

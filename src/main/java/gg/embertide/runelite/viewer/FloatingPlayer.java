@@ -74,7 +74,8 @@ final class FloatingPlayer {
 
 				synchronized (overlay) {
 					if (version == seekVersion) {
-						back = overlay.display(token, back, frame.actors.isEmpty() ? "Waiting for actor models…" : "", frame.hits);
+						back = overlay.display(token, back, frame.actors.isEmpty() ? "Waiting for actor models…" : "",
+							frame.hits, recording.screen, time);
 					}
 				}
 			} catch (RuntimeException e) {

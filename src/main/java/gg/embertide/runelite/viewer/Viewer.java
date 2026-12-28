@@ -17,6 +17,8 @@ import net.runelite.api.*;
 import net.runelite.api.events.*;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.SpriteManager;
 import net.runelite.client.input.MouseManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.Filepath;
@@ -28,6 +30,8 @@ public class Viewer {
 	@Inject private ClientThread clientThread;
 	@Inject private OverlayManager overlays;
 	@Inject private MouseManager mouse;
+	@Inject private ItemManager items;
+	@Inject private SpriteManager sprites;
 	private FloatingOverlay window;
 	private FloatingPlayer floating;
 	private boolean waitingForLogin;
@@ -46,7 +50,7 @@ public class Viewer {
 	private VoicePlayback voice;
 	private volatile PlaybackMix mix = PlaybackMix.DEFAULT;
 	private boolean muted, playEffects;
-	private boolean creator, hitsplats;
+	private boolean creator, hitsplats, showInterface, showClicks;
 	private long controls;
 	private Recording recording;
 	private boolean loading;
@@ -58,6 +62,7 @@ public class Viewer {
 		voice = new VoicePlayback();
 		mix = PlaybackMix.DEFAULT;
 		creator = hitsplats = false;
+		showInterface = showClicks = true;
 		enabled = true;
 		waitingForLogin = false;
 		window = new FloatingOverlay(() -> client.isStretchedEnabled() ? client.getRealDimensions()
@@ -317,6 +322,18 @@ public class Viewer {
 		});
 	}
 
+	void screen(boolean game, boolean clicks) {
+		onClient(() -> {
+			showInterface = game;
+			showClicks = clicks;
+			publish();
+		});
+	}
+
+	void paintScreen(ReplayScreen screen, Graphics2D g, int width, int height, double time) {
+		if (showInterface || showClicks) screen.paint(g, width, height, time, showInterface, showClicks, items, sprites);
+	}
+
 	private void seek(double time, boolean pause) {
 		long request = drag.incrementAndGet();
 		onClient(() -> {
@@ -457,6 +474,8 @@ public class Viewer {
 		boolean looping = clock.looping();
 		boolean clean = creator, showHits = hitsplats;
 		boolean hasHits = recording != null && recording.review.hasHits();
+		boolean hasInterface = recording != null && recording.screen.hasInterface(), game = showInterface;
+		boolean hasClicks = recording != null && recording.screen.hasClicks(), clicks = showClicks;
 		boolean death = recording != null && Double.isFinite(recording.review.reviewStart);
 		String hit = hasHits && showHits && !clean ? recording.review.readout(recording, elapsed) : "";
 		WatchPanel.View state = floating != null ? WatchPanel.View.WINDOW : waitingForLogin ? WatchPanel.View.WAITING : WatchPanel.View.CLOSED;
@@ -465,6 +484,7 @@ public class Viewer {
 			if (enabled && current == panel) {
 				current.playback(rate, looping, hasVoice, silent, hasEffects, effects);
 				current.review(death, hasHits, showHits, clean, hit);
+				current.screen(hasInterface, hasClicks, game, clicks, clean);
 				current.update(file, label, notice, detail, elapsed, total, playing, ready, busy, state);
 			}
 		});

@@ -1,6 +1,7 @@
 package gg.embertide.runelite;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import net.runelite.api.Client;
@@ -142,13 +144,57 @@ public class SideTabTest
 	}
 
 	@Test
-	public void nothingIsWrittenWithRecordTheGameInterfaceOff()
+	public void recordingClicksAloneIncludesTheCanvasAtTheInstantOfTheClick()
 	{
 		rows.clear();
 		when(config.recordInterface()).thenReturn(false);
-		open(COMBAT);
-		clientTick();
-		assertEquals(List.of(), tabs());
+		when(client.getCanvasWidth()).thenReturn(1280);
+		when(client.getCanvasHeight()).thenReturn(720);
+		when(client.getMouseCanvasPosition()).thenReturn(new Point(995, 610));
+		MenuEntry spec = mock(MenuEntry.class);
+		when(spec.getType()).thenReturn(MenuAction.CC_OP);
+		capture.click(spec, player);
+		var click = payloads("osrs.click").get(0);
+		assertEquals("[995,610]", click.get("at").toString());
+		assertEquals("[1280,720]", click.get("canvas").toString());
 		assertEquals(List.of(), payloads(WidgetRows.TYPE));
+	}
+
+	@Test
+	public void switchingOffClosesTheRecordedGroupsOnceWithoutReadingTheCurrentInterface()
+	{
+		rows.clear();
+		when(config.recordInterface()).thenReturn(false);
+		clearInvocations(client);
+		clientTick();
+		assertEquals(1, payloads(InterfaceRows.LAYOUT).size());
+		millis += 600;
+		capture.tick(false);
+		clientTick();
+		verify(client, never()).getWidget(anyInt(), anyInt());
+		verify(client, never()).getComponentTable();
+		verify(client, never()).getTopLevelInterfaceId();
+		verify(client, never()).getItemContainer(anyInt());
+		verify(client, never()).getVarcIntValue(VarClientID.TOPLEVEL_PANEL);
+		assertEquals(List.of(), payloads(InterfaceRows.INVENTORY));
+		assertEquals(1, payloads(InterfaceRows.LAYOUT).size());
+		var closed = payloads(InterfaceRows.LAYOUT).get(0);
+		assertEquals(Set.of("closed", "dimension"), closed.keySet());
+		assertTrue(closed.get("closed").getAsBoolean());
+		assertEquals(1, payloads(WidgetRows.TYPE).size());
+		var group = payloads(WidgetRows.TYPE).get(0);
+		assertEquals(Set.of("closed", "group", "dimension"), group.keySet());
+		assertEquals(TOP, group.get("group").getAsInt());
+		assertTrue(group.get("closed").getAsBoolean());
+
+		rows.clear();
+		when(config.recordInterface()).thenReturn(true);
+		millis += 600;
+		capture.tick(false);
+		assertEquals(1, payloads(InterfaceRows.INVENTORY).size());
+		assertEquals(List.of(INVENTORY), tabs());
+		assertEquals(2, payloads(WidgetRows.TYPE).size());
+		assertTrue(payloads(WidgetRows.TYPE).get(0).has("canvas"));
+		assertTrue(payloads(WidgetRows.TYPE).get(1).get("whole").getAsBoolean());
 	}
 }

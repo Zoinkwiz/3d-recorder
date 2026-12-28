@@ -103,6 +103,34 @@ final class WidgetRows {
 	private int stamp;
 	private int[] canvas;
 
+	void reset() {
+		canvas = null;
+		// Keep the IDs so clips spanning the reset also see groups that closed.
+		groups.replaceAll((id, group) -> null);
+	}
+
+	List<JsonObject> close() {
+		List<JsonObject> rows = new ArrayList<>();
+		closeMissing(Set.of(), rows);
+		canvas = null;
+		behind.clear();
+		changes.clear();
+		scratch = new Comp();
+		names = null;
+		return rows;
+	}
+
+	private void closeMissing(Set<Integer> open, List<JsonObject> rows) {
+		for (var g : new ArrayList<>(groups.keySet())) {
+			if (open.contains(g)) continue;
+			groups.remove(g);
+			var row = new JsonObject();
+			row.addProperty("group", g);
+			row.addProperty("closed", true);
+			rows.add(row);
+		}
+	}
+
 	List<JsonObject> changed(Client client, Function<String, String> standIn, Function<String, String> known) {
 		names = null;
 		Map<Integer, int[]> open = new TreeMap<>();
@@ -126,15 +154,7 @@ final class WidgetRows {
 			row.addProperty("rel", true);
 			rows.add(row);
 		}
-		for (var g : new ArrayList<>(groups.keySet())) {
-			if (!open.containsKey(g)) {
-				groups.remove(g);
-				var row = new JsonObject();
-				row.addProperty("group", g);
-				row.addProperty("closed", true);
-				rows.add(row);
-			}
-		}
+		closeMissing(open.keySet(), rows);
 		behind.retainAll(open.keySet());
 		List<Integer> order = new ArrayList<>(behind);
 		for (var g : open.keySet()) { if (!behind.contains(g)) { order.add(g); } }

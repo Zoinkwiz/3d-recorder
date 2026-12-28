@@ -28,6 +28,7 @@ final class ClipWindow {
 	private final List<byte[]> lines = new ArrayList<>();
 	private final double duration;
 	private final Map<String, JsonObject> latest = new LinkedHashMap<>();
+	private final Map<String, JsonObject> screen = new LinkedHashMap<>();
 	private final Map<Integer, Widgets> widgets = new LinkedHashMap<>();
 	private final Map<String, JsonElement> motion = new LinkedHashMap<>();
 	private long plain;
@@ -110,6 +111,8 @@ final class ClipWindow {
 		if (RowTypes.MICROPHONE.equals(type)) {
 			if (!trimAudio(payload, offset)) return;
 			microphone = true;
+		} else if (time <= 0 && openingInterface(type, row, payload)) {
+			return;
 		} else if (time < 0) {
 			switch (type) {
 				case RowTypes.LIFECYCLE:
@@ -135,37 +138,66 @@ final class ClipWindow {
 						motion.put(sample.getAsJsonArray().get(0).getAsString(), sample);
 					}
 					return;
-				case WidgetRows.TYPE:
-					if (payload.has("group")) {
-						int id = payload.get("group").getAsInt();
-						if (payload.has("closed")) { widgets.remove(id); } else {
-							if (payload.has("whole")) widgets.put(id, new Widgets(payload));
-							if (widgets.containsKey(id)) widgets.get(id).update(payload);
-						}
-						return;
-					}
-					latest.put(type, row);
-					return;
 				case RowTypes.POSITION: case RowTypes.POSES: case RowTypes.APPEARANCE: case "osrs.npc_variant":
 				case "osrs.camera": case "osrs.environment": case "osrs.skybox": case "osrs.vitals":
-				case "osrs.audio": case "osrs.boss_hp": case InterfaceRows.INVENTORY: case InterfaceRows.EQUIPMENT:
-				case InterfaceRows.PRAYERS: case InterfaceRows.SPELLBOOK: case InterfaceRows.LAYOUT:
+				case "osrs.audio": case "osrs.boss_hp":
 					latest.put(type + "/" + user, row);
 					return;
 				default: return;
 			}
 		}
-		if (time >= 0 && (!latest.isEmpty() || !widgets.isEmpty() || !motion.isEmpty())) flushStart();
+		if (time > 0 && (!screen.isEmpty() || !widgets.isEmpty())) flushInterface();
+		if (time >= 0 && (!latest.isEmpty() || !motion.isEmpty())) flushScene();
 		write(type, max(0, time), payload, user);
 	}
 
+	// A click can arrive before an opt-out at the same timestamp. Fold the entire first
+	// instant into the screen state before writing any inventory or window from the lead-in.
+	private boolean openingInterface(String type, JsonObject row, JsonObject payload) {
+		switch (type) {
+			case WidgetRows.TYPE:
+				if (!payload.has("group")) {
+					screen.put(type, row);
+					return true;
+				}
+				int id = payload.get("group").getAsInt();
+				if (payload.has("closed")) widgets.remove(id);
+				else {
+					if (payload.has("whole")) widgets.put(id, new Widgets(payload));
+					if (widgets.containsKey(id)) widgets.get(id).update(payload);
+				}
+				return true;
+			case InterfaceRows.INVENTORY: case InterfaceRows.EQUIPMENT: case InterfaceRows.PRAYERS:
+			case InterfaceRows.SPELLBOOK: case InterfaceRows.LAYOUT:
+				if (InterfaceRows.LAYOUT.equals(type) && payload.has("closed")) {
+					screen.clear();
+					widgets.clear();
+				} else screen.put(type, row);
+				return true;
+			default: return false;
+		}
+	}
+
 	private void flushStart() {
-		for (var row : latest.values()) {
+		flushScene();
+		flushInterface();
+	}
+
+	private void flushRows(Map<String, JsonObject> rows) {
+		for (var row : rows.values()) {
 			write(row.get("type").getAsString(), 0, row.getAsJsonObject("payload"), row.get("user_id").getAsString());
 		}
-		latest.clear();
+		rows.clear();
+	}
+
+	private void flushInterface() {
+		flushRows(screen);
 		for (var group : widgets.values()) group.emit(this);
 		widgets.clear();
+	}
+
+	private void flushScene() {
+		flushRows(latest);
 		if (!motion.isEmpty()) {
 			var samples = new JsonArray();
 			for (var sample : motion.values()) samples.add(sample);

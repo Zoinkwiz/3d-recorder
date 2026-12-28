@@ -8,6 +8,7 @@ final class Recording {
 	double duration;
 	double clipAt = Double.NaN;
 	final ReplayReview review = new ReplayReview();
+	final ReplayScreen screen = new ReplayScreen();
 	int rows;
 	final VoiceTrack voice = new VoiceTrack();
 	final ReplaySounds sounds = new ReplaySounds();

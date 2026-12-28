@@ -279,6 +279,67 @@ public class ViewerTest
 	}
 
 	@Test
+	public void recordedInterfaceAndClickControlsFollowTheLocalFile() throws Exception
+	{
+		WatchPanel panel = watchPanel();
+		watch(GameState.LOGGED_IN);
+		byte[] both = screenRows(true, true);
+		when(folder.openInputStream()).thenReturn(new ByteArrayInputStream(both),
+			new ByteArrayInputStream(screenRows(false, true)), new ByteArrayInputStream(screenRows(true, false)));
+		load();
+		long before = viewer.controls();
+		SwingUtilities.invokeAndWait(() -> {
+			assertTrue(check(panel, "Show game interface").isSelected());
+			assertTrue(check(panel, "Show clicks").isSelected());
+			check(panel, "Show game interface").doClick(0);
+			check(panel, "Hide replay controls").doClick(0);
+		});
+		next();
+		next();
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(check(panel, "Show game interface").isEnabled());
+			assertFalse(check(panel, "Show clicks").isEnabled());
+			check(panel, "Hide replay controls").doClick(0);
+		});
+		next();
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(check(panel, "Show game interface").isSelected());
+			assertTrue(check(panel, "Show clicks").isSelected());
+			check(panel, "Show clicks").doClick(0);
+		});
+		next();
+		assertEquals(before, viewer.controls());
+		load();
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(check(panel, "Show clicks").isSelected());
+			assertEquals(1, screenControls(panel));
+		});
+		load();
+		SwingUtilities.invokeAndWait(() -> {
+			assertFalse(check(panel, "Show game interface").isSelected());
+			assertEquals(1, screenControls(panel));
+		});
+		assertTrue(viewer.openParty(new PartyClip(both), viewer.selection(), true));
+		SwingUtilities.invokeAndWait(() -> assertEquals(0, screenControls(panel)));
+	}
+
+	private static long screenControls(WatchPanel panel)
+	{
+		return controls(panel).filter(JCheckBox.class::isInstance).map(JCheckBox.class::cast)
+			.filter(box -> box.getText().equals("Show game interface") || box.getText().equals("Show clicks")).count();
+	}
+
+	static byte[] screenRows(boolean inventory, boolean clicks)
+	{
+		String rows = "{'type':'mccr.header','format':'mccr/0.1','game':'osrs'}\n"
+			+ "{'type':'player.position','payload':{'osrs':{'world_x':10,'world_y':10}}}\n"
+			+ (inventory ? "{'type':'osrs.inventory','payload':{'items':[[995,10]" + ",[-1,0]".repeat(27) + "]}}\n" : "")
+			+ (clicks ? "{'type':'osrs.click','elapsed_s':1.25,'payload':{'at':[240,100],'option':'Use'}}\n" : "")
+			+ "{'type':'mccr.capture_end','elapsed_s':5}\n";
+		return rows.getBytes(StandardCharsets.UTF_8);
+	}
+
+	@Test
 	public void localDeathCueAndStepsUseTheRecordedClockAndOnlyPlaybackControlsBreakFollow() throws Exception
 	{
 		WatchPanel panel = watchPanel();

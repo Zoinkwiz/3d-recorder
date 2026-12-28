@@ -51,6 +51,23 @@ continuing spot animation survives intermediate motion rows, but a despawn
 ends it. Bound the expanded input, individual rows and per-scene allocations
 independently. Small compressed inputs can describe a large scene.
 
+## Interface playback
+
+Only the local file reader indexes the recorded screen. `ReplayScreen`
+keeps clicks in canvas space, using the size on the click itself or, for
+older files, the last widget canvas or camera viewport. The clock for a
+click is the frame that finished rendering. Camera moves do not change it.
+`ReplayWidgets` looks up the open groups and each component's state at that
+time. Whole rows start fresh groups. Mounted groups use their parent's
+origin, while children also subtract the parent's scroll. Keep cache access
+on the client thread and leave thumbnails and party playback scene-only.
+
+A long clip may start after the last scene reset, so the first enabled tick
+after a reset must carry a full interface. Turning off capture writes an
+`osrs.interface` row with `closed: true` and closes the previously recorded
+groups. A cut after that point must discard stored inventory, layout and
+widgets. Turning capture back on starts from a fresh snapshot.
+
 ## Rows, disk writes and recovery
 
 1. `RowEncoder.encode` stages position changes and a possible microphone row.

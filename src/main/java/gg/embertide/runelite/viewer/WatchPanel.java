@@ -19,6 +19,8 @@ final class WatchPanel extends JPanel {
 	private final JButton next = new JButton("+1 tick");
 	private final JButton death = new JButton("Review death");
 	private final JCheckBox hits = new JCheckBox("Show hitsplats");
+	private final JCheckBox gameInterface = new JCheckBox("Show game interface");
+	private final JCheckBox clicks = new JCheckBox("Show clicks");
 	private final JLabel damage = new JLabel();
 	private final JCheckBox creator = new JCheckBox("Hide replay controls");
 	private final JLabel restore = new JLabel("<html>Double-click the replay<br>to show controls again.</html>");
@@ -59,11 +61,17 @@ final class WatchPanel extends JPanel {
 		loop.setOpaque(false);
 		hits.setOpaque(false);
 		hits.setToolTipText("<html>Show recorded hit amounts<br>and your HP at each hit.</html>");
+		gameInterface.setToolTipText("<html>Show the recorded interface,<br>including your bank if it was open.</html>");
+		clicks.setToolTipText("<html>Mark clicks at their original screen<br>positions even when you move the camera.</html>");
+		for (var box : new JCheckBox[]{gameInterface, clicks}) {
+			box.setOpaque(false);
+			box.addActionListener(e -> viewer.screen(gameInterface.isSelected(), clicks.isSelected()));
+		}
 		damage.setForeground(ColorScheme.BRAND_ORANGE);
 		creator.setOpaque(false);
 		restore.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		restore.setVisible(false);
-		creator.setToolTipText("<html>Hide the replay frame, controls<br>and hitsplats. Double-click the<br>scene to bring them back.</html>");
+		creator.setToolTipText("<html>Hide the frame, controls, hitsplats,<br>game interface and clicks. Double-click<br>the scene to bring them back.</html>");
 		death.setToolTipText("<html>Replay the last three ticks<br>before the fatal hit or death.</html>");
 		death.setMaximumSize(new Dimension(Integer.MAX_VALUE, death.getPreferredSize().height));
 		back.setToolTipText("Pause and go to the previous game tick.");
@@ -96,7 +104,7 @@ final class WatchPanel extends JPanel {
 		tools.add(camera, BorderLayout.WEST);
 		tools.add(window, BorderLayout.CENTER);
 		for (var c : new JComponent[]{file, seek, time, pair(play, restart), pair(back, next), pair(speed, loop),
-			death, hits, damage, creator, restore,
+			death, hits, damage, gameInterface, clicks, creator, restore,
 			effects, gameRow, mute, voiceRow, delayRow, reset, tools, hint}) {
 			c.setAlignmentX(LEFT_ALIGNMENT);
 			if (c instanceof JPanel) player.add(Box.createVerticalStrut(5));
@@ -162,6 +170,15 @@ final class WatchPanel extends JPanel {
 		gameRow.setVisible(hasEffects);
 		reset.setVisible(hasVoice || hasEffects);
 		updating = false;
+	}
+
+	void screen(boolean hasInterface, boolean hasClicks, boolean showInterface, boolean showClicks, boolean clean) {
+		gameInterface.setVisible(hasInterface);
+		gameInterface.setSelected(showInterface);
+		gameInterface.setEnabled(!clean);
+		clicks.setVisible(hasClicks);
+		clicks.setSelected(showClicks);
+		clicks.setEnabled(!clean);
 	}
 
 	void review(boolean hasDeath, boolean hasHits, boolean showHits, boolean clean, String hit) {
