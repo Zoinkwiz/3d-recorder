@@ -91,6 +91,26 @@ public class ReplayWorldEffectsTest
 	}
 
 	@Test
+	public void bothShotsInFlightLeaveAllTwelveFloorFiresVisibleAcrossSeeks() throws Exception
+	{
+		String[] rows = new String[15];
+		rows[0] = ORIGIN;
+		for (int i = 1; i <= 12; i++)
+			rows[i] = SPARKS.replace("[1,199,10.5", "[" + i + ",199," + (i + .5));
+		rows[13] = SHOT;
+		rows[14] = SHOT.replace("0.25", "0.50");
+		Recording recording = ReplayActorsTest.read(rows);
+		FloatingScene scene = viewer();
+		for (double time : new double[]{.10, .30, .60, 1.25, .60, .30})
+		{
+			FloatingFrame frame = null;
+			for (int round = 0; round < 6; round++) frame = scene.capture(recording, time, ReplayCamera.HOME);
+			assertEquals(12, frame.effects.stream().filter(e -> e.height == 296).map(e -> e.x).distinct().count());
+			assertEquals(time == .60 ? 14 : time == .30 ? 13 : 12, frame.effects.size());
+		}
+	}
+
+	@Test
 	public void crowdedStationaryEffectsCannotHideAnIncomingShot() throws Exception
 	{
 		String[] rows = new String[66];
@@ -103,10 +123,29 @@ public class ReplayWorldEffectsTest
 		for (double time : new double[]{.3, 1.25, .3})
 		{
 			FloatingFrame frame = scene.capture(recording, time, ReplayCamera.HOME);
-			for (int i = 0; i < 12 && frame.effects.size() < 12; i++) frame = scene.capture(recording, time, ReplayCamera.HOME);
+			for (int i = 0; i < 12 && frame.effects.size() < (time < 1.25 ? 13 : 12); i++) frame = scene.capture(recording, time, ReplayCamera.HOME);
 			assertEquals(time < 1.25, frame.effects.stream().anyMatch(effect -> effect.pitch > 0));
-			assertTrue(frame.effects.size() <= 12);
+			assertEquals(time < 1.25 ? 13 : 12, frame.effects.size());
 		}
+	}
+
+	@Test
+	public void busyFlightsAndHazardsHaveSeparateBoundedWork() throws Exception
+	{
+		String[] rows = new String[65];
+		rows[0] = ORIGIN;
+		for (int i = 1; i <= 32; i++)
+		{
+			rows[i] = SPARKS.replace("[1,199", "[" + i + ",199");
+			rows[i + 32] = SHOT;
+		}
+		Recording recording = ReplayActorsTest.read(rows);
+		FloatingScene scene = viewer();
+		FloatingFrame frame = null;
+		for (int i = 0; i < 12; i++) frame = scene.capture(recording, .3, ReplayCamera.HOME);
+		assertEquals(12, frame.effects.stream().filter(effect -> effect.pitch > 0).count());
+		assertEquals(12, frame.effects.stream().filter(effect -> effect.height == 296).count());
+		assertEquals(24, frame.effects.size());
 	}
 
 	@Test
