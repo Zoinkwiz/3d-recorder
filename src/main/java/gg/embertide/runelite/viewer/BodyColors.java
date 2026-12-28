@@ -29,8 +29,7 @@ package gg.embertide.runelite.viewer;
 import net.runelite.api.ModelData;
 
 /** OSRS body palettes, from Creator's Kit (ScreteMonge), BSD-2-Clause. */
-final class BodyColors
-{
+final class BodyColors {
 	private static final short[] BODY_COLOURS_1_SOURCE = {
 			6798, 8741, 25238, 4626, 4550
 	};
@@ -52,17 +51,13 @@ final class BodyColors
 			{}
 	};
 
-	static void apply(ModelData data, int[] colors)
-	{
-		for (int i = 0; i < Math.min(colors.length, 5); i++)
-		{
+	static void apply(ModelData data, int[] colors) {
+		for (int i = 0; i < Math.min(colors.length, 5); i++) {
 			int index = colors[i];
-			if (index >= 0 && index < BODY_COLOURS_1_DEST[i].length)
-			{
+			if (index >= 0 && index < BODY_COLOURS_1_DEST[i].length) {
 				data.recolor(BODY_COLOURS_1_SOURCE[i], BODY_COLOURS_1_DEST[i][index]);
 			}
-			if (index >= 0 && index < BODY_COLOURS_2_DEST[i].length)
-			{
+			if (index >= 0 && index < BODY_COLOURS_2_DEST[i].length) {
 				data.recolor(BODY_COLOURS_2_SOURCE[i], BODY_COLOURS_2_DEST[i][index]);
 			}
 		}
