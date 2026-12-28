@@ -2,6 +2,8 @@ package gg.embertide.runelite;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
@@ -26,6 +28,7 @@ import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.Scene;
 import net.runelite.api.Tile;
+import net.runelite.api.TileItem;
 import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
@@ -43,6 +46,7 @@ public class ObjectTransformTest
 	private final List<JsonObject> rows = new ArrayList<>();
 	private JsonObject bridgeBand;
 	private long millis;
+	private final List<JsonObject> emitted = new ArrayList<>();
 
 	@Before
 	public void setup()
@@ -79,10 +83,17 @@ public class ObjectTransformTest
 
 	private OsrsCapture start(List<JsonObject> objects)
 	{
+		return start(objects, null);
+	}
+
+	private OsrsCapture start(List<JsonObject> objects, SceneSnapshot snapshot)
+	{
+		emitted.clear();
 		EmbertideConfig config = mock(EmbertideConfig.class);
 		when(config.fightNames()).thenReturn("");
 		ClipBuffer clip = new ClipBuffer(row ->
 		{
+			emitted.add(row);
 			if (RowTypes.OBJECT.equals(row.get("type").getAsString())) objects.add(row.deepCopy());
 			if (RowTypes.GROUND.equals(row.get("type").getAsString()) && row.getAsJsonObject("payload").has("bridges"))
 			{
@@ -92,8 +103,70 @@ public class ObjectTransformTest
 		OsrsCapture capture = new OsrsCapture(client, clip, config, "osrs:surface", "Me", 301, "series", 1, new HashMap<>(), 60);
 		capture.session().clock(() -> millis * 1_000_000, Instant::now);
 		capture.start();
-		assertTrue(capture.tick(true));
+		assertTrue(capture.tick(true, snapshot));
 		return capture;
+	}
+
+	private JsonObject payload(String type)
+	{
+		return emitted.stream().filter(r -> r.get("type").getAsString().equals(type))
+			.findFirst().orElseThrow().getAsJsonObject("payload");
+	}
+
+	@Test
+	public void overlappingClipsReuseOnlyUnchangedGeometry()
+	{
+		var snapshot = new SceneSnapshot();
+		var first = start(rows, snapshot);
+		var terrain = payload(RowTypes.GROUND);
+		var object = payload(RowTypes.OBJECT).getAsJsonArray("objects").get(0);
+		var id = emitted.get(0).get("id").getAsString();
+		var item = mock(TileItem.class);
+		when(item.getId()).thenReturn(995);
+		when(item.getQuantity()).thenReturn(400);
+		when(tile.getGroundItems()).thenReturn(List.of(item));
+		millis = 20000;
+		var second = start(new ArrayList<>(), snapshot);
+		assertSame(terrain, payload(RowTypes.GROUND));
+		assertSame(object, payload(RowTypes.OBJECT).getAsJsonArray("objects").get(0));
+		assertFalse(id.equals(emitted.get(0).get("id").getAsString()));
+		assertEquals(400, payload("osrs.ground_items").getAsJsonArray("items").get(0).getAsJsonArray().get(4).getAsInt());
+
+		show(57065);
+		millis += 600;
+		first.tick(false);
+		emitted.clear();
+		second.tick(false);
+		assertEquals("despawned", payload(RowTypes.OBJECT).get("scope").getAsString());
+		assertEquals(57064, object.getAsJsonObject().get("impostor_id").getAsInt());
+		start(new ArrayList<>(), snapshot);
+		assertEquals(57065, payload(RowTypes.OBJECT).getAsJsonArray("objects").get(0)
+			.getAsJsonObject().get("impostor_id").getAsInt());
+		when(tile.getGameObjects()).thenReturn(null);
+		start(new ArrayList<>(), snapshot);
+		assertFalse(emitted.stream().anyMatch(r -> RowTypes.OBJECT.equals(r.get("type").getAsString())));
+	}
+
+	@Test
+	public void bridgeCoverageAndWorldBoundariesAreLocalToEachCapture()
+	{
+		bridge();
+		var snapshot = new SceneSnapshot();
+		start(rows, snapshot);
+		var original = bridgeBand;
+		when(tile.getBridge()).thenReturn(null);
+		start(rows, snapshot);
+		assertFalse(bridgeBand.has("bridge_objects"));
+		assertTrue(original.has("bridge_objects"));
+		assertSame(original.get("tiles"), bridgeBand.get("tiles"));
+		when(view.getBaseX()).thenReturn(1450);
+		start(rows, snapshot);
+		assertEquals(1450, bridgeBand.get("base_x").getAsInt());
+		assertNotSame(original.get("tiles"), bridgeBand.get("tiles"));
+		var current = bridgeBand;
+		when(client.getWorld()).thenReturn(303);
+		start(rows, snapshot);
+		assertNotSame(current.get("tiles"), bridgeBand.get("tiles"));
 	}
 
 	private static JsonObject object(JsonObject row, String scope, double seconds)

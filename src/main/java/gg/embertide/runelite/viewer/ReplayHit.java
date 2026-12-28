@@ -3,8 +3,9 @@ package gg.embertide.runelite.viewer;
 import com.google.gson.*;
 import java.awt.*;
 import java.util.List;
-import net.runelite.api.HitsplatID;
+import static net.runelite.api.HitsplatID.*;
 
+@lombok.RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
 final class ReplayHit implements Recording.Timed {
 	private enum Kind {
 		DAMAGE(new Color(164, 38, 37)), BLOCK(new Color(37, 75, 151)),
@@ -17,31 +18,21 @@ final class ReplayHit implements Recording.Timed {
 	private final int amount, health;
 	private final Kind kind;
 
-	private ReplayHit(double start, double duration, int amount, int health, Kind kind) {
-		this.start = start;
-		end = start + duration;
-		this.amount = amount;
-		this.health = health;
-		this.kind = kind;
-	}
-
 	static ReplayHit read(double time, JsonObject payload) {
-		int amount = ReplayWorldEffects.integer(payload.get("amount"), 65535);
+		int amount = ReplayJson.u16(payload.get("amount"));
 		if (amount < 0) return null;
-		var remaining = payload.get("hitsplat_remaining");
-		double duration = remaining != null && remaining.isJsonPrimitive() && remaining.getAsJsonPrimitive().isNumber()
-			? remaining.getAsDouble() : 1.2;
+		double duration = ReplayJson.number(payload.get("hitsplat_remaining"));
 		if (!(duration > 0 && duration <= 10)) duration = 1.2;
-		int type = ReplayWorldEffects.integer(payload.get("hitsplat_type"), 65535);
-		int health = ReplayWorldEffects.integer(payload.get("health_ratio"), 65535);
+		int type = ReplayJson.u16(payload.get("hitsplat_type"));
+		int health = ReplayJson.u16(payload.get("health_ratio"));
 		Kind kind;
-		if (type == HitsplatID.HEAL) kind = Kind.HEAL;
-		else if (amount == 0 || type == HitsplatID.BLOCK_ME || type == HitsplatID.BLOCK_OTHER) kind = Kind.BLOCK;
-		else if (type < 0 || type == HitsplatID.POISON || type == HitsplatID.VENOM || type == HitsplatID.BLEED
-			|| type == HitsplatID.BURN || (type >= HitsplatID.DAMAGE_ME && type <= HitsplatID.DAMAGE_OTHER_WHITE)
-			|| (type >= HitsplatID.DAMAGE_MAX_ME && type <= HitsplatID.DAMAGE_MAX_ME_WHITE)) kind = Kind.DAMAGE;
+		if (type == HEAL) kind = Kind.HEAL;
+		else if (amount == 0 || type == BLOCK_ME || type == BLOCK_OTHER) kind = Kind.BLOCK;
+		else if (type < 0 || type == POISON || type == VENOM || type == BLEED
+			|| type == BURN || (type >= DAMAGE_ME && type <= DAMAGE_OTHER_WHITE)
+			|| (type >= DAMAGE_MAX_ME && type <= DAMAGE_MAX_ME_WHITE)) kind = Kind.DAMAGE;
 		else kind = Kind.OTHER;
-		return new ReplayHit(time, duration, amount, health, kind);
+		return new ReplayHit(time, time + duration, amount, health, kind);
 	}
 
 	public double time() { return start; }

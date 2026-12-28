@@ -1,5 +1,6 @@
 package gg.embertide.runelite.viewer;
 
+import lombok.RequiredArgsConstructor;
 import gg.embertide.runelite.GroundRows;
 import java.util.*;
 
@@ -161,12 +162,11 @@ final class Terrain implements GroundRows.Sink {
 		Block() { Arrays.fill(heights, Integer.MIN_VALUE); }
 	}
 
+	@RequiredArgsConstructor
 	static final class Tile {
 		final int x, y, plane;
 		final int[] entry;
 		final double[] heights;
-		Tile(int x, int y, int plane, int[] entry, double[] heights)
-		{ this.x = x; this.y = y; this.plane = plane; this.entry = entry; this.heights = heights; }
 		boolean paint() { return entry[0] == 0; }
 		int shape() { return entry[0]; }
 		int rotation() { return paint() ? 0 : entry[1]; }

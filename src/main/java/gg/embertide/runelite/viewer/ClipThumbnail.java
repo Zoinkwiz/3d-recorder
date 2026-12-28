@@ -1,5 +1,6 @@
 package gg.embertide.runelite.viewer;
 
+import lombok.RequiredArgsConstructor;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.util.concurrent.*;
@@ -55,6 +56,7 @@ public final class ClipThumbnail {
 		return best;
 	}
 
+	@RequiredArgsConstructor
 	private static final class Capture implements BooleanSupplier {
 		private final Client client;
 		private final Recording recording;
@@ -62,13 +64,6 @@ public final class ClipThumbnail {
 		private final CompletableFuture<FloatingFrame> ready;
 		private FloatingScene scene;
 		private int cycle, attempts;
-
-		Capture(Client client, Recording recording, double time, CompletableFuture<FloatingFrame> ready) {
-			this.client = client;
-			this.recording = recording;
-			this.time = time;
-			this.ready = ready;
-		}
 
 		@Override
 		public boolean getAsBoolean() {

@@ -19,6 +19,30 @@ webhook routes. Later events can extend the tail. Use the clip marker when
 seeking to the event. Subtracting the configured lead-in from the file length
 gives the wrong time for overlapping windows.
 
+`SceneSnapshot` holds one scene for overlapping short windows. Treat its
+terrain bands and object entries as immutable because an earlier clip may
+still be compressing them. Recompute bridge coverage on a fresh wrapper.
+Each window scans current objects and ground items. An object entry can be
+reused only at the same tile with the same signature, including its current
+transformation. Each window owns its mutable tracking state and writes a
+complete baseline with its own times and IDs.
+
+Short clips run first on the game tick. When a clip finishes its initial
+scan or rediscovery, a recording opening on that tick can reuse the same
+snapshot. The recording keeps its own object tracking and writes its own
+rows. It never retains the cache. Starting a recording on a later tick
+without a new clip scan builds a fresh baseline.
+
+Drop the snapshot on rediscovery, scene changes, hops and stop. A change in
+scene, base coordinates, world or dimension also invalidates it. Long clip
+checkpoints run independently of this cache.
+
+The worker compresses full batches in memory. At the cut, fewer than 64
+remaining rows totalling at most 128 KiB of expanded data can enter the file
+queue directly. This saves a deflate on the client thread and an inflate on
+the file worker. The whole file still goes through gzip. After adoption the
+buffer drops its reference to the packed history so each drain can free it.
+
 `LongClips` shares a rolling history across longer saves. A checkpoint contains
 the scene needed to resume decoding. Evict whole checkpoints under pressure.
 `ClipWindow` rebuilds the state at the cut and rebases events on a worker.
@@ -53,18 +77,31 @@ independently. Small compressed inputs can describe a large scene.
 
 ## Rows, disk writes and recovery
 
-1. `RowEncoder.encode` stages position changes and a possible microphone row.
-   Only `kept()` commits them. A rejected row must leave the next delta relative
-   to the last accepted position. Motion x and y use thousandths of a tile.
-   The file budget counts the bytes a reader expands, including the spelling
-   of the reconstructed coordinates.
+`RowNumbers` shares only immutable primitives across ground and actor arrays.
+`RowWriter` reuses a byte buffer for compact JSON. Gson supplies the keys,
+escaping and separators, and the writer supplies decimal digits for integers.
+The queue must own a copy of each frame. Only a synchronous consumer such as
+the checkpoint compressor can read the scratch buffer directly.
+
+1. `RowEncoder.encode` stages the actor dictionary, motion fields, row clock
+   and a possible microphone row. Only `kept()` commits them. After a rejected
+   row every delta refers to the last accepted state. The file budget counts
+   the [expanded samples and timestamps](recording-format.md#raw-e4d-v1).
+   A full file and a saved clip each begin with an empty dictionary. The
+   long clip history keeps its independent raw checkpoints until the worker
+   rebases and encodes the selected window. Party export expands binary
+   motion to absolute coordinates so peers can play it with older readers.
 2. A file can adopt a packed clip after its header. Transfer the encoder along
    with the chunks so the first live delta and microphone flag both include
    the buffered part. Snapshot pending chunks and their flag under the same
    monitor before performing disk I/O.
 3. The file worker serializes drains, recovery, finishing and discard using
    the I/O lock. Advance the confirmed row count only after flushing. A retry
-   copies confirmed whole rows before appending the pending batch.
+   copies exactly the confirmed frames before appending the pending batch.
+   Newline bytes can occur anywhere inside a frame. Stop the retry if the
+   confirmed prefix is damaged, since later rows can refer to earlier actors.
+   Screen and voice filters can omit whole JSON frames without modifying
+   the motion template, clock or actor references.
 4. The first accepted mic packet switches both the partial and final names
    to the `mic-osrs-` prefix. A watcher can retain an open file descriptor
    across a rename. Close the game-only stream and copy its confirmed prefix
@@ -120,6 +157,8 @@ node tools/check-tokens.cjs
 
 The check encodes each Java file in `src/main/java` separately with
 `cl100k_base` and `o200k_base`, including comments and license notices.
-It fails if either total reaches 200,000. Tests, examples and documentation
-are outside this source budget. Keep the version in Gradle, the RuneLite
+It fails if either total exceeds 190,000. That leaves a 10,000 token reserve
+below the 200,000 auto-review limit. Keep code in the count. Tests, plain
+text resources, examples and documentation are outside this Java source
+budget. Keep the version in Gradle, the RuneLite
 properties and `MccrSession.VERSION` in sync so a saved file identifies its build.

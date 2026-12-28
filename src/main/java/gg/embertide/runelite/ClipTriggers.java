@@ -3,11 +3,13 @@ package gg.embertide.runelite;
 import com.google.gson.*;
 import java.text.NumberFormat;
 import java.util.*;
+import lombok.RequiredArgsConstructor;
 
 final class ClipTriggers {
 	static final String PVP_KILL = "pvp_kill";
 	private static final int PVP_SECONDS = 300;
 
+	@RequiredArgsConstructor
 	static final class Trigger implements Window {
 		final String reason, title, fileTag;
 
@@ -15,15 +17,18 @@ final class ClipTriggers {
 
 		Trigger(String reason, String title) { this(reason, title, reason); }
 
-		Trigger(String reason, String title, String fileTag) {
-			this.reason = reason;
-			this.title = title;
-			this.fileTag = fileTag;
-		}
-
-		public int beforeSeconds(int beforeS) { return PVP_KILL.equals(reason) ? PVP_SECONDS : beforeS; }
+		public int beforeSeconds(int beforeS) { return separate() ? PVP_SECONDS : beforeS; }
 
 		public boolean separate() { return PVP_KILL.equals(reason); }
+
+		JsonObject metadata(double at, int after) {
+			var clip = new JsonObject();
+			clip.addProperty("reason", reason);
+			clip.addProperty("title", title);
+			clip.addProperty("at_s", at);
+			clip.addProperty("after_s", after);
+			return clip;
+		}
 	}
 
 	static final class Wanted implements Window {
@@ -59,9 +64,8 @@ final class ClipTriggers {
 
 	static Trigger of(JsonObject row, Wanted wanted) {
 		if (row == null || wanted == null) return null;
-		String type = text(row, "type");
-		JsonObject payload = row.has("payload") && row.get("payload").isJsonObject() ? row.getAsJsonObject("payload") : new JsonObject();
-		switch (type) {
+		var payload = object(row, "payload");
+		switch (text(row, "type")) {
 			case "player.death": {
 				String cause = text(payload, "cause");
 				boolean known = !cause.isEmpty() && !"unknown".equals(cause) && !"damage".equals(cause) && !"someone".equals(cause);
@@ -79,7 +83,7 @@ final class ClipTriggers {
 			}
 			case "osrs.game_message": {
 				String kind = text(payload, "kind");
-				JsonObject fields = payload.has("fields") && payload.get("fields").isJsonObject() ? payload.getAsJsonObject("fields") : new JsonObject();
+				var fields = object(payload, "fields");
 				if (wanted.pets && "pet".equals(kind)) return new Trigger("pet", "Pet");
 				if (wanted.pets && "collection_log".equals(kind)) { return new Trigger("collection_log", orElse(text(fields, "item"), "New collection log slot")); }
 				if (wanted.kills && "kill_count".equals(kind)) {
@@ -104,6 +108,11 @@ final class ClipTriggers {
 	}
 
 	private static String orElse(String value, String fallback) { return value.isEmpty() ? fallback : value; }
+
+	private static JsonObject object(JsonObject row, String key) {
+		var value = row.get(key);
+		return value != null && value.isJsonObject() ? value.getAsJsonObject() : new JsonObject();
+	}
 
 	private static String text(JsonObject object, String key) {
 		var value = object.get(key);

@@ -21,6 +21,33 @@ public class ReplayObjectTest
 		assertThrows(IllegalArgumentException.class, () -> Definitions.object(new byte[]{98, 0, 1, -1, -1, 0, 0}));
 	}
 
+	@Test
+	public void everyModelFormatReadsConsecutiveColourAndTextureMappings()
+	{
+		byte[] data = {40, 1, 0, 1, 0, 2, 41, 1, 0, 3, 0, 4, 40, 1, 0, 5, -1, -1, 0};
+		for (var definition : List.of(Definitions.object(data), Definitions.npc(data),
+			Definitions.item(data), Definitions.kit(data), Definitions.spot(data)))
+		{
+			assertArrayEquals(new short[]{5}, definition.recolorFrom);
+			assertArrayEquals(new short[]{-1}, definition.recolorTo);
+			assertArrayEquals(new short[]{3}, definition.retextureFrom);
+			assertArrayEquals(new short[]{4}, definition.retextureTo);
+		}
+		assertThrows(IllegalArgumentException.class, () -> Definitions.item(new byte[]{41, 1, 0, 1, 0}));
+		assertThrows(IllegalArgumentException.class, () -> Definitions.kit(new byte[]{40, 0, 42, 0, 1, 0}));
+	}
+
+	@Test
+	public void modelListsMayContainWideIdsWithOrWithoutTypes()
+	{
+		var object = Definitions.object(new byte[]{6, 2, 0, 1, 0, 3, 10, 0, 2, 0, 4, 22, 0});
+		assertArrayEquals(new int[]{65539, 131076}, object.models);
+		assertArrayEquals(new int[]{10, 22}, object.types);
+		assertArrayEquals(object.models, Definitions.npc(new byte[]{61, 2, 0, 1, 0, 3, 0, 2, 0, 4, 0}).models);
+		assertArrayEquals(object.models, Definitions.kit(new byte[]{5, 2, 0, 1, 0, 3, 0, 2, 0, 4, 0}).models);
+		assertThrows(IllegalArgumentException.class, () -> Definitions.object(new byte[]{6, 1, 0, 1, 0, 3, 0}));
+	}
+
 	private static String object(double time, String scope, int variant)
 	{
 		return "{'type':'osrs.object','elapsed_s':" + time + ",'payload':{'scope':'" + scope

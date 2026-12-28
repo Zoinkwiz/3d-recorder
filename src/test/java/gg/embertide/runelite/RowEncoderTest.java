@@ -6,7 +6,8 @@ import static org.junit.Assert.assertEquals;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import com.google.gson.JsonObject;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -27,42 +28,36 @@ public class RowEncoderTest
 		return (gson.toJson(record) + "\n").getBytes(StandardCharsets.UTF_8);
 	}
 
-	private static void check(Gson gson, RowEncoder encoder, JsonObject row, JsonObject expected)
+	private static void check(Gson gson, RowEncoder encoder, JsonObject row) throws IOException
 	{
 		byte[] original = line(gson, row);
-		assertArrayEquals(line(gson, expected), encoder.encode(row));
+		byte[] encoded = encoder.encode(row);
+		if (encoder.raw())
+		{
+			var frame = new ByteArrayInputStream(encoded);
+			assertEquals(0, frame.read());
+			assertEquals(original.length - 1, RawFrames.readUnsigned(frame));
+			assertArrayEquals(java.util.Arrays.copyOf(original, original.length - 1), frame.readAllBytes());
+		}
+		else assertArrayEquals(original, encoded);
 		assertEquals(original.length, encoder.plain());
 		assertArrayEquals(original, line(gson, row));
 	}
 
 	@Test
-	public void onlyCommittedRowsAffectLaterDeltas()
-	{
-		RowEncoder encoder = new RowEncoder(gson, true);
-		check(gson, encoder, row("[['a',0.001,2],['b',4,0],['a',1,1.5]]"),
-			row("[['a',1,2000],['b',4000,0],['a',999,-500]]"));
-		encoder.kept();
-		check(gson, encoder, row("[['b',5,5],['c',10,10]]"), row("[['b',1000,5000],['c',10000,10000]]"));
-		// The file budget refused the previous row. No call to kept().
-		check(gson, encoder, row("[['a',1.05,1.25],['b',3,0.5],['c',11,11]]"),
-			row("[['a',50,-250],['b',-1000,500],['c',11000,11000]]"));
-	}
-
-	@Test
-	public void onlyValidCoordinatesChangeAndGsonFormattingIsPreserved()
+	public void unsupportedBatchesRemainAbsoluteAndPreserveGsonFormatting() throws IOException
 	{
 		String mixed = "null,1,{},['short',1],['bad',null,1],[3,5,8],['string','1',2]";
 		JsonObject original = row("[" + mixed + ",['a&雪',0.5,2.2,4,{'a':null},'\u2028',null]]");
-		JsonObject expected = row("[" + mixed + ",['a&雪',500,2200,4,{'a':null},'\u2028',null]]");
-		for (Gson format : new Gson[]{gson, new GsonBuilder().setPrettyPrinting().serializeNulls().disableHtmlEscaping().create()})
+		for (Gson format : new Gson[]{gson, new GsonBuilder().serializeNulls().disableHtmlEscaping().create()})
 		{
-			check(format, new RowEncoder(format, true), original, expected);
-			check(format, new RowEncoder(format, false), original, original);
+			check(format, new RowEncoder(format, true), original);
+			check(format, new RowEncoder(format, false), original);
 		}
 	}
 
 	@Test
-	public void plainBudgetMatchesGsonAtDecimalBoundaries()
+	public void plainBudgetMatchesGsonAtDecimalBoundaries() throws IOException
 	{
 		JsonObject original = row("[]");
 		JsonArray samples = original.getAsJsonObject("payload").getAsJsonArray("samples");
@@ -76,19 +71,40 @@ public class RowEncoderTest
 			sample.add(3210.750);
 			samples.add(sample);
 		}
-		JsonObject expected = original.deepCopy();
-		for (JsonElement element : expected.getAsJsonObject("payload").getAsJsonArray("samples"))
-		{
-			JsonArray sample = element.getAsJsonArray();
-			for (int i = 1; i <= 2; i++)
-			{
-				sample.set(i, new com.google.gson.JsonPrimitive(Math.round(sample.get(i).getAsDouble() * 1000)));
-			}
-		}
 		RowEncoder encoder = new RowEncoder(gson, true);
-		check(gson, encoder, original, expected);
+		check(gson, encoder, original);
 		encoder.kept();
 		original.addProperty("type", "chat.message");
-		check(gson, encoder, original, original);
+		check(gson, encoder, original);
+	}
+
+	@Test
+	public void queuedBytesMatchGsonAcrossWriterReuseAndBufferGrowth() throws IOException
+	{
+		var record = new JsonObject();
+		var values = new JsonArray();
+		for (int n : new int[]{Integer.MIN_VALUE, -10000, -10, -1, 0, 9, 10, 99, 100, 1000000, Integer.MAX_VALUE})
+		{
+			values.add(n);
+		}
+		values.add(Long.MIN_VALUE);
+		values.add(new BigDecimal("1.2300"));
+		values.add(-0.0);
+		values.add("a\\\"&\n雪🌊\u2028\ud800");
+		values.add(com.google.gson.JsonNull.INSTANCE);
+		record.add("escaped <key>", values);
+		record.addProperty("zero", 0);
+		record.add("optional", com.google.gson.JsonNull.INSTANCE);
+		var writer = new RowWriter();
+		for (Gson format : new Gson[]{gson, new GsonBuilder().setPrettyPrinting().serializeNulls().create(),
+			new GsonBuilder().generateNonExecutableJson().disableHtmlEscaping().create(), gson})
+		{
+			byte[] first = writer.line(format, record);
+			var large = new JsonObject();
+			large.addProperty("large", "x".repeat(270000) + "雪🌊");
+			assertArrayEquals(line(format, large), writer.line(format, large));
+			assertArrayEquals(line(format, record), first);
+			check(format, new RowEncoder(format, true), record);
+		}
 	}
 }

@@ -567,8 +567,9 @@ a destination. Access to the file alone gives no permission to send it.
 
 #### Build a converter
 
-The [recording format guide](docs/recording-format.md) documents the
-combat and movement rows for converter authors. The [Python example](examples/read_clip.py)
+New RuneLite files use [raw E4D v1 frames](docs/recording-format.md#raw-e4d-v1)
+inside gzip. Detect the container after decompression. Older saves use
+JSON Lines and need no migration. The [Python example](examples/read_clip.py)
 reads a local file and writes an `osrs-timeline/1` JSON Lines timeline.
 It uses the standard library and leaves out chat, names, interfaces and
 microphone audio. Add `--positions` to include movement.

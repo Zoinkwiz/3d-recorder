@@ -9,10 +9,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.matches;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,7 +46,10 @@ import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.IndexedObjectSet;
 import net.runelite.api.Player;
+import net.runelite.api.Scene;
+import net.runelite.api.SceneTilePaint;
 import net.runelite.api.Skill;
+import net.runelite.api.Tile;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ActorDeath;
@@ -153,8 +158,10 @@ public class WorldHopTest
 	{
 		try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(file.toByteArray())))
 		{
-			return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines()
-				.map(line -> gson.fromJson(line, JsonObject.class)).collect(Collectors.toList());
+			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(in);
+			List<JsonObject> result = new java.util.ArrayList<>();
+			for (JsonObject row; (row = reader.next()) != null; ) result.add(row);
+			return result;
 		}
 	}
 
@@ -268,6 +275,81 @@ public class WorldHopTest
 			assertEquals(6, plugin.panelState().clipHistory);
 		}
 		finally { microphone.enable(false); }
+	}
+
+	private SceneTilePaint paintedTile()
+	{
+		var view = client.getTopLevelWorldView();
+		var scene = mock(Scene.class);
+		var tile = mock(Tile.class);
+		var paint = mock(SceneTilePaint.class);
+		when(view.getScene()).thenReturn(scene);
+		when(scene.getTiles()).thenReturn(new Tile[][][]{{{tile}}});
+		when(tile.getSceneTilePaint()).thenReturn(paint);
+		return paint;
+	}
+
+	@Test
+	public void simultaneousStartsReadTerrainOnceAndSaveTwoCompleteBaselines() throws IOException
+	{
+		state(GameState.LOGIN_SCREEN);
+		var paint = paintedTile();
+		when(paint.getSwColor()).thenReturn(42);
+		var recording = new ByteArrayOutputStream();
+		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(recording, file);
+		state(GameState.LOGGED_IN);
+		plugin.startRecording();
+		tick(1);
+		verify(paint).getSwColor();
+		tick(2);
+		plugin.clipThat();
+		tick(3);
+		tick(7);
+		plugin.stopRecording();
+
+		var session = rows(recording);
+		var clip = rows();
+		assertFalse(session.get(0).has("clip"));
+		assertTrue(clip.get(0).has("clip"));
+		var terrain = payloads(session, RowTypes.GROUND);
+		assertEquals(4, terrain.size());
+		var column = terrain.get(0).getAsJsonArray("tiles").get(0).getAsJsonArray();
+		assertEquals(42, column.get(0).getAsJsonArray().get(0).getAsInt());
+		assertEquals(terrain, payloads(clip, RowTypes.GROUND));
+	}
+
+	@Test
+	public void recordingStartingOnALaterTickReadsTheCurrentTerrain()
+	{
+		state(GameState.LOGIN_SCREEN);
+		var paint = paintedTile();
+		state(GameState.LOGGED_IN);
+		tick(1);
+		clearInvocations(paint);
+		plugin.startRecording();
+		tick(2);
+		verify(paint).getSwColor();
+		plugin.stopRecording();
+	}
+
+	@Test
+	public void rollingClipsRebuildTerrainAfterLoadingEvenWhenTheSceneIsReused()
+	{
+		var paint = paintedTile();
+		tick(20);
+		verify(paint).getSwColor();
+		clearInvocations(paint);
+		tick(40);
+		verify(paint, never()).getSwColor();
+		state(GameState.LOADING);
+		state(GameState.LOGGED_IN);
+		tick(41);
+		verify(paint).getSwColor();
+		clearInvocations(paint);
+		state(GameState.LOGIN_SCREEN);
+		state(GameState.LOGGED_IN);
+		tick(42);
+		verify(paint).getSwColor();
 	}
 
 	@Test
@@ -783,6 +865,7 @@ public class WorldHopTest
 		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(file.toByteArray()));
 		for (int i = 0; i < 2; i++)
 		{
+			file.reset(); // Each CREATE_NEW target starts empty.
 			tick(1 + 10 * i);
 			bus.post(new PluginMessage("3d-recorder", "clip", Map.of("requestId", "attempt-" + i)));
 			tick(2 + 10 * i);

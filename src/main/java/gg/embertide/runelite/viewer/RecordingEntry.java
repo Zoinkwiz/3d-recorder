@@ -2,13 +2,11 @@ package gg.embertide.runelite.viewer;
 
 import com.google.gson.*;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.attribute.FileTime;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.regex.*;
-import java.util.zip.GZIPInputStream;
 import net.runelite.client.util.Filepath;
 
 final class RecordingEntry {
@@ -30,8 +28,7 @@ final class RecordingEntry {
 		try {
 			size = file.size();
 			time = file.getLastModifiedTime();
-		}
-	catch (IOException | RuntimeException ignored) { /* A missing size or timestamp disables deletion. */ }
+		} catch (IOException | RuntimeException ignored) { /* A missing size or timestamp disables deletion. */ }
 		bytes = size;
 		modified = time;
 		this.name = name;
@@ -87,22 +84,9 @@ final class RecordingEntry {
 	}
 
 	private static JsonObject header(Filepath file) throws IOException {
-		try (BufferedInputStream in = new BufferedInputStream(file.openInputStream())) {
-			in.mark(2);
-			boolean gzip = in.read() == 31 && in.read() == 139;
-			in.reset();
-			InputStream decoded = gzip ? new GZIPInputStream(in) : in;
-			try (BufferedReader reader = new BufferedReader(new InputStreamReader(decoded, StandardCharsets.UTF_8))) {
-				var line = new StringBuilder();
-				int c;
-				while ((c = reader.read()) >= 0 && c != '\n') {
-					if (line.length() == 32768) throw new IOException("Large header");
-					line.append((char) c);
-				}
-				String text = line.toString();
-				RecordingReader.depth(text);
-				return new JsonParser().parse(text).getAsJsonObject();
-			}
+		try (var in = new BufferedInputStream(file.openInputStream());
+			var rows = RecordingRows.open(in, 1024)) {
+			return rows.header();
 		}
 	}
 }

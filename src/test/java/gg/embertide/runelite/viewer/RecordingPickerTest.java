@@ -83,6 +83,25 @@ public class RecordingPickerTest
 	}
 
 	@Test
+	public void rawClipPreviewReadsOnlyTheHeaderFrame() throws IOException
+	{
+		Filepath file = file(PREFIX + ID + ".e4d", 0);
+		byte[] header = "{'type':'mccr.header','osrs':{},'clip':{'title':'A sailing trip'}}"
+			.replace('\'', '"').getBytes(StandardCharsets.UTF_8);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		try (GZIPOutputStream compressed = new GZIPOutputStream(out))
+		{
+			compressed.write(new byte[]{'E', '4', 'D', 1, 0, (byte) header.length});
+			compressed.write(header);
+			compressed.write(99); // A broken later frame does not affect preview.
+		}
+		when(file.openInputStream()).thenReturn(new ByteArrayInputStream(out.toByteArray()));
+		RecordingEntry clip = RecordingEntry.read(file);
+		assertTrue(clip.clip);
+		assertEquals("A sailing trip", clip.title);
+	}
+
+	@Test
 	public void manualClipsShowTheirAccountAndCaptureTimeInsteadOfAnAnonymousClipLabel() throws Exception
 	{
 		RecordingEntry clip = entry(PREFIX + "-clip-clip-key" + ID + ".e4d",

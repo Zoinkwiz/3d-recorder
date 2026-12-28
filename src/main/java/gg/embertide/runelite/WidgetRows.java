@@ -6,32 +6,33 @@ import java.util.List;
 import java.util.function.Function;
 import net.runelite.api.*;
 import net.runelite.api.clan.*;
-import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.*;
+import static net.runelite.api.gameval.InterfaceID.*;
+import static gg.embertide.runelite.RowNumbers.ints;
 
 // Filter sensitive widgets before capturing a delta.
 final class WidgetRows {
 	static final String TYPE = "osrs.widgets";
 	static final int PER_ROW = 256, ROWS_PER_TICK = 24, MAX_STATIC = 1500, MAX_DYNAMIC = 2500, MAX_TEXT = 160, MAX_GROUPS = 96;
 	private static final int OLD_DISPLAYNAME = 589;
-	private static final Set<Integer> SECRET = Set.of(InterfaceID.BANKPIN_KEYPAD, InterfaceID.BANKPIN_SETTINGS, InterfaceID.WELCOME_SCREEN,
-		InterfaceID.DISPLAYNAME_MENU, OLD_DISPLAYNAME, InterfaceID.TUTORIAL_DISPLAYNAME, InterfaceID.BUGREPORT, InterfaceID.REPORTABUSE);
-	private static final Set<Integer> OPEN_ONLY = Set.of(InterfaceID.CHATBOX, InterfaceID.PM_CHAT);
-	private static final Set<Integer> NO_TEXT = new HashSet<>(List.of(InterfaceID.FRIENDS, InterfaceID.IGNORE, InterfaceID.CHATCHANNEL_CURRENT,
-		InterfaceID.CHATCHANNEL_SETUP, InterfaceID.SIDE_CHANNELS, InterfaceID.SIDE_CHANNELS_LARGE, InterfaceID.TRADEMAIN, InterfaceID.TRADECONFIRM,
-		InterfaceID.TRADESIDE, InterfaceID.CASTLEWARS_TRADE, InterfaceID.GROUPING, InterfaceID.HISCORES, InterfaceID.GIM_RAFFLE,
-		InterfaceID.GIM_SIDEPANEL, InterfaceID.GIM_LIMITED_SIDEPANEL, InterfaceID.GIM_LEAVING, InterfaceID.GIM_CREATION_SIDEPANEL,
-		InterfaceID.GIM_SETTINGS, InterfaceID.GIM_OPTIONS, InterfaceID.TOB_PARTYDETAILS, InterfaceID.TOB_PARTYLIST, InterfaceID.TOB_HUD,
-		InterfaceID.TOB_SCOREBOARD, InterfaceID.TOA_PARTYLIST, InterfaceID.TOA_LOBBY, InterfaceID.TOA_PARTYDETAILS, InterfaceID.TOA_HUD,
-		InterfaceID.TOA_SCOREBOARD, InterfaceID.TOA_RAID_SUMMARY, InterfaceID.RAIDS_LOBBY_PARTYLIST, InterfaceID.RAIDS_LOBBY_PARTYDETAILS,
-		InterfaceID.RAIDS_SIDEPANEL, InterfaceID.RAIDS_OVERLAY, InterfaceID.BARBASSAULT_OVER_RECRUIT_PLAYER_NAMES,
-		InterfaceID.BARBASSAULT_PLAYERSTAT, InterfaceID.SOUL_WARS_LOBBY, InterfaceID.SOUL_WARS_CLAN_GAMES, InterfaceID.DEADMAN_TOURNAMENT_VIEWER,
-		InterfaceID.DEADMAN_SPECTATOR, InterfaceID.BR_TOURNAMENT_VIEWER, InterfaceID.BR_LOBBYOVERLAY, InterfaceID.CLAN_CUP_HUD));
+	private static final Set<Integer> SECRET = Set.of(BANKPIN_KEYPAD, BANKPIN_SETTINGS, WELCOME_SCREEN,
+		DISPLAYNAME_MENU, OLD_DISPLAYNAME, TUTORIAL_DISPLAYNAME, BUGREPORT, REPORTABUSE);
+	private static final Set<Integer> OPEN_ONLY = Set.of(CHATBOX, PM_CHAT);
+	private static final Set<Integer> NO_TEXT = new HashSet<>(List.of(FRIENDS, IGNORE, CHATCHANNEL_CURRENT,
+		CHATCHANNEL_SETUP, SIDE_CHANNELS, SIDE_CHANNELS_LARGE, TRADEMAIN, TRADECONFIRM,
+		TRADESIDE, CASTLEWARS_TRADE, GROUPING, HISCORES, GIM_RAFFLE,
+		GIM_SIDEPANEL, GIM_LIMITED_SIDEPANEL, GIM_LEAVING, GIM_CREATION_SIDEPANEL,
+		GIM_SETTINGS, GIM_OPTIONS, TOB_PARTYDETAILS, TOB_PARTYLIST, TOB_HUD,
+		TOB_SCOREBOARD, TOA_PARTYLIST, TOA_LOBBY, TOA_PARTYDETAILS, TOA_HUD,
+		TOA_SCOREBOARD, TOA_RAID_SUMMARY, RAIDS_LOBBY_PARTYLIST, RAIDS_LOBBY_PARTYDETAILS,
+		RAIDS_SIDEPANEL, RAIDS_OVERLAY, BARBASSAULT_OVER_RECRUIT_PLAYER_NAMES,
+		BARBASSAULT_PLAYERSTAT, SOUL_WARS_LOBBY, SOUL_WARS_CLAN_GAMES, DEADMAN_TOURNAMENT_VIEWER,
+		DEADMAN_SPECTATOR, BR_TOURNAMENT_VIEWER, BR_LOBBYOVERLAY, CLAN_CUP_HUD));
 
 	static {
-		for (int g = InterfaceID.CLANS_BANNED; g <= InterfaceID.CLANS_PERMISSIONS; g++) NO_TEXT.add(g);
-		for (int g = InterfaceID.CLANWARS_HUD; g <= InterfaceID.CLANWARS_VIEW; g++) NO_TEXT.add(g);
-		for (int g = InterfaceID.PVP_ARENA_LEGACYDUEL_OPTIONS; g <= InterfaceID.PVP_ARENA_1V1_INFO; g++) NO_TEXT.add(g);
+		for (int g = CLANS_BANNED; g <= CLANS_PERMISSIONS; g++) NO_TEXT.add(g);
+		for (int g = CLANWARS_HUD; g <= CLANWARS_VIEW; g++) NO_TEXT.add(g);
+		for (int g = PVP_ARENA_LEGACYDUEL_OPTIONS; g <= PVP_ARENA_1V1_INFO; g++) NO_TEXT.add(g);
 	}
 
 	private static final int KIND = 0, PARENT = 1, HIDDEN = 2, X = 3, Y = 4, W = 5, H = 6, COLOR = 7, ALPHA = 8, FILLED = 9, FONT = 10,
@@ -87,7 +88,7 @@ final class WidgetRows {
 		String raw;
 		int stamp;
 
-		boolean same(Comp o) { return Arrays.equals(v, o.v) && (raw == null ? o.raw == null : raw.equals(o.raw)); }
+		boolean same(Comp o) { return Arrays.equals(v, o.v) && Objects.equals(raw, o.raw); }
 	}
 
 	private static final class Group {
@@ -305,12 +306,6 @@ final class WidgetRows {
 		if ((id & 0xfff) != 0) e.addProperty("d", (id & 0xfff) - 1);
 		if (gone) e.addProperty("gone", true);
 		return e;
-	}
-
-	private static JsonArray ints(int... values) {
-		var out = new JsonArray();
-		for (int v : values) out.add(v);
-		return out;
 	}
 
 	String scrub(Client client, String text, Function<String, String> standIn, Function<String, String> known) {

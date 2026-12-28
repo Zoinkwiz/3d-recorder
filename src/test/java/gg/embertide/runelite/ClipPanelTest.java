@@ -28,6 +28,15 @@ import org.junit.Test;
 public class ClipPanelTest
 {
 	@Test
+	public void toolbarIconLoadsFromPluginResources()
+	{
+		var icon = net.runelite.client.util.ImageUtil.loadImageResource(EmbertidePlugin.class, "toolbar.png");
+		assertEquals(16, icon.getWidth());
+		assertEquals(16, icon.getHeight());
+		assertTrue(icon.getColorModel().hasAlpha());
+	}
+
+	@Test
 	public void showsUploadAndGuideAndRemembersOnlyTheInterfaceChoice() throws Exception
 	{
 		EmbertidePlugin plugin = mock(EmbertidePlugin.class);

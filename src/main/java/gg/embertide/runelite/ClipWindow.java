@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import static java.lang.Math.*;
+import static gg.embertide.runelite.OsrsCapture.PLAYER;
+import static gg.embertide.runelite.RowTypes.*;
 
 // Rebuild the scene and interface at the cut and trim voice at sample boundaries.
 final class ClipWindow {
@@ -59,15 +61,10 @@ final class ClipWindow {
 		meta.addProperty("series", UUID.randomUUID().toString());
 		meta.addProperty("title", trigger.title);
 		meta.addProperty("duration", duration);
-		var clip = new JsonObject();
-		clip.addProperty("reason", trigger.reason);
-		clip.addProperty("title", trigger.title);
-		clip.addProperty("at_s", seconds(at - start));
-		clip.addProperty("after_s", after);
-		header.add("clip", clip);
+		header.add("clip", trigger.metadata(seconds(at - start), after));
 		packed = new PackedRows(new RowEncoder(gson, true));
 		JsonObject scope = scope();
-		write("mccr.capture_start", 0, scope, OsrsCapture.PLAYER);
+		write("mccr.capture_start", 0, scope, PLAYER);
 		for (var part : parts) {
 			double offset = seconds(part.from - start);
 			if (part != first) {
@@ -77,14 +74,14 @@ final class ClipWindow {
 				boundary.addProperty("reset", true);
 				boundary.add("instance", part.header.getAsJsonObject("osrs").get("instance"));
 				boundary.add("world_number", part.header.getAsJsonObject("world").get("world_number"));
-				write(RowTypes.SCENE, offset, boundary, OsrsCapture.PLAYER);
+				write(SCENE, offset, boundary, PLAYER);
 			}
 			for (var block : part.blocks) block.join().read(gson, row -> include(row, offset));
 		}
 		flushStart();
 		JsonObject ended = scope();
 		ended.addProperty("reason", "clip");
-		write("mccr.capture_end", duration, ended, OsrsCapture.PLAYER);
+		write("mccr.capture_end", duration, ended, PLAYER);
 		flush();
 	}
 
@@ -107,17 +104,17 @@ final class ClipWindow {
 		if (time > duration) return;
 		var payload = row.getAsJsonObject("payload");
 		var user = row.get("user_id").getAsString();
-		if (RowTypes.MICROPHONE.equals(type)) {
+		if (MICROPHONE.equals(type)) {
 			if (!trimAudio(payload, offset)) return;
 			microphone = true;
 		} else if (time < 0) {
 			switch (type) {
-				case RowTypes.LIFECYCLE:
+				case LIFECYCLE:
 					if ("left".equals(payload.get("state").getAsString())) {
 						var id = payload.get("actor_id").getAsString();
 						motion.remove(id);
-						latest.remove(RowTypes.POSITION + "/" + id);
-						var crowd = latest.get(RowTypes.POSES + "/" + OsrsCapture.PLAYER);
+						latest.remove(POSITION + "/" + id);
+						var crowd = latest.get(POSES + "/" + PLAYER);
 						if (crowd != null) {
 							var poses = crowd.getAsJsonObject("payload").getAsJsonArray("poses");
 							for (int i = poses.size() - 1; i >= 0; i--) {
@@ -126,11 +123,11 @@ final class ClipWindow {
 						}
 					}
 					break;
-				case RowTypes.OBJECT: case RowTypes.GROUND: case RowTypes.REGION: case RowTypes.INSTANCE_HEIGHTS:
-				case RowTypes.SNAPSHOT: case RowTypes.BOAT: case RowTypes.PRESENCE:
-				case RowTypes.HEAD_ICONS: case "osrs.scene_loaded": case "osrs.ground_items":
+				case OBJECT: case GROUND: case REGION: case INSTANCE_HEIGHTS:
+				case SNAPSHOT: case BOAT: case PRESENCE:
+				case HEAD_ICONS: case "osrs.scene_loaded": case "osrs.ground_items":
 					break;
-				case RowTypes.MOTION:
+				case MOTION:
 					for (var sample : payload.getAsJsonArray("samples")) {
 						motion.put(sample.getAsJsonArray().get(0).getAsString(), sample);
 					}
@@ -146,7 +143,7 @@ final class ClipWindow {
 					}
 					latest.put(type, row);
 					return;
-				case RowTypes.POSITION: case RowTypes.POSES: case RowTypes.APPEARANCE: case "osrs.npc_variant":
+				case POSITION: case POSES: case APPEARANCE: case "osrs.npc_variant":
 				case "osrs.camera": case "osrs.environment": case "osrs.skybox": case "osrs.vitals":
 				case "osrs.audio": case "osrs.boss_hp": case InterfaceRows.INVENTORY: case InterfaceRows.EQUIPMENT:
 				case InterfaceRows.PRAYERS: case InterfaceRows.SPELLBOOK: case InterfaceRows.LAYOUT:
@@ -172,7 +169,7 @@ final class ClipWindow {
 			var payload = new JsonObject();
 			payload.addProperty("dimension", session.dimension);
 			payload.add("samples", samples);
-			write(RowTypes.MOTION, 0, payload, OsrsCapture.PLAYER);
+			write(MOTION, 0, payload, PLAYER);
 			motion.clear();
 		}
 	}
@@ -202,7 +199,7 @@ final class ClipWindow {
 				if (!row.has("c")) row.add("c", new JsonArray());
 				if (row.getAsJsonArray("c").size() == WidgetRows.PER_ROW) {
 					row.addProperty("more", true);
-					window.write(WidgetRows.TYPE, 0, row, OsrsCapture.PLAYER);
+					window.write(WidgetRows.TYPE, 0, row, PLAYER);
 					row = new JsonObject();
 					row.add("group", first.get("group"));
 					row.add("dimension", first.get("dimension"));
@@ -210,7 +207,7 @@ final class ClipWindow {
 				}
 				row.getAsJsonArray("c").add(component);
 			}
-			window.write(WidgetRows.TYPE, 0, row, OsrsCapture.PLAYER);
+			window.write(WidgetRows.TYPE, 0, row, PLAYER);
 		}
 	}
 
@@ -234,14 +231,12 @@ final class ClipWindow {
 	}
 
 	private void write(String type, double time, JsonObject payload, String user) {
-		if (RowTypes.SCENE.equals(type)) {
+		if (SCENE.equals(type)) {
 			session.dimension = payload.get("dimension").getAsString();
 			payload.addProperty("segment", ++segment);
 		}
-		if (RowTypes.POSITION.equals(type) && OsrsCapture.PLAYER.equals(user)) position = true;
-		lines.add(packed.encoder.encode(session.record(type, time, payload, user)));
-		plain += packed.encoder.plain();
-		packed.encoder.kept();
+		if (POSITION.equals(type) && PLAYER.equals(user)) position = true;
+		plain += packed.append(lines, session.record(type, time, payload, user));
 		if (lines.size() >= ClipHistory.BATCH) flush();
 	}
 
@@ -252,7 +247,7 @@ final class ClipWindow {
 	}
 
 	CompletableFuture<ClipBuffers.Saved> save(Recorder file) {
-		if (!position || packed.rows + 1 > MccrFileRecorder.MAX_RECORDS
+		if (!position || packed.oversize || packed.rows + 1 > MccrFileRecorder.MAX_RECORDS
 			|| packed.plain + new RowWriter().line(gson, header).length + 1024 > MccrFileRecorder.MAX_BYTES - MccrFileRecorder.END_RESERVE) {
 			throw new IllegalStateException("Clip exceeds the replay budget");
 		}

@@ -1,130 +1,131 @@
 package gg.embertide.runelite;
 
 import com.google.gson.*;
-import com.google.gson.stream.JsonWriter;
-import java.io.*;
-import java.util.*;
 
-// Stage deltas and the voice flag during encode. Only kept() advances the committed state.
+// Stage all history together. A row refused by the budget must have no effect on the next row.
 final class RowEncoder {
 	private final Gson gson;
-	private final TypeAdapter<JsonElement> json;
-	private final boolean compact;
+	private final BinaryMotion binary;
+	private final MotionClock clock = new MotionClock();
 	private final RowWriter text = new RowWriter();
-	private final Map<String, Position> positions = new HashMap<>();
-	private final List<Position> moved = new ArrayList<>();
+	private Template template, staged;
 	private int plain;
 	private boolean microphone, pendingMicrophone;
 
 	boolean hasMicrophone() { return microphone; }
-
-	private static final class Position {
-		long x, y, nextX, nextY;
-		boolean pending;
-	}
+	boolean raw() { return binary != null; }
 
 	RowEncoder(Gson gson, boolean compact) {
 		this.gson = gson;
-		this.json = gson.getAdapter(JsonElement.class);
-		this.compact = compact;
+		this.binary = compact ? new BinaryMotion(gson) : null;
 	}
 
 	static boolean compacts(JsonObject header) { return header.has("osrs") && header.get("osrs").isJsonObject(); }
 
 	byte[] encode(JsonObject record) {
-		for (var p : moved) p.pending = false;
-		moved.clear();
 		var type = record.get("type");
-		pendingMicrophone = type != null && type.isJsonPrimitive() && RowTypes.MICROPHONE.equals(type.getAsString());
-		var payload = record.get("payload");
-		if (!compact || type == null || !type.isJsonPrimitive() || !RowTypes.MOTION.equals(type.getAsString())
-			|| payload == null || !payload.isJsonObject() || !payload.getAsJsonObject().has("samples")
-			|| !payload.getAsJsonObject().get("samples").isJsonArray()) {
-			byte[] row = text.line(gson, record);
-			plain = row.length;
-			return row;
+		String name = type != null && type.isJsonPrimitive() ? type.getAsString() : "";
+		pendingMicrophone = RowTypes.MICROPHONE.equals(name);
+		if (!raw()) {
+			byte[] line = text.line(gson, record);
+			plain = line.length;
+			return line;
 		}
+		discard();
+		if (RowTypes.MOTION.equals(name) && record.has("payload") && record.get("payload").isJsonObject()) {
+			byte[] frame = motion(record, record.getAsJsonObject("payload"));
+			if (frame != null) return frame;
+			discard();
+		}
+		boolean header = RowTypes.HEADER.equals(name);
+		if (header && compacts(record) && record.getAsJsonObject("osrs").has("motion_xy")) {
+			record = record.deepCopy();
+			record.getAsJsonObject("osrs").remove("motion_xy");
+		}
+		byte[] frame = text.json(gson, record, header);
+		plain = text.length() + 1;
+		return frame;
+	}
 
-		plain = 0;
-		try {
-			JsonWriter writer = text.begin(gson);
-			writeObject(writer, record, false);
-			byte[] row = text.finish();
-			plain += row.length;
-			return row;
-		} catch (IOException e) {
-			throw new UncheckedIOException(e);
+	private byte[] motion(JsonObject row, JsonObject payload) {
+		var samples = payload.get("samples");
+		var boats = payload.get("boats");
+		if (samples == null || !samples.isJsonArray() || (boats != null && !boats.isJsonArray()) || !clock.stage(row)) return null;
+		var frame = binary.bytes;
+		frame.start();
+		int tag;
+		int timeBytes = clock.jsonLength(row);
+		if (clock.increment() > 0 && template != null && template.matches(row, payload)) {
+			tag = RawFrames.DELTA;
+			frame.put(clock.increment());
+			frame.put(clock.tickDelta());
+			int residual = clock.correction();
+			frame.put((residual << 1) ^ (residual >> 31));
+			staged = template;
+		} else {
+			tag = RawFrames.ANCHOR;
+			staged = new Template(row, payload);
+			int anchor = text.blob(gson, staged.row, frame);
+			// Subtract the original clock spelling. Decoded elapsed time is always a double.
+			staged.fixed = anchor - row.get("id").getAsString().length()
+				- row.get("ts").getAsString().length() - row.get("elapsed_s").getAsString().length() - 2;
 		}
+		plain = staged.fixed + timeBytes + 1;
+		if (boats != null) {
+			tag |= RawFrames.BOATS;
+			int length = text.blob(gson, boats, frame);
+			plain += ",\"boats\":".length() + length;
+		}
+		if (!binary.pack(samples.getAsJsonArray()) || frame.oversize()) return null;
+		plain += binary.plain();
+		return frame.finish(tag);
 	}
 
 	int plain() { return plain; }
 
+	private void discard() {
+		binary.discard();
+		clock.discard();
+		staged = null;
+	}
+
 	void kept() {
 		microphone |= pendingMicrophone;
-		for (var p : moved) {
-			p.x = p.nextX;
-			p.y = p.nextY;
-			p.pending = false;
+		if (staged == null) return;
+		binary.kept();
+		clock.kept();
+		template = staged;
+		staged = null;
+	}
+
+	// Snapshot metadata only. A change of dimension, user or extension starts a new anchor.
+	private static final class Template {
+		final JsonObject row = new JsonObject(), payload = new JsonObject();
+		int fixed;
+
+		Template(JsonObject source, JsonObject data) {
+			for (var entry : source.entrySet()) {
+				String key = entry.getKey();
+				row.add(key, "payload".equals(key) ? payload : entry.getValue().deepCopy());
+			}
+			for (var entry : data.entrySet()) {
+				String key = entry.getKey();
+				if (!"boats".equals(key)) payload.add(key, "samples".equals(key) ? new JsonArray() : entry.getValue().deepCopy());
+			}
 		}
-		moved.clear();
-	}
 
-	private void writeObject(JsonWriter writer, JsonObject object, boolean payload) throws IOException {
-		writer.beginObject();
-		for (var member : object.entrySet()) {
-			var key = member.getKey();
-			var value = member.getValue();
-			writer.name(key);
-			if (!payload && "payload".equals(key)) { writeObject(writer, value.getAsJsonObject(), true); }
-			else if (payload && "samples".equals(key)) {
-				writer.beginArray();
-				for (var sample : value.getAsJsonArray()) writeSample(writer, sample);
-				writer.endArray();
-			} else { json.write(writer, value); }
+		boolean matches(JsonObject source, JsonObject data) {
+			if (source.size() != row.size() || data.size() != payload.size() + (data.has("boats") ? 1 : 0)) return false;
+			for (var entry : row.entrySet()) {
+				String key = entry.getKey();
+				if ("id".equals(key) || "ts".equals(key) || "elapsed_s".equals(key) || "payload".equals(key)) continue;
+				if (!entry.getValue().equals(source.get(key))) return false;
+			}
+			for (var entry : payload.entrySet()) {
+				String key = entry.getKey();
+				if (!"samples".equals(key) && !entry.getValue().equals(data.get(key))) return false;
+			}
+			return true;
 		}
-		writer.endObject();
 	}
-
-	private void writeSample(JsonWriter writer, JsonElement element) throws IOException {
-		JsonArray sample = element.isJsonArray() ? element.getAsJsonArray() : null;
-		if (sample == null || sample.size() < 3 || !isString(sample.get(0)) || !isNumber(sample.get(1)) || !isNumber(sample.get(2))) {
-			json.write(writer, element);
-			return;
-		}
-		var id = sample.get(0).getAsString();
-		Position p = positions.computeIfAbsent(id, ignored -> new Position());
-		long x = Math.round(sample.get(1).getAsDouble()*1000.0);
-		long y = Math.round(sample.get(2).getAsDouble()*1000.0);
-
-		writer.beginArray().value(id);
-		writeCoordinate(writer, sample.get(1), x, x - (p.pending ? p.nextX : p.x));
-		writeCoordinate(writer, sample.get(2), y, y - (p.pending ? p.nextY : p.y));
-		for (int i = 3; i < sample.size(); i++) json.write(writer, sample.get(i));
-		writer.endArray();
-		if (!p.pending) moved.add(p);
-		p.pending = true;
-		p.nextX = x;
-		p.nextY = y;
-	}
-
-	private void writeCoordinate(JsonWriter writer, JsonElement original, long milli, long delta) throws IOException {
-		String value = Long.toString(delta);
-		writer.jsonValue(value);
-		plain += coordinateLength(original, milli) - value.length();
-	}
-
-	// Budget the expanded number using the spelling a reader will reconstruct.
-	private static int coordinateLength(JsonElement original, long milli) {
-		var number = original.getAsNumber();
-		if (number instanceof Double && milli > 0 && milli < 10_000_000_000L && number.doubleValue() == milli/1000.0) {
-			int digits = 1;
-			for (long whole = milli/1000; whole >= 10; whole /= 10) digits++;
-			return digits + 1 + (milli % 10 != 0 ? 3 : milli % 100 != 0 ? 2 : 1);
-		}
-		return number.toString().length();
-	}
-
-	private static boolean isString(JsonElement e) { return e.isJsonPrimitive() && e.getAsJsonPrimitive().isString(); }
-
-	private static boolean isNumber(JsonElement e) { return e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber(); }
 }

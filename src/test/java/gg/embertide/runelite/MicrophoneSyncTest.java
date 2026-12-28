@@ -169,7 +169,6 @@ public class MicrophoneSyncTest
 	private static final class Part
 	{
 		final Filepath file = mock(Filepath.class);
-		final ByteArrayOutputStream compressed = new ByteArrayOutputStream();
 		final MccrFileRecorder writer = new MccrFileRecorder(GSON, file, () -> "sync", Runnable::run);
 		final ClipBuffer clip;
 		final OsrsCapture capture;
@@ -182,10 +181,25 @@ public class MicrophoneSyncTest
 			this.start = clock = start;
 			clip = part == 0 ? new ClipBuffer(null, GSON, Runnable::run) : null;
 			seconds = clip == null ? PART : (int) ClipBuffers.MAX_CLIP_S;
-			when(file.joinSegment(anyString())).thenReturn(file);
-			when(file.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(compressed);
+			// Enabling voice can copy a flushed prefix to a new mic-prefixed partial.
+			// Each CREATE_NEW file needs its own bytes until the final move.
+			when(file.joinSegment(anyString())).thenAnswer(call ->
+			{
+				String name = call.getArgument(0);
+				if (!name.endsWith(".partial")) return file;
+				var partial = mock(Filepath.class);
+				var compressed = new ByteArrayOutputStream();
+				when(partial.getFileName()).thenReturn(name);
+				when(partial.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(compressed);
+				when(partial.openInputStream()).thenAnswer(read -> new ByteArrayInputStream(compressed.toByteArray()));
+				doAnswer(move ->
+				{
+					when(file.openInputStream()).thenAnswer(read -> new ByteArrayInputStream(compressed.toByteArray()));
+					return null;
+				}).when(partial).moveTo(file);
+				return partial;
+			});
 			when(file.isFile()).thenReturn(true);
-			when(file.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(compressed.toByteArray()));
 			Client client = mock(Client.class);
 			EmbertideConfig config = mock(EmbertideConfig.class);
 			when(config.fightNames()).thenReturn("");

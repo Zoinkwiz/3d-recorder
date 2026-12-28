@@ -4,18 +4,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.*;
 import javax.sound.sampled.*;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 final class MicrophoneInputs implements Microphone.Input {
 	private static final DataLine.Info TARGET = new DataLine.Info(TargetDataLine.class, Microphone.FORMAT);
 	private final Supplier<Mixer.Info[]> inventory;
 	private final Function<Mixer.Info, Mixer> mixer;
 
 	MicrophoneInputs() { this(AudioSystem::getMixerInfo, AudioSystem::getMixer); }
-
-	MicrophoneInputs(Supplier<Mixer.Info[]> inventory, Function<Mixer.Info, Mixer> mixer) {
-		this.inventory = inventory;
-		this.mixer = mixer;
-	}
 
 	@Override
 	public TargetDataLine line() throws LineUnavailableException {

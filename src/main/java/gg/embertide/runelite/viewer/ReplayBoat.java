@@ -1,11 +1,13 @@
 package gg.embertide.runelite.viewer;
 
+import lombok.RequiredArgsConstructor;
 import gg.embertide.runelite.GroundRows;
 import gg.embertide.runelite.viewer.Recording.*;
 import java.io.IOException;
 import java.util.*;
 import static java.lang.Math.*;
 
+@RequiredArgsConstructor
 final class ReplayBoat implements Timed, GroundRows.Sink {
 	private static final double MAX_GAP = 1.2;
 	final double start;
@@ -17,12 +19,6 @@ final class ReplayBoat implements Timed, GroundRows.Sink {
 	private final int[][] heights = new int[4][];
 	private final List<Terrain.Tile> tiles = new ArrayList<>();
 	private int deck = -1;
-
-	ReplayBoat(double start, int width, int length) {
-		this.start = start;
-		this.width = width;
-		this.length = length;
-	}
 
 	public double time() { return start; }
 
@@ -83,17 +79,11 @@ final class ReplayBoat implements Timed, GroundRows.Sink {
 		}
 	}
 
+	@RequiredArgsConstructor
 	static final class Pose implements Timed {
-		final double t, x, y, heading;
+		final double t, x, y;
 		final int plane;
-
-		Pose(double t, double x, double y, int plane, double heading) {
-			this.t = t;
-			this.x = x;
-			this.y = y;
-			this.plane = plane;
-			this.heading = heading;
-		}
+		final double heading;
 
 		public double time() { return t; }
 	}

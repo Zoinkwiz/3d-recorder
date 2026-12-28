@@ -9,6 +9,7 @@ import net.runelite.api.WorldView;
 import static java.lang.Math.*;
 
 // Short windows overlap. A kept slot writes through the tail while the others stay in memory.
+@RequiredArgsConstructor
 final class ClipBuffers {
 	static final double MAX_CLIP_S = 120, SAME_EVENT_S = 1.5;
 
@@ -29,7 +30,7 @@ final class ClipBuffers {
 		boolean kept() { return keepUntilNanos >= 0; }
 	}
 
-	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
+	@RequiredArgsConstructor
 	static final class Saved {
 		final String id;
 		final double seconds;
@@ -40,9 +41,7 @@ final class ClipBuffers {
 
 	interface Factory { OsrsCapture make(Recorder buffer, Map<String, String> names); }
 	private LongClips history;
-	private final Supplier<Gson> gson;
-	private final Executor worker;
-	private final Supplier<Executor> assembler;
+	private SceneSnapshot snapshot;
 	private final List<CompletableFuture<Void>> writing = new ArrayList<>();
 	private final List<Slot> slots = new ArrayList<>();
 	private final LongSupplier nanos;
@@ -50,6 +49,9 @@ final class ClipBuffers {
 	private final Factory factory;
 	private final Function<String, Recorder> files;
 	private final Completed completed;
+	private final Supplier<Gson> gson;
+	private final Executor worker;
+	private final Supplier<Executor> assembler;
 	private volatile PluginClipRequests pluginRequests;
 	private ClipTriggers.Wanted wanted;
 	private ClipTriggers.Trigger pending;
@@ -65,18 +67,6 @@ final class ClipBuffers {
 	int historySeconds() { return max(0, historyS); }
 
 	boolean ready() { return !hopping && historyS >= 0; }
-
-	ClipBuffers(LongSupplier nanos, Function<Consumer<JsonObject>, ClipBuffer> buffers, Factory factory,
-		Function<String, Recorder> files, Completed completed, Supplier<Gson> gson, Executor worker, Supplier<Executor> assembler) {
-		this.gson = gson;
-		this.worker = worker;
-		this.assembler = assembler;
-		this.nanos = nanos;
-		this.buffers = buffers;
-		this.factory = factory;
-		this.files = files;
-		this.completed = completed;
-	}
 
 	static final double TICK_MARGIN = 1.2;
 
@@ -163,6 +153,7 @@ final class ClipBuffers {
 	}
 
 	void sceneChanged(WorldView view) {
+		snapshot = null;
 		if (history != null) { history.sceneChanged(view); return; }
 		for (var slot : slots) {
 			slot.capture.sceneChanged(view);
@@ -171,16 +162,17 @@ final class ClipBuffers {
 	}
 
 	void rediscover() {
+		snapshot = null;
 		if (history != null) { history.rediscover(); return; }
 		for (var slot : slots) slot.rediscover = true;
 	}
 
-	void tick(boolean can, ClipTriggers.Wanted wanted, int beforeS, int afterS) {
+	SceneSnapshot tick(boolean can, ClipTriggers.Wanted wanted, int beforeS, int afterS) {
 		this.wanted = wanted;
 		long now = nanos.getAsLong();
 		if (!can || wanted == null || !wanted.any()) {
 			stop("clips off");
-			return;
+			return null;
 		}
 
 		int retain = max(5, min(600, wanted.beforeSeconds(beforeS)));
@@ -193,7 +185,7 @@ final class ClipBuffers {
 			bufferedS = history.running() ? history.available() : -1;
 			historyS = min(beforeS, bufferedS);
 			updateRequests(wanted);
-			return;
+			return null;
 		}
 		if (history != null) stop("buffer length changed");
 		takeTrigger(now, afterS);
@@ -220,6 +212,7 @@ final class ClipBuffers {
 			OsrsCapture capture = factory.make(buffer, new HashMap<>());
 			if (capture != null) slots.add(new Slot(capture, buffer, now));
 		}
+		SceneSnapshot opened = null;
 		for (var slot : new ArrayList<>(slots)) {
 			if (!slot.capture.recording()) continue;
 			double age = (now - slot.startedNanos)/1e9;
@@ -227,12 +220,17 @@ final class ClipBuffers {
 				: max(0, period - age) + afterS;
 			slot.capture.coverClip(remaining + TICK_MARGIN);
 			boolean opening = slot.rediscover;
-			if (slot.capture.tick(slot.rediscover)) slot.rediscover = false;
+			if (opening && snapshot == null) snapshot = new SceneSnapshot();
+			if (slot.capture.tick(opening, snapshot)) {
+				slot.rediscover = false;
+				if (opening) opened = snapshot;
+			}
 			if (opening) slot.capture.clientTick();
 		}
 		Slot available = source(afterS);
 		historyS = available == null ? -1 : (int) max(0, (now - available.startedNanos)/1e9);
 		updateRequests(wanted);
+		return opened;
 	}
 
 	private void updateRequests(ClipTriggers.Wanted wanted) {
@@ -250,6 +248,7 @@ final class ClipBuffers {
 	void clipKey() { all(c -> c.clipMark(0)); }
 
 	CompletableFuture<Void> stop(String why) {
+		snapshot = null;
 		if (history != null) history.stop(nanos.getAsLong());
 		writing.removeIf(CompletableFuture::isDone);
 		history = null;
@@ -286,11 +285,7 @@ final class ClipBuffers {
 			return;
 		}
 		double atS = max(0, oldest.capture.seconds() - (now - at)/1e9);
-		var clip = new JsonObject();
-		clip.addProperty("reason", trigger.reason);
-		clip.addProperty("title", trigger.title);
-		clip.addProperty("at_s", round(atS*1000)/1000.0);
-		clip.addProperty("after_s", afterS);
+		var clip = trigger.metadata(round(atS*1000)/1000.0, afterS);
 		Recorder file = files.apply(trigger.fileTag);
 		if (file == null || !oldest.buffer.keep(file, clip)) {
 			drop(oldest);

@@ -5,7 +5,8 @@ import java.awt.event.HierarchyEvent;
 import java.util.List;
 import javax.swing.*;
 import javax.swing.Timer;
-import net.runelite.client.ui.ColorScheme;
+import static gg.embertide.runelite.EmbertidePanel.*;
+import static net.runelite.client.ui.ColorScheme.*;
 
 final class RecordingAudioPanel extends JPanel {
 	private final EmbertidePlugin plugin;
@@ -15,8 +16,8 @@ final class RecordingAudioPanel extends JPanel {
 	private final JLabel state = new JLabel();
 	private final JProgressBar meter = new JProgressBar(-60, 0);
 	private final JLabel level = new JLabel();
-	private final JPanel signal = row(meter, level);
-	private final JPanel setup = new JPanel();
+	private final JPanel signal = row(meter, level, 4);
+	private final JPanel setup = column();
 	private final JButton expand = new JButton("Audio settings");
 	private final JCheckBox effects = new JCheckBox("Record game effects");
 	private final JCheckBox record = new JCheckBox("Record microphone");
@@ -40,7 +41,7 @@ final class RecordingAudioPanel extends JPanel {
 		setAlignmentX(LEFT_ALIGNMENT);
 		setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
 		for (var button : List.of(expand, refresh, test)) {
-			button.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ColorScheme.MEDIUM_GRAY_COLOR),
+			button.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(MEDIUM_GRAY_COLOR),
 				BorderFactory.createEmptyBorder(4, 6, 4, 6)));
 		}
 		state.setAlignmentX(LEFT_ALIGNMENT);
@@ -61,11 +62,7 @@ final class RecordingAudioPanel extends JPanel {
 		level.setHorizontalAlignment(JLabel.RIGHT);
 		add(signal);
 		expand.setAlignmentX(LEFT_ALIGNMENT);
-		expand.setMaximumSize(new Dimension(Integer.MAX_VALUE, expand.getPreferredSize().height));
-		add(expand);
-		setup.setLayout(new BoxLayout(setup, BoxLayout.Y_AXIS));
-		setup.setOpaque(false);
-		setup.setAlignmentX(LEFT_ALIGNMENT);
+		add(fitHeight(expand));
 		setup.setVisible(false);
 		for (var option : List.of(effects, record)) {
 			option.setAlignmentX(LEFT_ALIGNMENT);
@@ -95,7 +92,7 @@ final class RecordingAudioPanel extends JPanel {
 				plugin.selectMicrophone(device.id);
 			}
 		});
-		JPanel picker = row(devices, null);
+		JPanel picker = row(devices, null, 4);
 		picker.setMaximumSize(new Dimension(Integer.MAX_VALUE, devices.getPreferredSize().height));
 		setup.add(picker);
 		refresh.addActionListener(e -> mic.refreshDevices());
@@ -108,9 +105,9 @@ final class RecordingAudioPanel extends JPanel {
 				if (isShowing()) plugin.testMicrophone();
 			}
 		});
-		setup.add(row(test, refresh));
+		setup.add(row(test, refresh, 4));
 		result.setAlignmentX(LEFT_ALIGNMENT);
-		result.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		result.setForeground(LIGHT_GRAY_COLOR);
 		setup.add(result);
 		var timing = new JLabel("Mic shift (ms)");
 		timing.setLabelFor(shift);
@@ -118,21 +115,12 @@ final class RecordingAudioPanel extends JPanel {
 		timing.setToolTipText(tip);
 		shift.setToolTipText(tip);
 		shift.addChangeListener(e -> { if (!updating) { plugin.setMicTiming((int) shift.getValue()); } });
-		setup.add(row(timing, shift));
+		setup.add(row(timing, shift, 4));
 		add(setup);
 		addHierarchyListener(e -> {
 			if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) return;
 			if (isShowing()) { activate(); } else { deactivate(); }
 		});
-	}
-
-	private static JPanel row(JComponent left, JComponent right) {
-		var row = new JPanel(new BorderLayout(4, 0));
-		row.setAlignmentX(LEFT_ALIGNMENT);
-		row.setOpaque(false);
-		row.add(left, BorderLayout.CENTER);
-		if (right != null) row.add(right, BorderLayout.EAST);
-		return row;
 	}
 
 	void activate() {
@@ -195,10 +183,10 @@ final class RecordingAudioPanel extends JPanel {
 		}
 		state.setText(label);
 		state.setToolTipText(listening ? "Listening · " + mic.selectedName() : label);
-		state.setForeground(mic.failed() || choice.blocked() ? ColorScheme.BRAND_ORANGE : ColorScheme.LIGHT_GRAY_COLOR);
+		state.setForeground(mic.failed() || choice.blocked() ? BRAND_ORANGE : LIGHT_GRAY_COLOR);
 		signal.setVisible(listening);
 		meter.setValue(db);
-		meter.setForeground(db > -3 ? RecordingLight.RED : db < -45 ? ColorScheme.BRAND_ORANGE : new Color(0x67CC99));
+		meter.setForeground(db > -3 ? RecordingLight.RED : db < -45 ? BRAND_ORANGE : new Color(0x67CC99));
 		level.setText(db <= -96 ? "Silent" : db + " dB");
 		test.setText(check.active() ? "Stop test" : "Test mic (3 s)");
 		String message = check.active() || choice.error().isEmpty() ? check.message() : choice.error();

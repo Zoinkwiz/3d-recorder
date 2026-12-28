@@ -37,9 +37,9 @@ public final class GroundRows {
 			int start = 0, chars = 0;
 			List<JsonArray> band = new ArrayList<>();
 			for (int x = 0; x < sizeX; x++) {
-				var column = new JsonArray();
+				var column = new JsonArray(sizeY);
 				for (int y = 0; y < sizeY; y++) tile(column, physical(tiles, settings, plane, x, y));
-				int length = column.toString().length() + 1;
+				int length = columnLength(column) + 1;
 				if (!band.isEmpty() && chars + length > MAX_TILE_CHARS) {
 					rows.add(row(view, dimension, plane, start, band, heights, settings, sizeY));
 					start = x;
@@ -52,6 +52,23 @@ public final class GroundRows {
 			rows.add(row(view, dimension, plane, start, band, heights, settings, sizeY));
 		}
 		return rows;
+	}
+
+	// tile() emits a zero or a flat array of integers. Count JSON punctuation and
+	// signed digits without building an intermediate string for every column.
+	static int columnLength(JsonArray column) {
+		int length = 2 + Math.max(0, column.size() - 1);
+		for (int y = 0; y < column.size(); y++) {
+			var cell = column.get(y);
+			if (!cell.isJsonArray()) {
+				length += JsonLengths.digits(cell.getAsInt());
+				continue;
+			}
+			var entry = cell.getAsJsonArray();
+			length += 2 + Math.max(0, entry.size() - 1);
+			for (int i = 0; i < entry.size(); i++) length += JsonLengths.digits(entry.get(i).getAsInt());
+		}
+		return length;
 	}
 
 	static boolean bridge(byte[][][] settings, int x, int y) {
@@ -83,13 +100,14 @@ public final class GroundRows {
 	private static void tile(JsonArray column, Tile tile) {
 		SceneTilePaint paint = tile == null ? null : tile.getSceneTilePaint();
 		if (paint != null) {
-			var entry = new JsonArray();
+			int texture = paint.getTexture();
+			var entry = new JsonArray(texture >= 0 ? 5 : 4);
 			int sw = paint.getSwColor();
-			entry.add(sw);
-			entry.add(paint.getSeColor() - sw);
-			entry.add(paint.getNeColor() - sw);
-			entry.add(paint.getNwColor() - sw);
-			if (paint.getTexture() >= 0) entry.add(paint.getTexture());
+			entry.add(RowNumbers.of(sw));
+			entry.add(RowNumbers.of(paint.getSeColor() - sw));
+			entry.add(RowNumbers.of(paint.getNeColor() - sw));
+			entry.add(RowNumbers.of(paint.getNwColor() - sw));
+			if (texture >= 0) entry.add(RowNumbers.of(texture));
 			column.add(entry);
 			return;
 		}
@@ -97,18 +115,19 @@ public final class GroundRows {
 		int[] a = model == null ? null : model.getTriangleColorA(), b = model == null ? null : model.getTriangleColorB();
 		int[] c = model == null ? null : model.getTriangleColorC();
 		if (a == null || b == null || c == null) {
-			column.add(0);
+			column.add(RowNumbers.of(0));
 			return;
 		}
 		var textures = model.getTriangleTextureId();
-		var entry = new JsonArray();
-		entry.add(-model.getShape());
-		entry.add(model.getRotation());
-		for (int i = 0; i < Math.min(a.length, Math.min(b.length, c.length)); i++) {
-			entry.add(a[i]);
-			entry.add(b[i] - a[i]);
-			entry.add(c[i] - a[i]);
-			entry.add(textures != null && i < textures.length ? textures[i] : -1);
+		int faces = Math.min(a.length, Math.min(b.length, c.length));
+		var entry = new JsonArray(2 + 4*faces);
+		entry.add(RowNumbers.of(-model.getShape()));
+		entry.add(RowNumbers.of(model.getRotation()));
+		for (int i = 0; i < faces; i++) {
+			entry.add(RowNumbers.of(a[i]));
+			entry.add(RowNumbers.of(b[i] - a[i]));
+			entry.add(RowNumbers.of(c[i] - a[i]));
+			entry.add(RowNumbers.of(textures != null && i < textures.length ? textures[i] : -1));
 		}
 		column.add(entry);
 	}
@@ -121,16 +140,17 @@ public final class GroundRows {
 		row.addProperty("plane", plane);
 		row.addProperty("x", start);
 		row.addProperty("columns", band.size());
-		var tiles = new JsonArray();
+		var tiles = new JsonArray(band.size());
 		for (var column : band) tiles.add(column);
 		row.add("tiles", tiles);
 		int[][] grid = heights != null && plane < heights.length ? heights[plane] : null;
 		if (grid != null) {
-			var corners = new JsonArray();
+			var corners = new JsonArray(band.size() + 1);
 			for (int x = start; x <= start + band.size() && x < grid.length; x++) {
-				var column = new JsonArray();
 				int[] values = grid[x];
-				for (int y = 0; values != null && y <= sizeY && y < values.length; y++) { column.add(y == 0 ? values[0] : values[y] - values[y - 1]); }
+				int count = values == null ? 0 : Math.min(sizeY + 1, values.length);
+				var column = new JsonArray(count);
+				for (int y = 0; y < count; y++) column.add(RowNumbers.of(y == 0 ? values[0] : values[y] - values[y - 1]));
 				corners.add(column);
 			}
 			row.add("heights", corners);
@@ -139,7 +159,7 @@ public final class GroundRows {
 			var bridges = new JsonArray();
 			for (int x = start; x < start + band.size(); x++) {
 				for (int y = 0; y < sizeY; y++) {
-					if (bridge(settings, x, y)) { bridges.add(x); bridges.add(y); }
+					if (bridge(settings, x, y)) { bridges.add(RowNumbers.of(x)); bridges.add(RowNumbers.of(y)); }
 				}
 			}
 			row.add("bridges", bridges);

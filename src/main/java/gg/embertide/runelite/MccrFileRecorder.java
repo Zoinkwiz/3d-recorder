@@ -14,6 +14,7 @@ import net.runelite.client.util.*;
 public final class MccrFileRecorder implements Recorder {
 	public static final String STUDIO_URL = "https://embertide.gg/studio/?source=runelite";
 	public static final String MOTION_XY = "delta-milli";
+	public static final String BINARY_MOTION = "binary-v1";
 	public static final String EXTENSION = ".e4d";
 	static final int MAX_BYTES = 120*1024*1024;
 	static final int END_RESERVE = 16*1024;
@@ -41,6 +42,7 @@ public final class MccrFileRecorder implements Recorder {
 	private boolean finished, draining;
 	private long drainedAt = System.nanoTime() - FLUSH_NANOS;
 	private RowEncoder encoder;
+	private boolean raw;
 
 	public MccrFileRecorder(Gson gson, Filepath directory, Supplier<String> stem, Executor worker) {
 		this(gson, directory, stem, worker, MAX_BYTES);
@@ -69,11 +71,8 @@ public final class MccrFileRecorder implements Recorder {
 		name = stem.get() + "-" + UUID.randomUUID();
 		sealed = directory.joinSegment(name + EXTENSION);
 		state = State.READY;
-		encoder = new RowEncoder(gson, RowEncoder.compacts(header));
-		if (RowEncoder.compacts(header)) {
-			header = header.deepCopy();
-			header.getAsJsonObject("osrs").addProperty("motion_xy", MOTION_XY);
-		}
+		raw = RowEncoder.compacts(header);
+		encoder = new RowEncoder(gson, raw);
 		if (!enqueue(header, false)) {
 			state = State.FAILED;
 			error = "The recording header exceeds the size budget.";
@@ -87,7 +86,8 @@ public final class MccrFileRecorder implements Recorder {
 		if (state != State.READY || (full && !control)) return false;
 		byte[] row = encoder.encode(record);
 		int plain = encoder.plain();
-		if (bytes + plain > capacity - (control ? 0 : END_RESERVE)
+		if ((raw && plain > RawFrames.MAX_FRAME + 1)
+			|| bytes + plain > capacity - (control ? 0 : END_RESERVE)
 			|| count >= MAX_RECORDS + (control ? 1 : 0)) {
 			full = true;
 			return false;
@@ -96,14 +96,15 @@ public final class MccrFileRecorder implements Recorder {
 		count++;
 		bytes += plain;
 		encoder.kept();
-		startDrain();
+		// Wait for adopt() to accept a clip before opening its partial file.
+		if (count > 1 || !record.has("clip")) startDrain();
 		return true;
 	}
 
 	@Override
 	public synchronized boolean adopt(PackedRows packed) {
-		if (state != State.READY || full || count != 1) return false;
-		if (bytes + packed.plain > capacity - END_RESERVE || count + packed.rows > MAX_RECORDS) {
+		if (state != State.READY || full || count != 1 || encoder.raw() != packed.encoder.raw()) return false;
+		if (packed.oversize || bytes + packed.plain > capacity - END_RESERVE || count + packed.rows > MAX_RECORDS) {
 			full = true;
 			return false;
 		}
@@ -195,6 +196,17 @@ public final class MccrFileRecorder implements Recorder {
 	// Copy only confirmed rows. A failed flush may have left bytes from the next batch.
 	private void copyRows(Filepath broken) throws IOException {
 		int want = written;
+		if (raw) {
+			if (want > 0) {
+				try (InputStream file = broken.openInputStream();
+					InputStream in = new BufferedInputStream(new GZIPInputStream(file, 64 * 1024))) {
+					RawFrames.copyPrefix(in, out, want);
+				}
+			}
+			out.flush();
+			broken.deleteIfExists();
+			return;
+		}
 		written = 0;
 		var line = new ByteArrayOutputStream();
 		var buffer = new byte[64*1024];

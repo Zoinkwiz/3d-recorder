@@ -4,10 +4,11 @@ import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.*;
-import lombok.AllArgsConstructor;
+import lombok.*;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.util.Filepath;
 
+@RequiredArgsConstructor
 final class PluginClipResults {
 	private static final long FILE_LIFETIME = TimeUnit.SECONDS.toNanos(60);
 
@@ -31,16 +32,6 @@ final class PluginClipResults {
 
 	private final Map<String, Saved> pending = new LinkedHashMap<>();
 	private volatile long generation, fileGeneration;
-
-	PluginClipResults(Executor client, BooleanSupplier allowed, BooleanSupplier filesAllowed,
-		BooleanSupplier background, LongSupplier nanos, Consumer<PluginMessage> post) {
-		this.client = client;
-		this.allowed = allowed;
-		this.filesAllowed = filesAllowed;
-		this.background = background;
-		this.nanos = nanos;
-		this.post = post;
-	}
 
 	void listen(ClipTriggers.Trigger trigger, Object id, boolean includeFile) {
 		long current = generation;
