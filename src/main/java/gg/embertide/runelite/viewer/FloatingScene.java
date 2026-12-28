@@ -1,8 +1,13 @@
 package gg.embertide.runelite.viewer;
 
+import gg.embertide.runelite.viewer.FloatingFrame.Instance;
+import gg.embertide.runelite.viewer.Recording.*;
+import gg.embertide.runelite.viewer.ReplayMesh.Texture;
 import java.util.*;
-import java.util.List;
-import net.runelite.api.*;
+import lombok.RequiredArgsConstructor;
+import net.runelite.api.Animation;
+import net.runelite.api.Client;
+import net.runelite.api.Model;
 import static java.lang.Math.*;
 
 final class FloatingScene {
@@ -14,22 +19,22 @@ final class FloatingScene {
 	private static final List<Block> BLOCKS = centreFirst();
 	private final Client client;
 	private final CacheModels models;
-	private final Map<FloorKey, ReplayFloor> floor = new LinkedHashMap<>(64, .75f, true);
+	private final Map<FloorKey, ReplayFloor> floor = CacheModels.lru(64);
 	private final Map<Object, Pose> meshes = new LinkedHashMap<>(128, .75f, true);
-	private final Map<Recording.Scenery, FloatingFrame.Instance> placed = new IdentityHashMap<>();
-	private final Map<Integer, ReplayMesh.Texture> textures = new HashMap<>();
+	private final Map<Scenery, Instance> placed = new IdentityHashMap<>();
+	private final Map<Integer, Texture> textures = new HashMap<>();
 	private final Map<Integer, Long> retry = new HashMap<>();
-	private final List<List<Recording.Scenery>> paving = new ArrayList<>(), rim = new ArrayList<>();
-	private final List<List<Recording.Scenery>> nearby = new ArrayList<>(), distant = new ArrayList<>();
+	private final List<List<Scenery>> paving = new ArrayList<>(), rim = new ArrayList<>();
+	private final List<List<Scenery>> nearby = new ArrayList<>(), distant = new ArrayList<>();
 	private final List<ReplayBoat.Placement> boats = new ArrayList<>();
-	private Recording.Scene scene;
-	private final Map<Recording.Scene, Layers> layers = new LinkedHashMap<>(4, .75f, true);
-	private Layers current, warming;
+	private Scene scene;
+	private final Map<Scene, SceneryLayers> layers = CacheModels.lru(2);
+	private SceneryLayers current, warming;
 	private int warmX, warmY, warmPlane, warmBlock, warmTrack;
 	private boolean warmBridge, wide;
-	private Iterator<Recording.Actor> crowd;
+	private Iterator<Actor> crowd;
 	private int warmed, arrivalPasses;
-	private final List<List<Recording.Scenery>> warmUpper = new ArrayList<>();
+	private final List<List<Scenery>> warmUpper = new ArrayList<>();
 	private int blockX, blockY, plane = -1;
 	private long bytes, deadline;
 	private int pending, copies, missingCopies, faces, cursor, textureLoads;
@@ -86,7 +91,7 @@ final class FloatingScene {
 			textures.clear();
 		}
 
-		Map<Integer, ReplayMesh.Texture> table = new HashMap<>();
+		Map<Integer, Texture> table = new HashMap<>();
 		placeBoats(origin, time);
 		FloatingFrame frame = new FloatingFrame(origin.x, origin.y, standingHeight(origin.x, origin.y), camera, table, brightness);
 		actors(recording, time, origin, camera, frame);
@@ -133,7 +138,7 @@ final class FloatingScene {
 		return frame;
 	}
 
-	private void drops(double time, Recording.Sample origin, ReplayCamera camera, FloatingFrame frame) {
+	private void drops(double time, Sample origin, ReplayCamera camera, FloatingFrame frame) {
 		int attempts = 0;
 		for (var track : scene.drops) {
 			if (attempts >= 12 || faces >= 225_000) break;
@@ -146,7 +151,7 @@ final class FloatingScene {
 			if (base == null) continue;
 			ReplayMesh mesh = mesh(base, base, null, 0, null, 0, 128, 128);
 			if (mesh == null || faces + mesh.faceCount() > 225_000) continue;
-			frame.drops.add(new FloatingFrame.Instance(mesh, x, y, standingHeight(x, y), 0));
+			frame.drops.add(new Instance(mesh, x, y, standingHeight(x, y), 0));
 			faces += mesh.faceCount();
 		}
 	}
@@ -157,41 +162,22 @@ final class FloatingScene {
 		firstCopy = true;
 	}
 
+	@RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
+	@lombok.EqualsAndHashCode
 	private static final class FloorKey {
 		final Terrain terrain;
 		final long block;
-
-		FloorKey(Terrain terrain, long block) { this.terrain = terrain; this.block = block; }
-		@Override public int hashCode() { return 31*System.identityHashCode(terrain) + Long.hashCode(block); }
-		@Override public boolean equals(Object other) {
-			return other instanceof FloorKey && terrain == ((FloorKey) other).terrain && block == ((FloorKey) other).block;
-		}
 	}
 
-	private static final class Layers {
-		final Recording.Scene scene;
-		final BridgeScenery bridge;
-		final KeptScenery kept;
-
-		Layers(Client client, Recording.Scene scene, int revision) {
-			this.scene = scene;
-			bridge = new BridgeScenery(client, scene, revision);
-			kept = new KeptScenery(client, scene, revision);
-		}
-	}
-
-	private Layers layers(Recording.Scene target, int revision) {
+	private SceneryLayers layers(Scene target, int revision) {
 		var result = layers.get(target);
-		if (result == null) {
-			if (layers.size() == 2) layers.remove(layers.keySet().iterator().next());
-			layers.put(target, result = new Layers(client, target, revision));
-		}
+		if (result == null) layers.put(target, result = new SceneryLayers(client, target, revision));
 		return result;
 	}
 
 	private void patch(FloatingFrame frame, int x, int y, boolean moved, int ring) {
 		if (moved) {
-			var tracks = current.bridge.tracks(x, y, plane);
+			var tracks = current.tracks(x, y, plane);
 			if (tracks != null) {
 				int decorations = 0;
 
@@ -205,16 +191,15 @@ final class FloatingScene {
 					else if (ring == 2 || wide) distant.add(track);
 				}
 			}
-			if (ring <= 2 || wide) current.kept.append(x, y, plane, ring < 2 ? nearby : distant);
+			if (ring <= 2 || wide) current.appendUpper(x, y, plane, ring < 2 ? nearby : distant);
 		}
 		if (!scene.terrain.recorded()) return;
-		var key = new FloorKey(scene.terrain, Recording.Scene.block(x, y, plane));
+		var key = new FloorKey(scene.terrain, Scene.block(x, y, plane));
 		var patch = floor.get(key);
 		if (patch == null) {
 			int tx = x*ReplayFloor.SIZE, ty = y*ReplayFloor.SIZE;
 			patch = ring == 0 ? new ReplayFloor(scene.terrain, tx, ty, plane)
 				: ReplayFloor.deferred(scene.terrain, tx, ty, plane);
-			if (floor.size() >= 64) floor.remove(floor.keySet().iterator().next());
 			floor.put(key, patch);
 		}
 		patch.textures.forEach(this::texture);
@@ -245,7 +230,7 @@ final class FloatingScene {
 		return blocks;
 	}
 
-	static Recording.Sample nextJump(Recording.Scene scene, double time) {
+	static Sample nextJump(Scene scene, double time) {
 		var player = scene.actors.get("player");
 		if (player == null) return null;
 		int at = Recording.floor(player.poses, time);
@@ -265,7 +250,7 @@ final class FloatingScene {
 		long now = System.nanoTime();
 		if (now - tickStart >= CAPTURE_NANOS || scene == null) return;
 		var target = recording.sceneAt(time);
-		Recording.Sample next = playing ? nextJump(target, time) : null;
+		Sample next = playing ? nextJump(target, time) : null;
 		if (playing && recording.scenes.size() > 1) {
 			int at = recording.scenes.indexOf(target) + 1;
 			if (at < recording.scenes.size()) {
@@ -307,9 +292,9 @@ final class FloatingScene {
 			int x = bx + block.dx, y = by + block.dy;
 			boolean visit = warmBridge ? target.terrain.hasBridgeInPatch(x*ReplayFloor.SIZE, y*ReplayFloor.SIZE)
 				: block.ring <= 2;
-			List<List<Recording.Scenery>> tracks = visit ? warming.bridge.tracks(x, y, level) : null;
+			List<List<Scenery>> tracks = visit ? warming.tracks(x, y, level) : null;
 			int count = tracks == null ? 0 : tracks.size();
-			if (!warmBridge && visit && warmTrack == count && warmUpper.isEmpty()) warming.kept.append(x, y, level, warmUpper);
+			if (!warmBridge && visit && warmTrack == count && warmUpper.isEmpty()) warming.appendUpper(x, y, level, warmUpper);
 			if (warmTrack >= count + warmUpper.size()) {
 				warmBlock++;
 				warmTrack = 0;
@@ -320,8 +305,8 @@ final class FloatingScene {
 				}
 				continue;
 			}
-			List<Recording.Scenery> track = warmTrack < count ? tracks.get(warmTrack) : warmUpper.get(warmTrack - count);
-			Recording.Scenery object = Recording.at(track, next == null ? time : next.t);
+			List<Scenery> track = warmTrack < count ? tracks.get(warmTrack) : warmUpper.get(warmTrack - count);
+			Scenery object = Recording.at(track, next == null ? time : next.t);
 			if (object != null && object.present && (level == 0 && object.plane == 3) == warmBridge) {
 				Model base = models.scenery(object);
 				if (models.deferred() || System.nanoTime() >= until) break;
@@ -338,7 +323,7 @@ final class FloatingScene {
 		}
 	}
 
-	private void warmActor(Recording recording, Recording.Sample next, long until) {
+	private void warmActor(Recording recording, Sample next, long until) {
 		for (int i = 0; i < 32 && warmed < 12 && crowd.hasNext() && System.nanoTime() < until; i++) {
 			var actor = crowd.next();
 			if ("player".equals(actor.id) || meshes.containsKey(actor)) continue;
@@ -358,7 +343,7 @@ final class FloatingScene {
 		}
 	}
 
-	private void placeBoats(Recording.Sample origin, double time) {
+	private void placeBoats(Sample origin, double time) {
 		boats.clear();
 		for (var track : scene.boats.values()) {
 			ReplayBoat boat = Recording.at(track, time);
@@ -378,7 +363,7 @@ final class FloatingScene {
 		return scene.height(x, y, plane);
 	}
 
-	private ReplayMesh actorMesh(Recording.Actor actor, Recording.Sample sample, Recording.Appearance look, int npc, double time) {
+	private ReplayMesh actorMesh(Actor actor, Sample sample, Appearance look, int npc, double time) {
 		Animation action = ReplayAnimation.load(client, sample.animation);
 		Model base = models.actor(look, npc, action);
 		if (base == null) return null;
@@ -388,7 +373,7 @@ final class FloatingScene {
 			npc < 0 ? 128 : models.npcWidth(npc), npc < 0 ? 128 : models.npcHeight(npc));
 	}
 
-	private void actors(Recording recording, double time, Recording.Sample origin, ReplayCamera camera, FloatingFrame frame) {
+	private void actors(Recording recording, double time, Sample origin, ReplayCamera camera, FloatingFrame frame) {
 		var visible = ReplayActors.visible(recording, scene, origin, time, camera, models);
 		int count = min(MAX_ACTORS, visible.size());
 
@@ -397,7 +382,7 @@ final class FloatingScene {
 			var sample = at.sample;
 			ReplayMesh mesh = actorMesh(at.actor, sample, at.appearance, at.npc, time);
 			if (mesh != null) {
-				at.instance = new FloatingFrame.Instance(mesh, sample.x, sample.y,
+				at.instance = new Instance(mesh, sample.x, sample.y,
 					standingHeight(sample.x, sample.y), sample.orientation);
 
 				if (sample.graphic != null) at.effect = effect(sample.graphic, at.instance, time);
@@ -419,7 +404,7 @@ final class FloatingScene {
 		cursor = count <= 1 ? 0 : (cursor + 1) % (count - 1);
 	}
 
-	private void worldEffects(double time, Recording.Sample origin, ReplayCamera camera, FloatingFrame frame) {
+	private void worldEffects(double time, Sample origin, ReplayCamera camera, FloatingFrame frame) {
 		int attempts = 0;
 		for (var slot : scene.effects.slots) {
 			if (attempts >= ReplayWorldEffects.MAX_ATTEMPTS || faces >= 225_000) break;
@@ -441,13 +426,13 @@ final class FloatingScene {
 
 			double height = event.to == null ? place.height : standingHeight(place.x, place.y) + place.height;
 			if (!Double.isFinite(height)) continue;
-			frame.effects.add(new FloatingFrame.Instance(mesh, place.x, place.y, height,
+			frame.effects.add(new Instance(mesh, place.x, place.y, height,
 				place.yaw + def.rotation/90*512, place.pitch));
 			faces += mesh.faceCount();
 		}
 	}
 
-	private FloatingFrame.Instance effect(Recording.Graphic graphic, FloatingFrame.Instance actor, double time) {
+	private Instance effect(Graphic graphic, Instance actor, double time) {
 		Model base = models.spot(graphic.id);
 		if (base == null) return null;
 		var def = models.spotDefinition(graphic.id);
@@ -457,11 +442,11 @@ final class FloatingScene {
 		int step = ReplayAnimation.spotFrameAt(sequence, time - graphic.start);
 		if (step < 0) return null;
 		ReplayMesh mesh = mesh(graphic, base, sequence, step, null, 0, def.widthScale, def.heightScale);
-		return mesh == null ? null : new FloatingFrame.Instance(mesh, actor.x, actor.y, actor.height + graphic.height,
+		return mesh == null ? null : new Instance(mesh, actor.x, actor.y, actor.height + graphic.height,
 			actor.yaw + def.rotation/90*512);
 	}
 
-	private void scenery(List<List<Recording.Scenery>> tracks, double time, FloatingFrame frame) {
+	private void scenery(List<List<Scenery>> tracks, double time, FloatingFrame frame) {
 		for (var track : tracks) {
 			if (faces > 225_000) break;
 			var object = Recording.at(track, time);
@@ -472,12 +457,12 @@ final class FloatingScene {
 		}
 	}
 
-	private boolean displaced(Recording.Scenery object) {
+	private boolean displaced(Scenery object) {
 		return plane == 0 && object.plane == 3 && scene.terrain.isBridge(object.x, object.y);
 	}
 
-	private void placeObject(Recording.Scenery object, ReplayBoat.Placement boat, double time, FloatingFrame frame) {
-		FloatingFrame.Instance fixed = boat == null ? placed.get(object) : null;
+	private void placeObject(Scenery object, ReplayBoat.Placement boat, double time, FloatingFrame frame) {
+		Instance fixed = boat == null ? placed.get(object) : null;
 		if (fixed != null) {
 			fixed.mesh.textures(this::texture);
 			faces += fixed.mesh.faceCount();
@@ -504,7 +489,7 @@ final class FloatingScene {
 		if (boat == null && decoration && def != null && def.contoured && scene.terrain.isBridge(object.x, object.y)) {
 			contour = scene.terrain.physicalTile(object.x, object.y, physical);
 		}
-		var instance = new FloatingFrame.Instance(mesh, boat == null ? x : boat.x(x, y),
+		var instance = new Instance(mesh, boat == null ? x : boat.x(x, y),
 			boat == null ? y : boat.y(x, y), height, boat == null ? 0 : boat.yaw, decoration, boat != null, contour);
 		if (boat == null && id < 0 && placed.size() < MAX_OBJECTS + MAX_UNDER_BRIDGE) placed.put(object, instance);
 		(underBridge ? frame.underBridge : frame.scenery).add(instance);
@@ -568,7 +553,7 @@ final class FloatingScene {
 		if (side > 0 && side <= 128 && side*side == pixels.length) {
 			net.runelite.api.Texture[] metadata = provider.getTextures();
 			net.runelite.api.Texture texture = metadata != null && id >= 0 && id < metadata.length ? metadata[id] : null;
-			textures.put(id, new ReplayMesh.Texture(side, pixels.clone(), texture == null ? 0 : texture.getAnimationDirection(),
+			textures.put(id, new Texture(side, pixels.clone(), texture == null ? 0 : texture.getAnimationDirection(),
 				texture == null ? 0 : texture.getAnimationSpeed()));
 			retry.remove(id);
 		} else {
@@ -576,20 +561,14 @@ final class FloatingScene {
 		}
 	}
 
+	@RequiredArgsConstructor
 	private static final class Pose {
 		final Model base;
-		final Animation action, movement;
-		final int frame, step;
+		final Animation action;
+		final int frame;
+		final Animation movement;
+		final int step;
 		final ReplayMesh mesh;
-
-		Pose(Model base, Animation action, int frame, Animation movement, int step, ReplayMesh mesh) {
-			this.base = base;
-			this.action = action;
-			this.frame = frame;
-			this.movement = movement;
-			this.step = step;
-			this.mesh = mesh;
-		}
 
 		boolean matches(Animation action, int frame, Animation movement, int step) {
 			return this.action == action && this.frame == frame && this.movement == movement && this.step == step;

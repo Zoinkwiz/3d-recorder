@@ -1,14 +1,16 @@
 """Run with python3 -B -m unittest discover -s examples from the plugin root."""
 
+import base64
 import gzip
 import json
+from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from read_clip import MAX_LINE, read_clip
+from read_clip import Frames, MAX_LINE, read_clip
 
 
 HEADER = {
@@ -41,6 +43,51 @@ class ReadClipTest(unittest.TestCase):
     def events(self, *rows, positions=False):
         self.clip.write_bytes(gzip.compress(encoded(HEADER, *rows, END)))
         return list(read_clip(self.clip, positions=positions))
+
+    def test_raw_motion_frames_keep_clock_and_actor_state(self):
+        # Same header, anchor, delta and boat delta as the Java writer test.
+        raw = base64.b64decode(
+            "RTREAQBCeyJ0eXBlIjoibWNjci5oZWFkZXIiLCJmb3JtYXQiOiJtY2NyLzAuMSIsImdhbWUiOiJvc3JzIiwib3NycyI6"
+            "e319Ab0BjwF7ImlkIjoiZGVtbzpyMiIsInRzIjoiMjAyNi0xMi0yOFQwMzowNDowNS45OTUwMDAwMDFaIiwiZWxhcHNl"
+            "ZF9zIjowLjAsInR5cGUiOiJvc3JzLm1vdGlvbiIsInBheWxvYWQiOnsiZGltZW5zaW9uIjoib3NyczpzdXJmYWNlIiwi"
+            "c2FtcGxlcyI6W119fQIABnBsYXllclvo14YDxOOGA4AIAQEAB25wYzrpm6p/ur0BoJMEAijYBAgKAhMDyAEBAgEj7dWG"
+            "A73lhgMCASACBjAByAHQDx9bWyJib2F0OjIiLDEwLjI1LDExLjEyNSwwLDAsMF1dAgEAAgO5vQGfkwQ=")
+        end = json.dumps(END).encode()
+        raw += bytes([0, len(end)]) + end
+        frames = Frames(BytesIO(raw))
+        rows = [frames.next()[0] for _ in range(5)]
+        self.assertEqual(rows[2]["id"], "demo:r5")
+        self.assertEqual(rows[2]["ts"], "2026-12-28T03:04:06.015Z")
+        self.assertEqual(rows[3]["ts"], "2026-12-28T03:04:06.035001Z")
+        self.assertEqual(rows[3]["payload"]["boats"][0][0], "boat:2")
+        self.clip.write_bytes(gzip.compress(raw))
+        events = list(read_clip(self.clip, positions=True))
+        self.assertEqual(len(events), 8)
+        self.assertEqual((events[5]["elapsed_s"], events[5]["x"]), (0.04, 3200.875))
+        self.assertNotIn("npc:", json.dumps(events))
+        self.assertEqual(len(list(read_clip(self.clip))), 2)
+        for broken in [raw[:-1], b"E4D\x02", raw[:72] + b"\x02\x04\x01\x00\x00\x00", raw[:73] + b"\x80\x00"]:
+            self.clip.write_bytes(gzip.compress(broken))
+            with self.assertRaises(ValueError):
+                list(read_clip(self.clip))
+
+    def test_binary_motion_and_array_fallback_are_independent(self):
+        header = {**HEADER, "osrs": {"motion_xy": "binary-v1"}}
+        first = "AgAGcGxheWVyW+jXhgPE44YDgAgBAQAHbnBjOumbqn+6vQGgkwQCKNgECAo"
+        self.clip.write_bytes(gzip.compress(encoded(
+            header, row("osrs.motion", 0, samples=first),
+            row("osrs.motion", 1, samples=[["player", 4000, 5500, 0, 0, -1, 1, -1]]),
+            row("mccr.scene", 2), row("osrs.motion", 3, samples="AgEj7dWGA73lhgMCASAC"),
+            row("osrs.motion", 4, samples="AgEAAgO5vQGfkwQ"), END)))
+        events = list(read_clip(self.clip, positions=True))
+        positions = [(e["x"], e["y"]) for e in events if e.get("actor") == "player"]
+        self.assertEqual(positions, [(3200.5, 3201.25), (4, 5.5), (3200.625, 3201.125),
+                                     (3200.75, 3201), (3200.875, 3200.875)])
+        self.assertNotIn("npc:", json.dumps(events))
+        for broken in ["", first + "A", "AgEj7dWGA73lhgMCASAC", "gAA", "/////x8", first + "="]:
+            self.clip.write_bytes(encoded(header, row("osrs.motion", 0, samples=broken), END))
+            with self.assertRaises(ValueError):
+                list(read_clip(self.clip, positions=True))
 
     def test_pvp_kill_is_separate_from_boss_kills_and_anonymous(self):
         head = {**HEADER, "clip": {**HEADER["clip"], "reason": "pvp_kill"}}

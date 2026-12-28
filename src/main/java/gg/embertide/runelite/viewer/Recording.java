@@ -105,24 +105,15 @@ final class Recording {
 
 	static String groundKey(int x, int y, int plane) { return x + ":" + y + ":" + plane; }
 
+	@RequiredArgsConstructor
 	static final class Drop implements Timed {
 		final double start;
 		double end = Double.POSITIVE_INFINITY;
 		final int x, y, plane, id, quantity;
-
-		Drop(double start, int x, int y, int plane, int id, int quantity) {
-			this.start = start;
-			this.x = x;
-			this.y = y;
-			this.plane = plane;
-			this.id = id;
-			this.quantity = quantity;
-		}
-
 		public double time() { return start; }
 	}
 
-	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
+	@RequiredArgsConstructor
 	static final class Ground {
 		final int x, y, plane;
 		final double height;
@@ -140,18 +131,20 @@ final class Recording {
 		Actor(String id) { this.id = id; }
 
 		Sample sample(double time) {
-			Sample coarse = at(poses, time);
+			int poseIndex = floor(poses, time);
+			if (poseIndex < 0) return null;
+			Sample coarse = poses.get(poseIndex);
 			Presence state = at(presence, time);
 			Variant shown = at(variants, time);
-			if ((state != null && (!state.present || coarse == null || coarse.t < state.t))
+			if ((state != null && (!state.present || coarse.t < state.t))
 				|| (shown != null && shown.id < 0)) {
 				return null;
 			}
-			if (coarse == null || time - coarse.t > 2) return null;
+			if (time - coarse.t > 2) return null;
 			int index = floor(motion, time);
 			Sample fine = index < 0 ? null : motion.get(index);
 			boolean precise = fine != null && fine.plane == coarse.plane && (state == null || fine.t >= state.t);
-			Sample result = precise ? interpolate(motion, index, time) : interpolate(poses, floor(poses, time), time);
+			Sample result = precise ? interpolate(motion, index, time) : interpolate(poses, poseIndex, time);
 			result.npcId = shown == null ? coarse.npcId : shown.id;
 
 			result.graphic = coarse.graphic;
@@ -161,7 +154,6 @@ final class Recording {
 		}
 
 		private Sample interpolate(List<Sample> list, int index, double time) {
-			if (index < 0) return null;
 			Sample a = list.get(index), out = a.copy();
 			if (index + 1 < list.size()) {
 				var b = list.get(index + 1);
@@ -180,7 +172,7 @@ final class Recording {
 		}
 	}
 
-	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
+	@RequiredArgsConstructor
 	static final class Graphic {
 		final int id, height;
 		final double start;
@@ -220,43 +212,28 @@ final class Recording {
 		}
 	}
 
+	@RequiredArgsConstructor
 	static final class Variant implements Timed {
 		final double t;
 		final int id;
 
-		Variant(double t, int id) {
-			this.t = t;
-			this.id = id;
-		}
-
 		public double time() { return t; }
 	}
 
+	@RequiredArgsConstructor
 	static final class Presence implements Timed {
 		final double t;
 		final boolean present;
 
-		Presence(double t, boolean present) {
-			this.t = t;
-			this.present = present;
-		}
-
 		public double time() { return t; }
 	}
 
+	@RequiredArgsConstructor
 	static final class Appearance implements Timed {
 		final double t;
 		final int[] equipment, colors;
 		final boolean female;
 		final int npcId;
-
-		Appearance(double t, int[] equipment, int[] colors, boolean female, int npcId) {
-			this.t = t;
-			this.equipment = equipment;
-			this.colors = colors;
-			this.female = female;
-			this.npcId = npcId;
-		}
 
 		public double time() { return t; }
 	}

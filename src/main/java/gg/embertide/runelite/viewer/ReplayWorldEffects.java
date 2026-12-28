@@ -1,8 +1,10 @@
 package gg.embertide.runelite.viewer;
 
 import com.google.gson.*;
+import gg.embertide.runelite.viewer.Recording.*;
 import java.util.*;
-import lombok.RequiredArgsConstructor;
+import lombok.*;
+import static gg.embertide.runelite.viewer.ReplayJson.*;
 import static java.lang.Math.*;
 
 final class ReplayWorldEffects {
@@ -11,17 +13,6 @@ final class ReplayWorldEffects {
 	private final List<Event> events = new ArrayList<>();
 	private final Map<Integer, Event> stationary = new HashMap<>();
 	final List<List<Event>> slots = new ArrayList<>();
-
-	private static double number(JsonElement value) {
-		if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) return Double.NaN;
-		double n = value.getAsDouble();
-		return Double.isFinite(n) ? n : Double.NaN;
-	}
-
-	static int integer(JsonElement value, int max) {
-		double n = number(value);
-		return n >= 0 && n <= max && n == rint(n) ? (int) n : -1;
-	}
 
 	private static double optional(JsonObject p, String key) { return p.has(key) ? number(p.get(key)) : 0; }
 
@@ -33,8 +24,8 @@ final class ReplayWorldEffects {
 		if (spawn != null) for (int i = 0; i < spawn.size() && count < remaining; i++) {
 			JsonArray values = array(spawn.get(i));
 			if (values == null || values.size() != 7) continue;
-			int key = integer(values.get(0), Integer.MAX_VALUE), id = integer(values.get(1), 65535);
-			int plane = integer(values.get(4), 3), frame = integer(values.get(6), 65535);
+			int key = unsigned(values.get(0), Integer.MAX_VALUE), id = u16(values.get(1));
+			int plane = unsigned(values.get(4), 3), frame = u16(values.get(6));
 			double x = number(values.get(2)), y = number(values.get(3)), height = number(values.get(5));
 			double elapsed = ran != null && i < ran.size() ? number(ran.get(i)) : 0;
 			if (key < 1 || id < 0 || plane < 0 || frame < 0 || stationary.containsKey(key)
@@ -47,14 +38,14 @@ final class ReplayWorldEffects {
 			count++;
 		}
 		if (end != null) for (var key : end) {
-			var event = stationary.get(integer(key, Integer.MAX_VALUE));
+			var event = stationary.get(unsigned(key, Integer.MAX_VALUE));
 			if (event != null) event.end = min(event.end, time);
 		}
 		return count;
 	}
 
 	boolean projectile(double time, JsonObject p) {
-		int id = integer(p.get("graphic"), 65535);
+		int id = u16(p.get("graphic"));
 		double start = time + number(p.get("start_in")), end = time + number(p.get("end_in"));
 		double h0 = optional(p, "start_height"), h1 = optional(p, "end_height");
 		double slope = optional(p, "slope"), lead = optional(p, "start_pos");
@@ -68,11 +59,11 @@ final class ReplayWorldEffects {
 	}
 
 	private static Point endpoint(JsonElement actor, JsonElement tile) {
-		String id = actor != null && actor.isJsonPrimitive() && actor.getAsJsonPrimitive().isString() ? actor.getAsString() : null;
+		String id = text(actor) ? actor.getAsString() : null;
 		if (id != null && (id.isEmpty() || id.length() > 256)) id = null;
 		JsonArray point = array(tile);
 		if (point != null && point.size() == 3) {
-			int x = integer(point.get(0), 65535), y = integer(point.get(1), 65535), plane = integer(point.get(2), 3);
+			int x = u16(point.get(0)), y = u16(point.get(1)), plane = unsigned(point.get(2), 3);
 			if (x >= 0 && y >= 0 && plane >= 0) return new Point(id, x + .5, y + .5, plane);
 		}
 		return id == null ? null : new Point(id, 0, 0, -1);
@@ -103,21 +94,15 @@ final class ReplayWorldEffects {
 		}
 	}
 
+	@RequiredArgsConstructor
 	static final class Point {
 		final String actor;
 		final double x, y;
 		final int plane;
 
-		Point(String actor, double x, double y, int plane) {
-			this.actor = actor;
-			this.x = x;
-			this.y = y;
-			this.plane = plane;
-		}
-
-		Point at(Recording.Scene scene, CacheModels models, double time) {
-			Recording.Actor track = actor == null ? null : scene.actors.get(actor);
-			Recording.Sample pose = track == null ? null : track.sample(time);
+		Point at(Scene scene, CacheModels models, double time) {
+			var track = actor == null ? null : scene.actors.get(actor);
+			var pose = track == null ? null : track.sample(time);
 			if (pose == null) return this;
 			int npc = pose.npcId >= 0 ? pose.npcId : track.npcId;
 			double offset = npc < 0 || pose.precise ? 0 : (models.npcSize(npc) - 1)*.5;
@@ -125,30 +110,21 @@ final class ReplayWorldEffects {
 		}
 	}
 
-	static final class Event implements Recording.Timed {
-		final int id, frame;
-		final double start, elapsed, h0, h1, slope, lead;
-		final Point from, to;
+	@AllArgsConstructor
+	static final class Event implements Timed {
+		final int id;
+		final double start;
 		double end;
-
-		Event(int id, double start, double end, int frame, double elapsed,
-			Point from, double h0, Point to, double h1, double slope, double lead) {
-			this.id = id;
-			this.frame = frame;
-			this.start = start;
-			this.end = end;
-			this.elapsed = elapsed;
-			this.from = from;
-			this.to = to;
-			this.h0 = h0;
-			this.h1 = h1;
-			this.slope = slope;
-			this.lead = lead;
-		}
+		final int frame;
+		final double elapsed;
+		final Point from;
+		final double h0;
+		final Point to;
+		final double h1, slope, lead;
 
 		public double time() { return start; }
 
-		Place at(Recording.Scene scene, CacheModels models, int plane, double time) {
+		Place at(Scene scene, CacheModels models, int plane, double time) {
 			if (!(time >= start && time < end)) return null;
 			if (to == null) return from.plane == plane ? new Place(from.x, from.y, h0, 0, 0) : null;
 			Point a = from.at(scene, models, start), b = to.at(scene, models, time);
@@ -166,7 +142,7 @@ final class ReplayWorldEffects {
 		}
 	}
 
-	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
+	@RequiredArgsConstructor
 	static final class Place {
 		final double x, y, height;
 		final int yaw, pitch;

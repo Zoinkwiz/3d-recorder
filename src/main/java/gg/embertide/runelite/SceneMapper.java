@@ -22,7 +22,9 @@ public final class SceneMapper {
 	}
 
 	public static int[] objectCell(int worldX, int worldY, int plane, int localHeight) {
-		return new int[]{worldX, y(plane, localHeight) + 1, -worldY};
+		int[] cell = groundCell(worldX, worldY, plane, localHeight);
+		cell[1]++;
+		return cell;
 	}
 
 	public static String groundMaterial(short overlayId, short underlayId) {

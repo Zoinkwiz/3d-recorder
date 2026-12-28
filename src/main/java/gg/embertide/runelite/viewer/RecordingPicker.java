@@ -101,7 +101,6 @@ final class RecordingPicker extends JPanel {
 		if (delete != null) {
 			buttons.add(remove);
 			buttons.add(confirm);
-
 			buttons.add(keep);
 			keep.setVisible(false);
 			confirm.setVisible(false);
@@ -132,17 +131,15 @@ final class RecordingPicker extends JPanel {
 		confirm.addActionListener(e -> {
 			RecordingEntry target = pending;
 			if (target == null || target != list.getSelectedValue() || deleting || delete == null) return;
-			deleting = true;
-			for (Component c : List.of(search, type, list, toggle, watch, keep, confirm)) c.setEnabled(false);
+			setDeleting(true);
 			feedback.setText("Deleting local file…");
 			delete.apply(target).whenCompleteAsync((ignored, error) -> {
-				deleting = false;
-				for (Component c : List.of(search, type, list, toggle, watch, keep, confirm)) c.setEnabled(true);
+				setDeleting(false);
 				confirm(null);
 				if (error == null) {
 					int index = list.getSelectedIndex();
 					entries.remove(target);
-					filter(entries);
+					filter();
 					if (!results.isEmpty()) list.setSelectedIndex(Math.max(0, Math.min(index, results.size() - 1)));
 					feedback.setText("Local file deleted. Shared links are unchanged.");
 				} else {
@@ -163,12 +160,12 @@ final class RecordingPicker extends JPanel {
 			}
 		});
 		search.getDocument().addDocumentListener(new DocumentListener() {
-			@Override public void insertUpdate(DocumentEvent e) { filter(entries); }
-			@Override public void removeUpdate(DocumentEvent e) { filter(entries); }
-			@Override public void changedUpdate(DocumentEvent e) { filter(entries); }
+			@Override public void insertUpdate(DocumentEvent e) { filter(); }
+			@Override public void removeUpdate(DocumentEvent e) { filter(); }
+			@Override public void changedUpdate(DocumentEvent e) { filter(); }
 		});
-		type.addActionListener(e -> filter(entries));
-		filter(entries);
+		type.addActionListener(e -> filter());
+		filter();
 	}
 
 	boolean confirmDeletion(Filepath target) {
@@ -182,12 +179,14 @@ final class RecordingPicker extends JPanel {
 		return false;
 	}
 
+	private void setDeleting(boolean busy) {
+		deleting = busy;
+		for (Component c : List.of(search, type, list, toggle, watch, keep, confirm)) c.setEnabled(!busy);
+	}
+
 	private void confirm(RecordingEntry entry) {
 		pending = entry;
-		remove.setVisible(entry == null);
-		toggle.setVisible(entry == null);
-		watch.setVisible(entry == null);
-		cancel.setVisible(entry == null);
+		for (var button : List.of(remove, toggle, watch, cancel)) button.setVisible(entry == null);
 		confirm.setVisible(entry != null);
 		keep.setVisible(entry != null);
 		feedback.setText(entry == null ? " " : "Permanently delete the selected local file? Shared links stay active.");
@@ -200,16 +199,14 @@ final class RecordingPicker extends JPanel {
 		action.accept(selected.name, selected.title);
 	}
 
-	private void filter(List<RecordingEntry> entries) {
+	private void filter() {
 		var query = search.getText();
 		int kind = type.getSelectedIndex();
 		results.clear();
-		for (var entry : entries) {
-			if ((kind == 0 || (kind == 1) == entry.clip) && entry.matches(query)) results.addElement(entry);
-		}
 		long total = 0;
 		boolean incomplete = false;
 		for (var entry : entries) {
+			if ((kind == 0 || (kind == 1) == entry.clip) && entry.matches(query)) results.addElement(entry);
 			if (entry.bytes < 0) incomplete = true;
 			else total += entry.bytes;
 		}

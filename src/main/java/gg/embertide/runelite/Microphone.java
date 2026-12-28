@@ -4,9 +4,11 @@ import com.google.gson.JsonObject;
 import java.util.*;
 import java.util.function.LongSupplier;
 import javax.sound.sampled.*;
+import lombok.RequiredArgsConstructor;
 import static java.lang.Math.*;
 
 // A single input supplies timestamped PCM to every active capture.
+@RequiredArgsConstructor
 final class Microphone {
 	static final int RATE = 16_000;
 	static final int BYTES = 2*RATE/10;
@@ -16,25 +18,17 @@ final class Microphone {
 
 	enum Status { OFF, CONNECTING, OPENING, LISTENING, QUIET, RETRYING, UNAVAILABLE, DENIED }
 
+	@RequiredArgsConstructor
 	static final class Device {
 		final String id, name;
-
-		Device(String id, String name) {
-			this.id = id;
-			this.name = name;
-		}
 
 		@Override public String toString() { return name; }
 	}
 
+	@RequiredArgsConstructor
 	static final class Block {
 		final long start;
 		private final byte[] pcm;
-
-		Block(long start, byte[] pcm) {
-			this.start = start;
-			this.pcm = pcm;
-		}
 
 		int copyTo(byte[] destination, int offset) {
 			System.arraycopy(pcm, 0, destination, offset, pcm.length);
@@ -64,8 +58,8 @@ final class Microphone {
 		default Map<String, Input> devices() { return Map.of(); }
 		default String nameOf(TargetDataLine line) { return ""; }
 	}
-	private final Input input;
 	private final LongSupplier nanos;
+	private final Input input;
 	private final int stallPolls;
 	private final long retryMillis;
 	private final ArrayDeque<Block> ready = new ArrayDeque<>();
@@ -79,13 +73,6 @@ final class Microphone {
 	Microphone(LongSupplier nanos) { this(nanos, new MicrophoneInputs()); }
 
 	Microphone(LongSupplier nanos, Input input) { this(nanos, input, 300, 2_000); }
-
-	Microphone(LongSupplier nanos, Input input, int stallPolls, long retryMillis) {
-		this.nanos = nanos;
-		this.input = input;
-		this.stallPolls = stallPolls;
-		this.retryMillis = retryMillis;
-	}
 
 	boolean listening() {
 		Status current = status;

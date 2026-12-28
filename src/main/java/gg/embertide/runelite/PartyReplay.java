@@ -11,6 +11,7 @@ import net.runelite.client.party.*;
 import net.runelite.client.util.Filepath;
 import static gg.embertide.runelite.EmbertideReplayMessage.*;
 
+@RequiredArgsConstructor
 final class PartyReplay {
 	private static final long MIN_SYNC_MS = 200, PLAYING_SYNC_MS = 2_000, PAUSED_SYNC_MS = 6_000;
 	private static final long HOST_TIMEOUT_MS = 15_000;
@@ -18,7 +19,7 @@ final class PartyReplay {
 
 	enum Stage { IDLE, UPLOADING, HOST, INVITED, WAITING, SOLO, FOLLOWING, NOTICE }
 
-	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
+	@RequiredArgsConstructor
 	static final class View {
 		final Stage stage;
 		final String text;
@@ -78,18 +79,6 @@ final class PartyReplay {
 	private volatile boolean closed;
 	private volatile View view = new View(Stage.IDLE, "");
 	private volatile Audience audience;
-
-	PartyReplay(PartyService party, Viewer viewer, PartyMedia media, Executor network, Executor client,
-		Consumer<String> toast, BiConsumer<String, String> chat, LongSupplier millis) {
-		this.party = party;
-		this.viewer = viewer;
-		this.media = media;
-		this.network = network;
-		this.client = client;
-		this.toast = toast;
-		this.chat = chat;
-		this.millis = millis;
-	}
 
 	View view() { return view; }
 	Audience audience() { return audience; }

@@ -11,6 +11,7 @@ import java.util.zip.*;
 import lombok.RequiredArgsConstructor;
 
 // One checkpoint of shared rolling history. Evict whole checkpoints so a clip can rebuild its scene.
+@RequiredArgsConstructor
 final class ClipHistory implements Recorder {
 	static final int BATCH = 64, MAX_PENDING = 2048;
 	private final Gson gson;
@@ -18,7 +19,7 @@ final class ClipHistory implements Recorder {
 	private final Consumer<JsonObject> watch;
 	private final AtomicInteger pending;
 	private final List<CompletableFuture<Block>> blocks = new ArrayList<>();
-	private List<JsonObject> fresh = new ArrayList<>();
+	private List<JsonObject> fresh = new ArrayList<>(BATCH);
 	JsonObject header;
 	int count, samples, cells;
 	final List<Reset> resets = new ArrayList<>();
@@ -26,18 +27,11 @@ final class ClipHistory implements Recorder {
 	volatile long bytes, plain;
 	private boolean closed;
 
-	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
+	@RequiredArgsConstructor
 	static final class Reset {
 		final int index;
 		final double time;
 		final JsonObject scene;
-	}
-
-	ClipHistory(Gson gson, Executor worker, Consumer<JsonObject> watch, AtomicInteger pending) {
-		this.gson = gson;
-		this.worker = worker;
-		this.watch = watch;
-		this.pending = pending;
 	}
 
 	@Override
@@ -76,7 +70,7 @@ final class ClipHistory implements Recorder {
 	private void flush() {
 		if (fresh.isEmpty()) return;
 		var batch = fresh;
-		fresh = new ArrayList<>();
+		fresh = new ArrayList<>(BATCH);
 		pending.addAndGet(batch.size());
 		try {
 			blocks.add(CompletableFuture.supplyAsync(() -> Block.pack(gson, batch), worker)
@@ -104,8 +98,6 @@ final class ClipHistory implements Recorder {
 		return CompletableFuture.completedFuture(null);
 	}
 
-	@Override public CompletableFuture<Void> openStudio() { return CompletableFuture.completedFuture(null); }
-
 	static final class Block {
 		private final byte[] data;
 		private final int plain;
@@ -118,11 +110,7 @@ final class ClipHistory implements Recorder {
 			int plain = 0;
 			try (DeflaterOutputStream out = new DeflaterOutputStream(bytes, fast, 8192)) {
 				var writer = new RowWriter();
-				for (var row : batch) {
-					byte[] line = writer.line(gson, row);
-					plain += line.length;
-					out.write(line);
-				}
+				for (var row : batch) plain += writer.writeLine(gson, row, out);
 			} catch (IOException e) { throw new IllegalStateException(e); } finally { fast.end(); }
 			return new Block(bytes.toByteArray(), plain);
 		}

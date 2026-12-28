@@ -19,18 +19,20 @@ final class RecordingLight extends Overlay {
 
 	@Override
 	public Dimension render(Graphics2D g) {
-		if (!shown.getAsBoolean()) return null;
+		return shown.getAsBoolean() ? draw(g, label.get(), RED) : null;
+	}
+
+	static Dimension draw(Graphics2D g, String text, Color dotColor) {
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		g.setFont(FontManager.getRunescapeSmallFont());
 		var metrics = g.getFontMetrics();
-		var text = label.get();
 		int dot = 8;
 		int height = Math.max(dot, metrics.getAscent()) + 4;
 		int textX = dot + 5;
 		int width = textX + metrics.stringWidth(text) + 2;
 		g.setColor(new Color(0, 0, 0, 140));
 		g.fillRoundRect(0, 0, width + 4, height, 6, 6);
-		g.setColor(RED);
+		g.setColor(dotColor);
 		g.fillOval(3, (height - dot)/2, dot, dot);
 		int baseline = (height + metrics.getAscent())/2 - 1;
 		g.setColor(Color.BLACK);

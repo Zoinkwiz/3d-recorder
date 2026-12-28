@@ -10,6 +10,7 @@ import net.runelite.api.WorldView;
 import static java.lang.Math.*;
 
 // Assemble immutable checkpoints on the worker. The client thread keeps capturing.
+@RequiredArgsConstructor
 final class LongClips {
 	static final long SECOND = 1_000_000_000L;
 	static final long MAX_PACKED = 48L << 20;
@@ -46,13 +47,13 @@ final class LongClips {
 	private boolean rediscover;
 	private int before, after, available;
 
-	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
+	@RequiredArgsConstructor
 	private static final class Minute {
 		final long from;
 		final ClipHistory history;
 	}
 
-	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
+	@RequiredArgsConstructor
 	private static final class Hop {
 		final long from, to;
 	}
@@ -74,18 +75,6 @@ final class LongClips {
 		}
 
 		long limit() { return min(from + MAX_DURATION, at + MAX_TAIL); }
-	}
-
-	LongClips(Gson gson, Executor worker, Executor assembler, ClipBuffers.Factory factory, Function<String, Recorder> files,
-		Consumer<JsonObject> watch, ClipBuffers.Completed completed, List<CompletableFuture<Void>> writing) {
-		this.gson = gson;
-		this.worker = worker;
-		this.assembler = assembler;
-		this.writing = writing;
-		this.factory = factory;
-		this.files = files;
-		this.watch = watch;
-		this.completed = completed;
 	}
 
 	boolean running() { return capture != null && capture.opened(); }

@@ -17,7 +17,7 @@ final class ReplayReview {
 
 	void hit(Scene scene, JsonObject payload, double time) {
 		var target = payload.get("target");
-		if (hits >= 200_000 || target == null || !target.isJsonPrimitive() || !target.getAsJsonPrimitive().isString()) return;
+		if (hits >= 200_000 || !ReplayJson.text(target)) return;
 		var id = target.getAsString();
 		if (id.isEmpty() || id.length() > 256) return;
 		var hit = ReplayHit.read(time, payload);

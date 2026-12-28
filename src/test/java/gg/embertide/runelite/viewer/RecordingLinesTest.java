@@ -1,9 +1,9 @@
 package gg.embertide.runelite.viewer;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.StringReader;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.Random;
+import java.util.zip.GZIPOutputStream;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
@@ -12,6 +12,34 @@ public class RecordingLinesTest
 	private RecordingReader.Lines rows(String value)
 	{
 		return new RecordingReader.Lines(new BufferedReader(new StringReader(value)));
+	}
+
+	private static String header(String json, boolean gzip) throws IOException
+	{
+		var bytes = new ByteArrayOutputStream();
+		try (OutputStream stream = gzip ? new GZIPOutputStream(bytes) : bytes)
+		{
+			stream.write(json.getBytes(StandardCharsets.UTF_8));
+		}
+		try (var input = new BufferedInputStream(new ByteArrayInputStream(bytes.toByteArray()));
+			var rows = RecordingRows.open(input, 1024))
+		{
+			return rows.header().get("title").getAsString();
+		}
+	}
+
+	@Test
+	public void headerBudgetCountsCharactersAndStopsAtTheFirstLine() throws IOException
+	{
+		String title = "漢".repeat(32768 - "{'title':''}".length());
+		String row = "{'title':'" + title + "'}";
+		for (boolean gzip : new boolean[]{false, true})
+		{
+			assertEquals(title, header(row + "\ninvalid", gzip));
+			assertEquals(title, header(row, gzip));
+			assertThrows(IOException.class, () -> header(row + " ", gzip));
+			assertThrows(IOException.class, () -> header("", gzip));
+		}
 	}
 
 	@Test

@@ -1,6 +1,7 @@
 package gg.embertide.runelite.viewer;
 
 import com.google.gson.*;
+import gg.embertide.runelite.MccrFileRecorder;
 import gg.embertide.runelite.RowTypes;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -22,25 +23,29 @@ public final class PartyClip {
 
 	public static byte[] scene(InputStream file) throws IOException {
 		var out = new ByteArrayOutputStream();
-		try (BufferedReader in = new BufferedReader(new InputStreamReader(
-			new RecordingReader.LimitedInput(new GZIPInputStream(file, 16384)), StandardCharsets.UTF_8));
+		try (var rows = new RecordingRows(new GZIPInputStream(file, 16384));
 			var zip = new GZIPOutputStream(out)) {
-			int count = 0;
+			long expanded = 0;
+			MotionReader motion = null;
 			double time = 0, written = 0;
-			var parser = new JsonParser();
-			var lines = new RecordingReader.Lines(in);
-			for (String line; (line = lines.next()) != null; ) {
-				if (Thread.currentThread().isInterrupted() || ++count > 250_000 || out.size() > MAX_BYTES) {
-					throw new IOException("Party clip exceeds the replay budget.");
-				}
-				RecordingReader.depth(line);
-				var row = parser.parse(line).getAsJsonObject();
+			boolean header = true;
+			for (JsonObject row; (row = rows.next(null)) != null; ) {
+				if (out.size() > MAX_BYTES) throw new IOException("Party clip exceeds the replay budget.");
 				var type = row.get("type").getAsString();
 				JsonObject clean;
-				if (count == 1) {
+				if (header) {
+					header = false;
 					if (!RowTypes.HEADER.equals(type)) throw new IOException("Missing recording header.");
 					clean = fields(row, "type", "format", "game");
-					if (row.has("osrs")) clean.add("osrs", fields(row.getAsJsonObject("osrs"), "cache_revision", "motion_xy", "instance"));
+					if (row.has("osrs")) {
+						var osrs = fields(row.getAsJsonObject("osrs"), "cache_revision", "motion_xy", "instance");
+						if (new JsonPrimitive(MccrFileRecorder.BINARY_MOTION).equals(osrs.get("motion_xy"))) {
+							// Party peers may predate the binary codec. Send absolute tile coordinates.
+							osrs.remove("motion_xy");
+							motion = new MotionReader();
+						}
+						clean.add("osrs", osrs);
+					}
 					if (row.has("spatial")) clean.add("spatial", fields(row.getAsJsonObject("spatial"), "dimension"));
 				} else {
 					if (row.has("elapsed_s")) time = row.get("elapsed_s").getAsDouble();
@@ -50,15 +55,17 @@ public final class PartyClip {
 					written = time;
 					if (RowTypes.PRESENCE.equals(type) && row.has("payload")) {
 						clean.add("payload", fields(row.getAsJsonObject("payload"), "npc_id", "shown_npc_id"));
+					} else if (motion != null && RowTypes.MOTION.equals(type) && row.has("payload")) {
+						expand(motion, row.getAsJsonObject("payload"));
 					}
 				}
-				write(zip, clean);
+				expanded += write(zip, clean, RecordingReader.MAX_BYTES - expanded);
 			}
 			if (time > written) {
 				var end = new JsonObject();
 				end.addProperty("type", "mccr.capture_end");
 				end.addProperty("elapsed_s", time);
-				write(zip, end);
+				write(zip, end, RecordingReader.MAX_BYTES - expanded);
 			}
 		}
 		if (out.size() > MAX_BYTES) throw new IOException("Party clip exceeds 32 MiB.");
@@ -71,8 +78,31 @@ public final class PartyClip {
 		return result;
 	}
 
-	private static void write(GZIPOutputStream zip, JsonObject row) throws IOException {
-		zip.write(row.toString().getBytes(StandardCharsets.UTF_8));
+	private static void expand(MotionReader motion, JsonObject payload) throws IOException {
+		var samples = payload.get("samples");
+		if (samples == null) return;
+		if (samples.isJsonArray()) {
+			for (var sample : samples.getAsJsonArray()) {
+				var a = sample.getAsJsonArray();
+				if (a.size() < 8) throw new IOException("Short motion sample.");
+				long[] xy = motion.coordinates(a.get(0).getAsString(), a.get(1).getAsDouble(), a.get(2).getAsDouble());
+				a.set(1, new JsonPrimitive(xy[0]/1000.0));
+				a.set(2, new JsonPrimitive(xy[1]/1000.0));
+			}
+			return;
+		}
+		var plain = new JsonArray();
+		motion.decode(samples, MotionReader.array(plain));
+		payload.add("samples", plain);
+	}
+
+	private static int write(GZIPOutputStream zip, JsonObject row, long remaining) throws IOException {
+		byte[] bytes = row.toString().getBytes(StandardCharsets.UTF_8);
+		if (bytes.length > RecordingReader.MAX_LINE || bytes.length + 1 > remaining) {
+			throw new IOException("Party clip exceeds the replay budget.");
+		}
+		zip.write(bytes);
 		zip.write('\n');
+		return bytes.length + 1;
 	}
 }

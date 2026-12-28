@@ -1,18 +1,12 @@
 package gg.embertide.runelite.viewer;
 
+import lombok.RequiredArgsConstructor;
 import static java.lang.Math.*;
 
+@RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
 final class ReplayCamera {
 	static final ReplayCamera HOME = new ReplayCamera(0, 290, 2300, 0, 0);
 	final float yaw, pitch, distance, x, y;
-
-	private ReplayCamera(float yaw, float pitch, float distance, float x, float y) {
-		this.yaw = yaw;
-		this.pitch = pitch;
-		this.distance = distance;
-		this.x = x;
-		this.y = y;
-	}
 
 	ReplayCamera drag(float dx, float dy, boolean pan) {
 		if (!pan) return new ReplayCamera((yaw - dx*3) % 2048, clamp(pitch + dy*2, 64, 500), distance, x, y);

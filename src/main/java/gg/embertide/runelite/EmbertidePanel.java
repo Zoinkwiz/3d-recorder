@@ -1,5 +1,7 @@
 package gg.embertide.runelite;
 
+import gg.embertide.runelite.ClipLinks.*;
+import gg.embertide.runelite.EmbertidePlugin.*;
 import java.awt.*;
 import java.awt.Font;
 import java.text.DateFormat;
@@ -12,6 +14,10 @@ import net.runelite.client.config.Keybind;
 import net.runelite.client.ui.*;
 import net.runelite.client.ui.components.materialtabs.*;
 import net.runelite.client.util.*;
+import static java.awt.BorderLayout.*;
+import static javax.swing.BorderFactory.createEmptyBorder;
+import static gg.embertide.runelite.ClipLinks.Kind.*;
+import static javax.swing.Box.createVerticalStrut;
 import static net.runelite.client.ui.ColorScheme.*;
 
 public final class EmbertidePanel extends PluginPanel {
@@ -39,17 +45,16 @@ public final class EmbertidePanel extends PluginPanel {
 	private final JTextArea microphoneReminder = text("Record microphone is on. Buffering keeps it listening while you play.");
 	private static final int PREVIEW_COUNT = 3;
 	private boolean allParts, allClips, allRecent;
-	private List<EmbertidePlugin.SavedFile> recentClips = List.of();
-	private Set<EmbertidePlugin.SavedFile> clearable = Set.of();
+	private List<SavedFile> recentClips = List.of();
+	private Set<SavedFile> clearable = Set.of();
 	private boolean hasClearedClips;
-	private EmbertidePlugin.SavedFile pin;
+	private SavedFile pin;
 	private final JButton retry = new JButton("Retry saving");
 	private final JButton discard = new JButton("Discard unsaved recording");
 	private final Timer refresh;
 	private final MaterialTabGroup tabs;
-	private final MaterialTab recordTab;
-	private final MaterialTab watchTab;
-	private final JPanel actions = new JPanel(new GridLayout(0, 1, 0, 6));
+	private final MaterialTab recordTab, watchTab;
+	private final JPanel actions = transparent(new GridLayout(0, 1, 0, 6));
 	private Boolean recoverShown;
 	private String drawn = "";
 	private final EmbertidePlugin plugin;
@@ -57,23 +62,23 @@ public final class EmbertidePanel extends PluginPanel {
 	EmbertidePanel(EmbertidePlugin plugin) {
 		this.plugin = plugin;
 		setLayout(new BorderLayout(0, 8));
-		setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+		setBorder(createEmptyBorder(10, 10, 10, 10));
 		setBackground(DARK_GRAY_COLOR);
 
-		JPanel top = column();
+		var top = column();
 		headline.setFont(headline.getFont().deriveFont(Font.BOLD));
 		toggle.addActionListener(e -> plugin.toggleRecording());
 		top.add(ends(headline, toggle));
-		status.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+		status.setBorder(createEmptyBorder(6, 0, 0, 0));
 		top.add(status);
-		top.add(Box.createVerticalStrut(8));
+		top.add(createVerticalStrut(8));
 		manualBuffer.setAlignmentX(LEFT_ALIGNMENT);
 		manualBuffer.setOpaque(false);
 		manualBuffer.setToolTipText("<html>Keep recent play ready for Save clip<br>and its hotkey. Includes your mic if on.</html>");
 		manualBuffer.addActionListener(e -> plugin.setManualBuffer(manualBuffer.isSelected()));
 		top.add(manualBuffer);
 		microphoneReminder.setForeground(new Color(0xFFC366));
-		microphoneReminder.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
+		microphoneReminder.setBorder(createEmptyBorder(0, 0, 6, 0));
 		top.add(microphoneReminder);
 		clip.setHorizontalAlignment(JButton.CENTER);
 		clip.setAlignmentX(LEFT_ALIGNMENT);
@@ -86,44 +91,31 @@ public final class EmbertidePanel extends PluginPanel {
 		for (var label : List.of(timing, history)) {
 			label.setAlignmentX(LEFT_ALIGNMENT);
 			label.setForeground(LIGHT_GRAY_COLOR);
-			label.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-			label.setMaximumSize(new Dimension(Integer.MAX_VALUE, label.getPreferredSize().height));
-			top.add(label);
+			label.setBorder(createEmptyBorder(4, 0, 0, 0));
+			top.add(fitHeight(label));
 		}
 		audio = new RecordingAudioPanel(plugin);
 		top.add(audio);
-		var record = new JPanel(new BorderLayout(0, 8));
-		record.setOpaque(false);
-		record.add(top, BorderLayout.NORTH);
+		var record = transparent(new BorderLayout(0, 8));
+		record.add(top, NORTH);
 
-		JPanel middle = column();
-		choice.setBorder(BorderFactory.createEmptyBorder(4, 0, 8, 0));
-		var ask = new JLabel("Record every time you log in?");
-		ask.setFont(ask.getFont().deriveFont(Font.BOLD));
-		ask.setForeground(LIGHT_GRAY_COLOR);
-		ask.setAlignmentX(LEFT_ALIGNMENT);
-		choice.add(ask);
-		var answers = new JPanel(new GridLayout(0, 1, 0, 4));
-		answers.setOpaque(false);
-		answers.setAlignmentX(LEFT_ALIGNMENT);
-		answers.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
-		var always = new JButton("Every time I log in");
-		always.addActionListener(e -> plugin.chooseRecordOnLogin(true));
-		var byHand = new JButton("Only when I press Start");
-		byHand.addActionListener(e -> plugin.chooseRecordOnLogin(false));
-		answers.add(always);
-		answers.add(byHand);
+		var middle = column();
+		choice.setBorder(createEmptyBorder(4, 0, 8, 0));
+		choice.add(sectionLabel("Record every time you log in?"));
+		var answers = answers();
+		answers.setBorder(createEmptyBorder(4, 0, 4, 0));
+		answers.add(button("Every time I log in", () -> plugin.chooseRecordOnLogin(true)));
+		answers.add(button("Only when I press Start", () -> plugin.chooseRecordOnLogin(false)));
 		choice.add(answers);
 		choice.add(text("You can change this later in the plugin's settings, under Record when you log in."));
 		choice.setVisible(false);
 		middle.add(choice);
-		middle.add(Box.createVerticalStrut(10));
+		middle.add(createVerticalStrut(10));
 		middle.add(files);
 		middle.add(Box.createVerticalGlue());
-		record.add(middle, BorderLayout.CENTER);
+		record.add(middle, CENTER);
 
-		actions.setOpaque(false);
-		JButton folder = link("Folder path", this::folderDialog);
+		var folder = link("Folder path", this::folderDialog);
 		folder.setToolTipText("View or change where new recordings and clips are saved.");
 		retry.addActionListener(e -> plugin.retrySave());
 		discard.addActionListener(e -> {
@@ -134,7 +126,7 @@ public final class EmbertidePanel extends PluginPanel {
 			}
 		});
 		showRecover(false);
-		JPanel foot = column();
+		var foot = column();
 		foot.add(actions);
 		accountText.setForeground(LIGHT_GRAY_COLOR);
 		accountAction = link("Connect", () -> {
@@ -146,43 +138,39 @@ public final class EmbertidePanel extends PluginPanel {
 			drawn = "";
 			render();
 		})));
-		record.add(foot, BorderLayout.SOUTH);
+		record.add(foot, SOUTH);
 
-		var display = new JPanel(new BorderLayout());
-		display.setOpaque(false);
+		var display = transparent(new BorderLayout());
 		tabs = new MaterialTabGroup(display);
 		tabs.setLayout(new GridLayout(1, 2));
 		recordTab = new MaterialTab("Record", tabs, record);
-		var watch = new JPanel(new BorderLayout(0, 10));
-		watch.setOpaque(false);
-		watch.add(plugin.viewer().panel(), BorderLayout.NORTH);
-		watch.add(recent, BorderLayout.CENTER);
+		var watch = transparent(new BorderLayout(0, 10));
+		watch.add(plugin.viewer().panel(), NORTH);
+		watch.add(recent, CENTER);
 		watchTab = new MaterialTab("Watch", tabs, watch);
 		tabs.addTab(recordTab);
 		tabs.addTab(watchTab);
 		tabs.select(recordTab);
-		var header = new JPanel(new BorderLayout(0, 6));
-		header.setOpaque(false);
-		header.add(tabs, BorderLayout.NORTH);
+		var header = transparent(new BorderLayout(0, 6));
+		header.add(tabs, NORTH);
 		partyCard.setLayout(new BoxLayout(partyCard, BoxLayout.Y_AXIS));
 		partyCard.setBackground(DARKER_GRAY_COLOR);
-		partyCard.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+		partyCard.setBorder(createEmptyBorder(8, 8, 8, 8));
 		partyCard.setVisible(false);
-		header.add(partyCard, BorderLayout.CENTER);
-		add(header, BorderLayout.NORTH);
-		add(display, BorderLayout.CENTER);
-		JButton studio = link("Open Studio", () -> LinkBrowser.browse(MccrFileRecorder.STUDIO_URL));
+		header.add(partyCard, CENTER);
+		add(header, NORTH);
+		add(display, CENTER);
+		var studio = link("Open Studio", () -> LinkBrowser.browse(MccrFileRecorder.STUDIO_URL));
 		studio.setToolTipText("Opens Studio in your browser. Drag a recording into it.");
-		JButton discord = link("Discord", () -> LinkBrowser.browse(DISCORD_URL));
+		var discord = link("Discord", () -> LinkBrowser.browse(DISCORD_URL));
 		discord.setToolTipText("Join the Embertide Discord for questions, bugs and sharing clips.");
-		var footer = new JPanel(new BorderLayout(4, 0));
-		footer.setOpaque(false);
+		var footer = transparent(new BorderLayout(4, 0));
 		footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, MEDIUM_GRAY_COLOR));
-		footer.add(folder, BorderLayout.WEST);
-		footer.add(studio, BorderLayout.CENTER);
-		footer.add(discord, BorderLayout.EAST);
+		footer.add(folder, WEST);
+		footer.add(studio, CENTER);
+		footer.add(discord, EAST);
 		for (var action : List.of(folder, studio, discord)) action.setForeground(LIGHT_GRAY_COLOR);
-		add(footer, BorderLayout.SOUTH);
+		add(footer, SOUTH);
 
 		refresh = new Timer(500, e -> render());
 		refresh.setInitialDelay(0);
@@ -190,7 +178,7 @@ public final class EmbertidePanel extends PluginPanel {
 	}
 
 	private void folderDialog() {
-		Filepath current = plugin.recordingFolder();
+		var current = plugin.recordingFolder();
 		if (current == null) {
 			JOptionPane.showMessageDialog(this, "The recording folder is not ready yet.");
 			return;
@@ -264,7 +252,7 @@ public final class EmbertidePanel extends PluginPanel {
 		status.setVisible(!state.text.isEmpty());
 		showRecover(plugin.canRecover());
 		drawAccount(state);
-		ClipWebhooks routes = plugin.webhooks();
+		var routes = plugin.webhooks();
 		int count = routes == null ? 0 : routes.routes().size();
 		webhookStatus.setText(count == 0 ? "Off" : count + (count == 1 ? " destination" : " destinations"));
 		webhookStatus.setForeground(count == 0 ? LIGHT_GRAY_COLOR : BRAND_ORANGE);
@@ -272,7 +260,7 @@ public final class EmbertidePanel extends PluginPanel {
 	}
 
 	private void drawParty() {
-		PartyReplay replay = plugin.partyReplay();
+		var replay = plugin.partyReplay();
 		PartyReplay.View state = replay == null ? null : replay.view();
 		if (state == partyView) return;
 		partyView = state;
@@ -283,7 +271,7 @@ public final class EmbertidePanel extends PluginPanel {
 		if (visible) {
 			partyCard.add(heading("Party replay"));
 			partyCard.add(words(state.text, LIGHT_GRAY_COLOR));
-			partyCard.add(Box.createVerticalStrut(6));
+			partyCard.add(createVerticalStrut(6));
 			String stop = "Dismiss";
 			switch (state.stage) {
 				case INVITED:
@@ -310,30 +298,28 @@ public final class EmbertidePanel extends PluginPanel {
 			}
 			partyCard.add(link(stop, () -> plugin.partyAction(state, null)));
 		}
-		partyCard.revalidate();
-		partyCard.repaint();
+		refresh(partyCard);
 	}
 
 	private void partyButton(String label, Runnable action) {
-		var button = new JButton(label);
+		var button = button(label, action);
 		button.setAlignmentX(LEFT_ALIGNMENT);
-		button.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, 26));
-		button.addActionListener(e -> action.run());
+		button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
 		partyCard.add(button);
-		partyCard.add(Box.createVerticalStrut(4));
+		partyCard.add(createVerticalStrut(4));
 	}
 
-	private void drawFiles(EmbertidePlugin.PanelState panel) {
-		PartyReplay party = plugin.partyReplay();
+	private void drawFiles(PanelState panel) {
+		var party = plugin.partyReplay();
 		if (confirming != null && (party == null || party.audience() != confirmed)) confirming = null;
 		long now = System.currentTimeMillis();
 		var key = new StringBuilder().append(allParts).append(allClips);
 		for (var file : panel.saved) key.append('|').append(file.name);
-		Set<EmbertidePlugin.SavedFile> removable = new LinkedHashSet<>();
+		Set<SavedFile> removable = new LinkedHashSet<>();
 		for (var file : panel.clips) {
 			if (file == panel.pin) continue;
 			var state = plugin.linkState(file.name);
-			if (file.name.equals(deleting) && state.kind != ClipLinks.Kind.READY) deleting = null;
+			if (file.name.equals(deleting) && state.kind != READY) deleting = null;
 			if (!RecordingPin.matches(panel.pin, file) && !state.pending()
 				&& !file.name.equals(deleting) && !file.name.equals(confirming)) removable.add(file);
 			key.append("|c").append(file.name).append(':').append(linkWords(state, now)).append(state.screen)
@@ -351,7 +337,7 @@ public final class EmbertidePanel extends PluginPanel {
 		key.append("|d").append(deleting).append("|m").append(expanded);
 		for (var link : panel.linksOnly) {
 			var state = plugin.linkState(link.name);
-			if (link.name.equals(deleting) && (state.kind != ClipLinks.Kind.READY || link.ownerKey == null)) deleting = null;
+			if (link.name.equals(deleting) && (state.kind != READY || link.ownerKey == null)) deleting = null;
 			key.append("|link").append(link.name).append(':').append(linkWords(state, now))
 				.append(link.ownerKey != null).append(link.voiceIncluded);
 		}
@@ -367,24 +353,23 @@ public final class EmbertidePanel extends PluginPanel {
 		if (!panel.linksOnly.isEmpty()) files.add(heading("Shared links"));
 		for (int i = panel.linksOnly.size() - 1; i >= 0; i--) {
 			var link = panel.linksOnly.get(i);
-			var entry = new EmbertidePlugin.SavedFile(link.name, link.seconds, link.title);
-			JPanel card = column();
+			var entry = new SavedFile(link.name, link.seconds, link.title);
+			var card = column();
 			card.add(titleLine(entry));
 			var state = plugin.linkState(link.name);
-			if (state.kind == ClipLinks.Kind.READY) {
+			if (state.kind == READY) {
 				card.add(links(link("Copy link", () -> plugin.copyExistingLink(link.name, link.title)),
 					link("Open link", () -> plugin.openLink(link.name))));
 				if (link.voiceIncluded) card.add(words("Link includes voice", BRAND_ORANGE));
 				if (link.ownerKey != null) guestActions(card, entry);
-			} else if (state.kind == ClipLinks.Kind.EXPIRED) {
+			} else if (state.kind == EXPIRED) {
 				card.add(link("Check link", () -> plugin.copyExistingLink(link.name, link.title)));
 			}
 			card.add(new JLabel(linkWords(state, now)));
 			files.add(fitHeight(card));
-			files.add(Box.createVerticalStrut(5));
+			files.add(createVerticalStrut(5));
 		}
-		files.revalidate();
-		files.repaint();
+		refresh(files);
 	}
 
 	private JPanel recentHeading() {
@@ -407,39 +392,44 @@ public final class EmbertidePanel extends PluginPanel {
 	}
 
 	private static JButton headingAction(String label, Runnable action) {
-		JButton button = link(label, action);
+		var button = link(label, action);
 		button.setFont(button.getFont().deriveFont(13f));
-		button.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
+		button.setBorder(createEmptyBorder(0, 0, 4, 0));
 		return button;
 	}
 
-	private void removeRecent(EmbertidePlugin.SavedFile file) {
+	private void removeRecent(SavedFile file) {
 		plugin.clearRecentClips(List.of(file));
 		if (file.name.equals(expanded)) expanded = null;
 		render();
 	}
 
-	private void addFiles(List<EmbertidePlugin.SavedFile> group, boolean all, Runnable toggle, long now) {
+	private void addFiles(List<SavedFile> group, boolean all, Runnable toggle, long now) {
 		if (group.isEmpty()) return;
 		int hidden = 0;
 		for (int i = group.size() - 1; i >= 0; i--) {
 			var file = group.get(i);
-			ClipLinks.State state = file.title == null || file == pin ? null : plugin.linkState(file.name);
+			State state = file.title == null || file == pin ? null : plugin.linkState(file.name);
 
 			if (!all && i < group.size() - PREVIEW_COUNT && !file.name.equals(confirming)
 				&& !file.name.equals(deleting) && !file.name.equals(expanded)
-				&& (state == null || state.kind == ClipLinks.Kind.NONE || state.kind == ClipLinks.Kind.READY || state.kind == ClipLinks.Kind.EXPIRED)) {
+				&& (state == null || state.kind == NONE || state.kind == READY || state.kind == EXPIRED)) {
 				hidden++;
 				continue;
 			}
 			files.add(clipCard(file, state, now));
-			files.add(Box.createVerticalStrut(5));
+			files.add(createVerticalStrut(5));
 		}
 		moreFiles(files, all, group.size(), hidden, () -> { toggle.run(); render(); });
 	}
 
 	private static void moreFiles(JPanel panel, boolean all, int size, int hidden, Runnable action) {
 		if (hidden > 0 || (all && size > PREVIEW_COUNT)) panel.add(link(all ? "Show fewer" : "Show " + hidden + " earlier", action));
+	}
+
+	private static void refresh(JPanel panel) {
+		panel.revalidate();
+		panel.repaint();
 	}
 
 	private void drawRecent() {
@@ -452,32 +442,31 @@ public final class EmbertidePanel extends PluginPanel {
 			var row = new JButton();
 			row.setLayout(new BorderLayout(6, 0));
 			row.setBackground(DARKER_GRAY_COLOR);
-			row.setBorder(BorderFactory.createEmptyBorder(12, 9, 12, 9));
+			row.setBorder(createEmptyBorder(12, 9, 12, 9));
 			row.setAlignmentX(LEFT_ALIGNMENT);
 			row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
 			row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 			row.getAccessibleContext().setAccessibleName("Watch " + file.title);
 			row.setToolTipText(file.title);
-			row.add(new JLabel(PanelIcon.PLAY), BorderLayout.WEST);
-			row.add(titleLine(file), BorderLayout.CENTER);
+			row.add(new JLabel(PanelIcon.PLAY), WEST);
+			row.add(titleLine(file), CENTER);
 			row.addActionListener(e -> watch(file));
 			if (clearable.contains(file)) {
-				JButton remove = link("", () -> removeRecent(file));
+				var remove = link("", () -> removeRecent(file));
 				remove.setIcon(PanelIcon.DISMISS);
 				remove.setForeground(LIGHT_GRAY_COLOR);
 				remove.setToolTipText("Remove from Recent clips. Keep the file and any link.");
 				remove.getAccessibleContext().setAccessibleName("Remove " + file.title + " from Recent clips");
 				recent.add(ends(row, remove));
 			} else recent.add(row);
-			recent.add(Box.createVerticalStrut(5));
+			recent.add(createVerticalStrut(5));
 		}
 		moreFiles(recent, allRecent, count, hidden, () -> { allRecent = !allRecent; drawRecent(); });
-		recent.revalidate();
-		recent.repaint();
+		refresh(recent);
 	}
 
 	static String partName(String file, String otherwise) {
-		java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(?:mic-)?osrs-\\d{8}-(\\d{2})(\\d{2})").matcher(file);
+		var m = java.util.regex.Pattern.compile("^(?:mic-)?osrs-\\d{8}-(\\d{2})(\\d{2})").matcher(file);
 		return m.find() ? "From " + m.group(1) + ":" + m.group(2) : otherwise;
 	}
 
@@ -486,33 +475,37 @@ public final class EmbertidePanel extends PluginPanel {
 		return String.format(Locale.ROOT, "%d:%02d", s/60, s % 60);
 	}
 
+	private static JLabel sectionLabel(String words) {
+		var label = new JLabel(words);
+		label.setFont(label.getFont().deriveFont(Font.BOLD));
+		label.setForeground(LIGHT_GRAY_COLOR);
+		label.setAlignmentX(LEFT_ALIGNMENT);
+		return label;
+	}
+
 	private static JPanel heading(String words) {
-		var heading = new JLabel(words);
-		heading.setFont(heading.getFont().deriveFont(Font.BOLD));
-		heading.setForeground(LIGHT_GRAY_COLOR);
-		heading.setAlignmentX(LEFT_ALIGNMENT);
-		heading.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
-		var row = new JPanel(new BorderLayout(8, 0));
-		row.setOpaque(false);
+		var heading = sectionLabel(words);
+		heading.setBorder(createEmptyBorder(0, 0, 4, 0));
+		var row = transparent(new BorderLayout(8, 0));
 		row.setAlignmentX(LEFT_ALIGNMENT);
-		row.add(heading, BorderLayout.WEST);
+		row.add(heading, WEST);
 		var rule = new JSeparator();
 		rule.setForeground(MEDIUM_GRAY_COLOR);
 		Box middle = Box.createVerticalBox();
-		middle.add(Box.createVerticalStrut(heading.getFontMetrics(heading.getFont()).getHeight()/2));
+		middle.add(createVerticalStrut(heading.getFontMetrics(heading.getFont()).getHeight()/2));
 		middle.add(rule);
-		row.add(middle, BorderLayout.CENTER);
+		row.add(middle, CENTER);
 		return fitHeight(row);
 	}
 
-	private void watch(EmbertidePlugin.SavedFile file) {
+	private void watch(SavedFile file) {
 		if (file.path == null) plugin.viewer().load(file.name, file.title);
 		else plugin.viewer().load(file.path, file.title);
 
 		tabs.select(watchTab);
 	}
 
-	private void drawAccount(EmbertidePlugin.PanelState state) {
+	private void drawAccount(PanelState state) {
 		String key = state.connected ? "connected " + state.usedBytes/10_000_000 + "/" + state.quotaBytes : state.connecting ? "connecting" : "guest";
 		if (key.equals(accountShown)) return;
 		accountShown = key;
@@ -536,7 +529,7 @@ public final class EmbertidePanel extends PluginPanel {
 
 	static String gigabytes(long bytes) { return String.format(Locale.ROOT, "%.1f", bytes/1_073_741_824.0); }
 
-	static String linkWords(ClipLinks.State state, long now) {
+	static String linkWords(State state, long now) {
 		switch (state.kind) {
 			case CHECKING: return "Checking clip…";
 			case ASKING: return "Confirm upload";
@@ -553,35 +546,33 @@ public final class EmbertidePanel extends PluginPanel {
 
 	private boolean canShareWithParty() { return partyView != null && partyView.stage == PartyReplay.Stage.IDLE; }
 
-	private void partyQuestion(JPanel card, EmbertidePlugin.SavedFile file) {
+	private void partyQuestion(JPanel card, SavedFile file) {
 		if (!canShareWithParty() || !file.name.equals(confirming)) return;
-		card.add(Box.createVerticalStrut(8));
+		card.add(createVerticalStrut(8));
 		var audience = confirmed;
 		if (audience == null || audience.peers.isEmpty()) {
 			card.add(words("Join a RuneLite party with another player first. Both of you need this plugin.", LIGHT_GRAY_COLOR));
-			card.add(Box.createVerticalStrut(4));
+			card.add(createVerticalStrut(4));
 		} else {
 			int count = audience.peers.size();
 			card.add(words("Invite " + count + (count == 1 ? " other member?" : " other members?")
 				+ " Upload a copy to embertide.gg without your interface, clicks or any chat. This service is separate from RuneLite and receives your IP address."
 				+ " When you stop, we ask Embertide to delete the copy. It expires in 7 days. Viewers can keep copies.", BRAND_ORANGE));
 			card.add(link("What does my party see?", () -> LinkBrowser.browse(EmbertideConfig.PARTY_GUIDE)));
-			card.add(Box.createVerticalStrut(6));
-			var send = new JButton("Send invitation");
-			send.setAlignmentX(LEFT_ALIGNMENT);
-			send.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, send.getPreferredSize().height));
-			send.addActionListener(e -> {
+			card.add(createVerticalStrut(6));
+			var send = button("Send invitation", () -> {
 				confirming = null;
 				plugin.shareParty(audience, file.name);
 				render();
 			});
-			card.add(send);
-			card.add(Box.createVerticalStrut(6));
+			send.setAlignmentX(LEFT_ALIGNMENT);
+			card.add(fitHeight(send));
+			card.add(createVerticalStrut(6));
 		}
 		card.add(link("Cancel", () -> { confirming = null; render(); }));
 	}
 
-	private JPanel titleLine(EmbertidePlugin.SavedFile file) {
+	private JPanel titleLine(SavedFile file) {
 		var title = new JLabel();
 		title.putClientProperty("html.disable", true);
 		title.setText(file.title != null ? file.title : partName(file.name, "Part"));
@@ -601,56 +592,54 @@ public final class EmbertidePanel extends PluginPanel {
 		return ends(title, ends(mic, length));
 	}
 
-	private JPanel clipCard(EmbertidePlugin.SavedFile file, ClipLinks.State state, long now) {
-		JPanel card = column();
+	private JPanel clipCard(SavedFile file, State state, long now) {
+		var card = column();
 		card.setOpaque(true);
 		card.setBackground(DARKER_GRAY_COLOR);
-		card.setBorder(BorderFactory.createEmptyBorder(7, 9, 7, 9));
-		JPanel title = titleLine(file);
+		card.setBorder(createEmptyBorder(7, 9, 7, 9));
+		var title = titleLine(file);
 		title.setToolTipText(file.title == null ? file.name : file.title);
 		card.add(title);
-		JButton open = link("Watch", () -> watch(file));
+		var open = link("Watch", () -> watch(file));
 		open.setToolTipText("Watch in a floating window.");
 
 		if (file == pin) {
-			JButton unpin = link("Unpin", () -> plugin.togglePin(file.name, file.title));
+			var unpin = link("Unpin", () -> plugin.togglePin(file.name, file.title));
 			unpin.setToolTipText("Remove the shortcut and keep the recording.");
 			card.add(ends(open, unpin));
 			return fitHeight(card);
 		}
-		boolean ready = state != null && state.kind == ClipLinks.Kind.READY;
-		boolean failed = state != null && state.kind == ClipLinks.Kind.FAILED;
+		Kind kind = state == null ? NONE : state.kind;
+		boolean ready = kind == READY, failed = kind == FAILED;
 		JButton primary = null;
-		if (ready) {
-			primary = link("Copy link", () -> plugin.copyExistingLink(file.name, file.title));
-		} else if (state != null && state.kind == ClipLinks.Kind.EXPIRED) {
-			primary = link("Check link", () -> plugin.copyExistingLink(file.name, file.title));
-			primary.setToolTipText("Check if the link still works and copy it if it does.");
-		} else if (state != null && state.kind == ClipLinks.Kind.UNAVAILABLE) {
-			primary = link("Upload again", () -> plugin.shareClip(file.name, file.title));
-			primary.setToolTipText("Upload a new copy and create a new link anyone can open.");
-		} else if (state != null && (failed || state.kind == ClipLinks.Kind.NONE)) {
-			primary = link(failed ? "Retry" : "Upload", () -> plugin.shareClip(file.name, file.title));
-			primary.setToolTipText(failed ? state.reason : "Upload this clip to embertide.gg and copy a link anyone can open.");
+		if (ready || kind == EXPIRED) {
+			primary = link(ready ? "Copy link" : "Check link", () -> plugin.copyExistingLink(file.name, file.title));
+			if (!ready) primary.setToolTipText("Check if the link still works and copy it if it does.");
+		} else if (state != null && !state.pending()) {
+			boolean again = kind == UNAVAILABLE;
+			primary = link(again ? "Upload again" : failed ? "Retry" : "Upload", () -> plugin.shareClip(file.name, file.title));
+			primary.setToolTipText(again ? "Upload a new copy and create a new link anyone can open."
+				: failed ? state.reason : "Upload this clip to embertide.gg and copy a link anyone can open.");
 		}
 		JButton more = null;
+		boolean showing = file.name.equals(expanded);
 		boolean canDelete = file.path != null && (state == null || !state.pending());
 		if ((ready || canShareWithParty() || clearable.contains(file) || canDelete)
 			&& !file.name.equals(confirming) && !file.name.equals(deleting)) {
 			more = link("", () -> { expanded = file.name.equals(expanded) ? null : file.name; render(); });
 			more.setIcon(PanelIcon.MORE);
-			more.setContentAreaFilled(file.name.equals(expanded));
-			more.setToolTipText(file.name.equals(expanded) ? "Hide actions" : "More actions");
+			more.setContentAreaFilled(showing);
+			more.setToolTipText(showing ? "Hide actions" : "More actions");
 			more.getAccessibleContext().setAccessibleName(more.getToolTipText());
 		}
 		card.add(ends(links(open, primary), more));
-		ClipWebhooks routes = plugin.webhooks();
+		var routes = plugin.webhooks();
 		int destinations = routes == null ? 0 : routes.destinations(file.delivery);
 		if (destinations > 0 && !ready) {
 			card.add(words("Uploading sends this link to " + destinations + (destinations == 1 ? " webhook." : " webhooks."),
 				BRAND_ORANGE));
 		}
-		if (state != null && state.kind != ClipLinks.Kind.NONE) {
+		if (kind != NONE) {
 			var meta = new JLabel(linkWords(state, now));
 			meta.setAlignmentX(LEFT_ALIGNMENT);
 			meta.setForeground(failed ? PROGRESS_ERROR_COLOR : LIGHT_GRAY_COLOR);
@@ -666,33 +655,32 @@ public final class EmbertidePanel extends PluginPanel {
 				card.add(words(state.voiceIncluded ? "Link includes voice" : "Link excludes voice",
 					state.voiceIncluded ? BRAND_ORANGE : LIGHT_GRAY_COLOR));
 			}
-			if (state.kind == ClipLinks.Kind.ASKING) card.add(question(file, state));
+			if (kind == ASKING) card.add(question(file, state));
 		}
-		if ((more != null && file.name.equals(expanded)) || file.name.equals(deleting)) {
+		if ((more != null && showing) || file.name.equals(deleting)) {
 			secondaryActions(card, file, ready, canDelete);
 		}
 		partyQuestion(card, file);
 		return fitHeight(card);
 	}
 
-	private void secondaryActions(JPanel card, EmbertidePlugin.SavedFile file, boolean ready, boolean canDelete) {
-		ClipLinks.Kept kept = ready ? plugin.keptLink(file.name) : null;
+	private void secondaryActions(JPanel card, SavedFile file, boolean ready, boolean canDelete) {
+		Kept kept = ready ? plugin.keptLink(file.name) : null;
 		boolean own = kept != null && kept.ownerKey != null;
-		card.add(Box.createVerticalStrut(4));
+		card.add(createVerticalStrut(4));
 		var rule = new JPanel(null);
 		rule.setBackground(MEDIUM_GRAY_COLOR);
 		rule.setPreferredSize(new Dimension(0, 1));
-		rule.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
 		rule.setAlignmentX(LEFT_ALIGNMENT);
-		card.add(rule);
-		card.add(Box.createVerticalStrut(4));
+		card.add(fitHeight(rule));
+		card.add(createVerticalStrut(4));
 		if (own && file.name.equals(deleting)) {
 			guestActions(card, file);
 			return;
 		}
 		if (canShareWithParty()) {
 			card.add(link("Share with party", () -> {
-				PartyReplay replay = plugin.partyReplay();
+				var replay = plugin.partyReplay();
 				if (replay == null) return;
 				expanded = null;
 				confirming = file.name;
@@ -704,96 +692,86 @@ public final class EmbertidePanel extends PluginPanel {
 			card.add(link("Open link", () -> { expanded = null; plugin.openLink(file.name); render(); }));
 		}
 		if (clearable.contains(file)) {
-			JButton remove = link("Remove from list", () -> removeRecent(file));
+			var remove = link("Remove from list", () -> removeRecent(file));
 			remove.setToolTipText("Hide this clip on both tabs. Keep the file and any link.");
 			card.add(remove);
 		}
 		if (canDelete) {
-			JButton delete = link("Delete local…", () -> {
+			var delete = warning("Delete local…", () -> {
 				expanded = null;
 				render();
 				plugin.viewer().choose(this, file.path);
 			});
-			delete.setForeground(PROGRESS_ERROR_COLOR);
 			delete.setToolTipText("<html>Review the file before deleting it.<br>Shared links stay active.</html>");
 			card.add(delete);
 		}
 		if (own) guestActions(card, file);
 	}
 
-	private void guestActions(JPanel card, EmbertidePlugin.SavedFile file) {
+	private void guestActions(JPanel card, SavedFile file) {
 		if (file.name.equals(deleting)) {
 			card.add(words("Delete this link for everyone? Local files stay on your computer.", Color.WHITE));
-			JButton remove = link("Delete link", () -> { deleting = null; plugin.deleteLink(file.name, file.title); render(); });
-			remove.setForeground(PROGRESS_ERROR_COLOR);
+			var remove = warning("Delete link", () -> { deleting = null; plugin.deleteLink(file.name, file.title); render(); });
 			card.add(links(remove, link("Keep", () -> { deleting = null; render(); })));
 		} else {
 			card.add(link("Save to account", () -> { expanded = null; plugin.saveToAccount(file.name); render(); }));
-			JButton remove = link("Delete link…", () -> { expanded = null; deleting = file.name; render(); });
-			remove.setForeground(PROGRESS_ERROR_COLOR);
-			card.add(remove);
+			card.add(warning("Delete link…", () -> { expanded = null; deleting = file.name; render(); }));
 		}
 	}
 
-	private JPanel question(EmbertidePlugin.SavedFile file, ClipLinks.State state) {
-		JPanel box = column();
-		box.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
+	private JPanel question(SavedFile file, State state) {
+		var box = column();
+		box.setBorder(createEmptyBorder(4, 0, 0, 0));
 		if (!plugin.uploadAgreed()) box.add(words(EmbertideConfig.UPLOAD_WARNING, BRAND_ORANGE));
 		box.add(sharingGuide());
-		box.add(Box.createVerticalStrut(6));
-		var microphone = new JCheckBox("Include microphone audio");
+		box.add(createVerticalStrut(6));
+		var microphone = option("Include microphone audio");
 		if (state.hasMicrophone) {
-			microphone.setOpaque(false);
-			microphone.setForeground(LIGHT_GRAY_COLOR);
 			microphone.setAlignmentX(LEFT_ALIGNMENT);
 			box.add(microphone);
 			box.add(words("For this upload only. Anyone with the link can hear your microphone if you include it.",
 				BRAND_ORANGE));
-			box.add(Box.createVerticalStrut(6));
+			box.add(createVerticalStrut(6));
 		}
-		var remember = new JCheckBox("Remember choice");
-		var buttons = new JPanel(new java.awt.GridLayout(0, 1, 0, 4));
-		buttons.setOpaque(false);
-		buttons.setAlignmentX(LEFT_ALIGNMENT);
-		if (state.screen == ClipLinks.Screen.ASK) {
+		var remember = option("Remember choice");
+		var buttons = answers();
+		boolean ask = state.screen == Screen.ASK;
+		java.util.function.Consumer<Boolean> answer = include ->
+			plugin.answerLink(file.name, file.title, include, ask && remember.isSelected(), microphone.isSelected());
+		if (ask) {
 			box.add(words("Include your game interface and clicks? This can show your inventory, worn items, "
 				+ "bank and chatbox. Recorded public chat stays in the scene either way.", LIGHT_GRAY_COLOR));
-			box.add(Box.createVerticalStrut(6));
-			var scene = new JButton(state.hasMicrophone ? "Upload without interface" : "Upload the scene only");
-			scene.addActionListener(e -> plugin.answerLink(file.name, file.title, false, remember.isSelected(), microphone.isSelected()));
-			var both = new JButton("Upload with my interface");
-			both.addActionListener(e -> plugin.answerLink(file.name, file.title, true, remember.isSelected(), microphone.isSelected()));
-			buttons.add(scene);
-			buttons.add(both);
+			box.add(createVerticalStrut(6));
+			buttons.add(button(state.hasMicrophone ? "Upload without interface" : "Upload the scene only", () -> answer.accept(false)));
+			buttons.add(button("Upload with my interface", () -> answer.accept(true)));
 		} else {
-			boolean include = state.screen == ClipLinks.Screen.INCLUDE;
+			boolean include = state.screen == Screen.INCLUDE;
 			box.add(words(include ? "This upload includes any recorded interface and clicks. Viewers may see your bank."
 				: "This upload excludes your interface and clicks. Recorded public chat stays in the scene.", LIGHT_GRAY_COLOR));
-			box.add(Box.createVerticalStrut(6));
-			var upload = new JButton("Upload and copy link");
-			upload.addActionListener(e -> plugin.answerLink(file.name, file.title, include, false, microphone.isSelected()));
-			buttons.add(upload);
+			box.add(createVerticalStrut(6));
+			buttons.add(button("Upload and copy link", () -> answer.accept(include)));
 		}
-		fitHeight(buttons);
-		box.add(buttons);
-		box.add(Box.createVerticalStrut(4));
-		var bottom = new JPanel(new BorderLayout());
-		bottom.setOpaque(false);
+		box.add(fitHeight(buttons));
+		box.add(createVerticalStrut(4));
+		var bottom = transparent(new BorderLayout());
 		bottom.setAlignmentX(LEFT_ALIGNMENT);
-		if (state.screen == ClipLinks.Screen.ASK) {
-			remember.setOpaque(false);
-			remember.setForeground(LIGHT_GRAY_COLOR);
+		if (ask) {
 			remember.setToolTipText("<html>Remember only the interface choice.<br>Change it under Always clip in the<br>plugin settings.</html>");
-			bottom.add(remember, BorderLayout.WEST);
+			bottom.add(remember, WEST);
 		}
-		bottom.add(link("Cancel", () -> plugin.answerLink(file.name, file.title, null, false, false)), BorderLayout.EAST);
-		fitHeight(bottom);
-		box.add(bottom);
-		box.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
+		bottom.add(link("Cancel", () -> plugin.answerLink(file.name, file.title, null, false, false)), EAST);
+		box.add(fitHeight(bottom));
+		return fitHeight(box);
+	}
+
+	private static JCheckBox option(String text) {
+		var box = new JCheckBox(text);
+		box.setOpaque(false);
+		box.setForeground(LIGHT_GRAY_COLOR);
 		return box;
 	}
 
-	private static JLabel words(String text, java.awt.Color colour) {
+	private static JLabel words(String text, Color colour) {
 		var words = new JLabel("<html><body style='width:155px'>" + text + "</body></html>");
 		if (colour != null) words.setForeground(colour);
 		words.setAlignmentX(LEFT_ALIGNMENT);
@@ -813,25 +791,37 @@ public final class EmbertidePanel extends PluginPanel {
 		return link("What gets shared?", () -> LinkBrowser.browse(EmbertideConfig.SHARING_GUIDE));
 	}
 
-	private static JPanel fitHeight(JPanel panel) {
-		panel.setMaximumSize(new java.awt.Dimension(Integer.MAX_VALUE, panel.getPreferredSize().height));
+	private static JPanel answers() {
+		var panel = transparent(new GridLayout(0, 1, 0, 4));
+		panel.setAlignmentX(LEFT_ALIGNMENT);
+		return panel;
+	}
+
+	private static JPanel transparent(LayoutManager layout) {
+		var panel = new JPanel(layout);
+		panel.setOpaque(false);
+		return panel;
+	}
+
+	static <T extends JComponent> T fitHeight(T panel) {
+		panel.setMaximumSize(new Dimension(Integer.MAX_VALUE, panel.getPreferredSize().height));
 		return panel;
 	}
 
 	private static JPanel ends(JComponent left, JComponent right) {
-		var line = new JPanel(new BorderLayout(6, 0));
-		line.setOpaque(false);
+		return fitHeight(row(left, right, 6));
+	}
+
+	static JPanel row(JComponent left, JComponent right, int gap) {
+		var line = transparent(new BorderLayout(gap, 0));
 		line.setAlignmentX(LEFT_ALIGNMENT);
-		line.add(left, BorderLayout.CENTER);
-		if (right != null) line.add(right, BorderLayout.EAST);
-		return fitHeight(line);
+		line.add(left, CENTER);
+		if (right != null) line.add(right, EAST);
+		return line;
 	}
 
 	private static JPanel links(JButton... links) {
-		var line = new JPanel();
-		line.setLayout(new BoxLayout(line, BoxLayout.X_AXIS));
-		line.setOpaque(false);
-		line.setAlignmentX(LEFT_ALIGNMENT);
+		var line = box(BoxLayout.X_AXIS);
 		for (var link : links) {
 			if (link == null) continue;
 			if (line.getComponentCount() > 0) line.add(Box.createHorizontalStrut(15));
@@ -840,23 +830,35 @@ public final class EmbertidePanel extends PluginPanel {
 		return fitHeight(line);
 	}
 
-	private static JPanel column() {
-		var panel = new JPanel();
-		panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-		panel.setOpaque(false);
+	static JPanel column() { return box(BoxLayout.Y_AXIS); }
+
+	private static JPanel box(int axis) {
+		var panel = transparent(null);
+		panel.setLayout(new BoxLayout(panel, axis));
 		panel.setAlignmentX(LEFT_ALIGNMENT);
 		return panel;
 	}
 
+	private static JButton button(String label, Runnable action) {
+		var button = new JButton(label);
+		button.addActionListener(e -> action.run());
+		return button;
+	}
+
+	private static JButton warning(String label, Runnable action) {
+		var button = link(label, action);
+		button.setForeground(PROGRESS_ERROR_COLOR);
+		return button;
+	}
+
 	private static JButton link(String label, Runnable action) {
-		var link = new JButton(label);
+		var link = button(label, action);
 		link.setForeground(BRAND_ORANGE);
 		link.setContentAreaFilled(false);
 		link.setOpaque(false);
-		link.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+		link.setBorder(createEmptyBorder(2, 0, 2, 0));
 		link.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 		link.setAlignmentX(LEFT_ALIGNMENT);
-		link.addActionListener(e -> action.run());
 		return link;
 	}
 
@@ -880,7 +882,7 @@ public final class EmbertidePanel extends PluginPanel {
 		area.setWrapStyleWord(true);
 		area.setOpaque(false);
 
-		area.setBorder(BorderFactory.createEmptyBorder());
+		area.setBorder(createEmptyBorder());
 		area.setForeground(LIGHT_GRAY_COLOR);
 		area.setAlignmentX(LEFT_ALIGNMENT);
 		((DefaultCaret) area.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);

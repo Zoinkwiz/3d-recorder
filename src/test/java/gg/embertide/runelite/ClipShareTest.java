@@ -126,6 +126,48 @@ public class ClipShareTest
 	}
 
 	@Test
+	public void filteringRawClipsPreservesMotionReferencesAndTimes() throws IOException
+	{
+		var session = new MccrSession("osrs:surface", 30);
+		var encoder = new RowEncoder(gson, true);
+		var out = new ByteArrayOutputStream();
+		var first = session.record(RowTypes.MOTION, 0, gson.fromJson("{'samples':" + BinaryMotionTest.FIRST + "}", JsonObject.class), "player");
+		var screen = session.record("osrs.chatbox", 0, new JsonObject(), "player");
+		var voice = session.record(RowTypes.MICROPHONE, 0, new JsonObject(), "player");
+		var second = session.record(RowTypes.MOTION, 1, gson.fromJson("{'samples':" + BinaryMotionTest.SECOND + "}", JsonObject.class), "player");
+		try (var zip = new GZIPOutputStream(out))
+		{
+			var header = gson.fromJson("{'type':'mccr.header','osrs':{}}", JsonObject.class);
+			for (var row : List.of(header, first, screen, voice, second))
+			{
+				zip.write(encoder.encode(row));
+				encoder.kept();
+			}
+		}
+		byte[] original = out.toByteArray();
+		var parts = ClipShare.contents(new ByteArrayInputStream(original), gson);
+		assertTrue(parts.screen && parts.microphone);
+		byte[] filtered = ClipShare.forUpload(original, gson, new ClipShare.Parts(false, false));
+		var none = ClipShare.contents(new ByteArrayInputStream(filtered), gson);
+		assertFalse(none.screen || none.microphone);
+		for (boolean includeScreen : new boolean[]{true, false})
+		{
+			var choice = new ClipShare.Parts(includeScreen, !includeScreen);
+			var one = ClipShare.contents(new ByteArrayInputStream(ClipShare.forUpload(original, gson, choice)), gson);
+			assertEquals(includeScreen, one.screen);
+			assertEquals(!includeScreen, one.microphone);
+		}
+		try (var zip = new GZIPInputStream(new ByteArrayInputStream(filtered)))
+		{
+			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(zip);
+			reader.next();
+			assertEquals(gson.fromJson(gson.toJson(first), JsonObject.class), reader.next());
+			assertEquals(gson.fromJson(gson.toJson(second), JsonObject.class), reader.next());
+			assertNull(reader.next());
+		}
+	}
+
+	@Test
 	public void guestUploadSendsOnlyHashesOfTheTwoLinkKeys() throws IOException
 	{
 		List<Integer> progress = new ArrayList<>();

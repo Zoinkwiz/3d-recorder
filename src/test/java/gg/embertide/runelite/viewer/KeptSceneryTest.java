@@ -64,13 +64,13 @@ public class KeptSceneryTest
 	public void onlyKeptOnThePhysicalPlaneAndOriginalTimeRange()
 	{
 		when(maps.loadData(REGION, 0)).thenReturn(terrain(2));
-		KeptScenery kept = new KeptScenery(client, scene, 243);
-		kept.append(8, 16, 0, target);
+		SceneryLayers kept = new SceneryLayers(client, scene, 243);
+		kept.appendUpper(8, 16, 0, target);
 		assertEquals(1, target.size());
 		assertEquals(8, Recording.at(target.get(0), 0).id);
 		assertFalse(Recording.at(target.get(0), 1).present);
 		target.clear();
-		kept.append(8, 16, 0, target);
+		kept.appendUpper(8, 16, 0, target);
 		assertEquals(1, target.size());
 		verify(maps).loadData(REGION, 0);
 	}
@@ -79,23 +79,23 @@ public class KeptSceneryTest
 	public void aNormalUpperObjectRespectsItsOwnPlaneWithoutDuplicates()
 	{
 		when(maps.loadData(REGION, 0)).thenReturn(terrain(1));
-		KeptScenery kept = new KeptScenery(client, scene, 243);
-		kept.append(8, 16, 0, target);
+		SceneryLayers kept = new SceneryLayers(client, scene, 243);
+		kept.appendUpper(8, 16, 0, target);
 		assertEquals(1, target.size());
 		assertEquals(9, target.get(0).get(0).id);
 		target.clear();
-		kept.append(8, 16, 1, target);
+		kept.appendUpper(8, 16, 1, target);
 		assertTrue(target.isEmpty());
 	}
 
 	@Test
 	public void skipInstancesUnknownRevisionsAndUnrecordedLocations()
 	{
-		new KeptScenery(client, scene, 0).append(8, 16, 0, target);
-		new KeptScenery(client, scene, 241).append(8, 16, 0, target);
-		new KeptScenery(client, scene, 243).append(9, 16, 0, target);
+		new SceneryLayers(client, scene, 0).appendUpper(8, 16, 0, target);
+		new SceneryLayers(client, scene, 241).appendUpper(8, 16, 0, target);
+		new SceneryLayers(client, scene, 243).appendUpper(9, 16, 0, target);
 		scene.terrain.instance = true;
-		new KeptScenery(client, scene, 243).append(8, 16, 0, target);
+		new SceneryLayers(client, scene, 243).appendUpper(8, 16, 0, target);
 		assertTrue(target.isEmpty());
 		verify(client, never()).getIndex(5);
 	}
@@ -106,7 +106,7 @@ public class KeptSceneryTest
 		byte[] map = terrain(2);
 		when(maps.loadData(REGION, 0)).thenReturn(Arrays.copyOf(map, map.length - 1))
 			.thenReturn(new byte[4]).thenReturn(null).thenThrow(new IllegalStateException());
-		for (int i = 0; i < 4; i++) new KeptScenery(client, scene, 243).append(8, 16, 0, target);
+		for (int i = 0; i < 4; i++) new SceneryLayers(client, scene, 243).appendUpper(8, 16, 0, target);
 		assertTrue(target.isEmpty());
 	}
 

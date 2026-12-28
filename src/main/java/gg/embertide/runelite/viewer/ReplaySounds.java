@@ -35,18 +35,18 @@ final class ReplaySounds {
 
 	void add(JsonObject payload, double time) {
 		if (effects.size() >= 100_000) return;
-		int id = ReplayWorldEffects.integer(payload.get("sound"), 65535);
+		int id = ReplayJson.u16(payload.get("sound"));
 		if (id < 0) return;
-		int delay = max(0, ReplayWorldEffects.integer(payload.get("delay"), 65535));
+		int delay = max(0, ReplayJson.u16(payload.get("delay")));
 		var effect = new Effect(time + delay*Constants.CLIENT_TICK_LENGTH/1000.0, id);
 		if (payload.has("at") || payload.has("range")) {
 			if (!payload.has("at") || !payload.get("at").isJsonArray()) return;
 			var at = payload.getAsJsonArray("at");
 			if (at.size() != 3) return;
-			effect.x = ReplayWorldEffects.integer(at.get(0), 65535);
-			effect.y = ReplayWorldEffects.integer(at.get(1), 65535);
-			effect.plane = ReplayWorldEffects.integer(at.get(2), 3);
-			effect.range = ReplayWorldEffects.integer(payload.get("range"), 255);
+			effect.x = ReplayJson.u16(at.get(0));
+			effect.y = ReplayJson.u16(at.get(1));
+			effect.plane = ReplayJson.unsigned(at.get(2), 3);
+			effect.range = ReplayJson.unsigned(payload.get("range"), 255);
 			if (effect.x < 0 || effect.y < 0 || effect.plane < 0 || effect.range < 0) return;
 		}
 		effects.add(effect);

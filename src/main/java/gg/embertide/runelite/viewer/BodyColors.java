@@ -30,36 +30,27 @@ import net.runelite.api.ModelData;
 
 /** OSRS body palettes, from Creator's Kit (ScreteMonge), BSD-2-Clause. */
 final class BodyColors {
-	private static final short[] BODY_COLOURS_1_SOURCE = {
-			6798, 8741, 25238, 4626, 4550
-	};
-	private static final short[][] BODY_COLOURS_1_DEST = {
+	// The first choice in each primary palette is also the source colour.
+	private static final short[][] PRIMARY = {
 			{6798, 107, 10283, 16, 4797, 7744, 5799, 4634, -31839, 22433, 2983, -11343, 8, 5281, 10438, 3650, -27322, -21845, 200, 571, 908, 21830, 28946, -15701, -14010, -22122, 937, 8130, -13422, 30385},
 			{8741, 12, -1506, -22374, 7735, 8404, 1701, -27106, 24094, 10153, -8915, 4783, 1341, 16578, -30533, 25239, 8, 5281, 10438, 3650, -27322, -21845, 200, 571, 908, 21830, 28946, -15701, -14010},
 			{25238, 8742, 12, -1506, -22374, 7735, 8404, 1701, -27106, 24094, 10153, -8915, 4783, 1341, 16578, -30533, 8, 5281, 10438, 3650, -27322, -21845, 200, 571, 908, 21830, 28946, -15701, -14010},
 			{4626, 11146, 6439, 12, 4758, 10270},
 			{4550, 4537, 5681, 5673, 5790, 6806, 8076, 4574, 17050, 0, 127, -31821, -17991, 916}
 	};
-	private static final short[] BODY_COLOURS_2_SOURCE = {
-			-10304, 9104, -1, -1, -1
-	};
-	private static final short[][] BODY_COLOURS_2_DEST = {
+	private static final short[] ACCENT_SOURCES = {-10304, 9104};
+	private static final short[][] ACCENTS = {
 			{6554, 115, 10304, 28, 5702, 7756, 5681, 4510, -31835, 22437, 2859, -11339, 16, 5157, 10446, 3658, -27314, -21965, 472, 580, 784, 21966, 28950, -15697, -14002, -22116, 945, 8144, -13414, 30389},
-			{9104, 10275, 7595, 3610, 7975, 8526, 918, -26734, 24466, 10145, -6882, 5027, 1457, 16565, -30545, 25486, 24, 5392, 10429, 3673, -27335, -21957, 192, 687, 412, 21821, 28835, -15460, -14019},
-			{},
-			{},
-			{}
+			{9104, 10275, 7595, 3610, 7975, 8526, 918, -26734, 24466, 10145, -6882, 5027, 1457, 16565, -30545, 25486, 24, 5392, 10429, 3673, -27335, -21957, 192, 687, 412, 21821, 28835, -15460, -14019}
 	};
 
 	static void apply(ModelData data, int[] colors) {
-		for (int i = 0; i < Math.min(colors.length, 5); i++) {
+		for (int i = 0; i < Math.min(colors.length, PRIMARY.length); i++) {
 			int index = colors[i];
-			if (index >= 0 && index < BODY_COLOURS_1_DEST[i].length) {
-				data.recolor(BODY_COLOURS_1_SOURCE[i], BODY_COLOURS_1_DEST[i][index]);
-			}
-			if (index >= 0 && index < BODY_COLOURS_2_DEST[i].length) {
-				data.recolor(BODY_COLOURS_2_SOURCE[i], BODY_COLOURS_2_DEST[i][index]);
-			}
+			if (index < 0) continue;
+			var base = PRIMARY[i];
+			if (index < base.length) data.recolor(base[0], base[index]);
+			if (i < ACCENTS.length && index < ACCENTS[i].length) data.recolor(ACCENT_SOURCES[i], ACCENTS[i][index]);
 		}
 	}
 }

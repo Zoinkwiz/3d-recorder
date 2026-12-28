@@ -10,14 +10,10 @@ final class VoiceTrack {
 	private final List<Chunk> chunks = new ArrayList<>();
 	private int bytes;
 
+	@lombok.RequiredArgsConstructor(access = lombok.AccessLevel.PRIVATE)
 	private static final class Chunk implements Recording.Timed {
 		final int start;
 		final byte[] data;
-
-		Chunk(int start, byte[] data) {
-			this.start = start;
-			this.data = data;
-		}
 
 		@Override public double time() { return start/(double) RATE; }
 	}
@@ -27,12 +23,10 @@ final class VoiceTrack {
 	void add(JsonObject payload, double elapsed) {
 		if (chunks.size() >= 72_000 || bytes >= MAX_BYTES) return;
 		JsonElement start = payload.get("start_s"), samples = payload.get("pcm16le");
-		if (start == null || !start.isJsonPrimitive() || !start.getAsJsonPrimitive().isNumber()
-			|| samples == null || !samples.isJsonPrimitive() || !samples.getAsJsonPrimitive().isString()) return;
+		if (!ReplayJson.numeric(start) || !ReplayJson.text(samples)) return;
 		double time = start.getAsDouble();
 		var shift = payload.get("timing_ms");
-		double delay = shift != null && shift.isJsonPrimitive() && shift.getAsJsonPrimitive().isNumber()
-			? shift.getAsDouble()/1000 : 0;
+		double delay = ReplayJson.numeric(shift) ? shift.getAsDouble()/1000 : 0;
 		if (!Double.isFinite(delay) || Math.abs(delay) > 1 || !Double.isFinite(time) || time < 0
 			|| time > elapsed + Math.max(0, delay) + .001) return;
 		int frame = (int) Math.round(time*RATE);

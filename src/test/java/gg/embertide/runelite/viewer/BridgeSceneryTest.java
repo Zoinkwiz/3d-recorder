@@ -41,7 +41,7 @@ public class BridgeSceneryTest
 	{
 		Recording.Scene scene = scene("");
 		when(maps.loadData(REGION, 1)).thenReturn(LOCATIONS);
-		BridgeScenery bridge = new BridgeScenery(client, scene, 243);
+		SceneryLayers bridge = new SceneryLayers(client, scene, 243);
 		List<List<Recording.Scenery>> tracks = bridge.tracks(8, 16, 0);
 		assertEquals(2, tracks.size());
 		Recording.Scenery paving = tracks.stream().map(track -> track.get(0))
@@ -61,14 +61,14 @@ public class BridgeSceneryTest
 		Recording.Scene legacy = scene("");
 		for (int revision : new int[]{0, 242})
 		{
-			assertEquals(1, new BridgeScenery(client, legacy, revision).tracks(8, 16, 0).size());
+			assertEquals(1, new SceneryLayers(client, legacy, revision).tracks(8, 16, 0).size());
 		}
-		new BridgeScenery(client, legacy, 243).tracks(8, 16, 1);
+		new SceneryLayers(client, legacy, 243).tracks(8, 16, 1);
 		legacy.terrain.bridge(16385, 130, false);
-		new BridgeScenery(client, legacy, 243).tracks(2048, 16, 0);
+		new SceneryLayers(client, legacy, 243).tracks(2048, 16, 0);
 		legacy.terrain.instance = true;
-		assertEquals(1, new BridgeScenery(client, legacy, 243).tracks(8, 16, 0).size());
-		assertEquals(1, new BridgeScenery(client, scene(",'bridge_objects':true"), 243).tracks(8, 16, 0).size());
+		assertEquals(1, new SceneryLayers(client, legacy, 243).tracks(8, 16, 0).size());
+		assertEquals(1, new SceneryLayers(client, scene(",'bridge_objects':true"), 243).tracks(8, 16, 0).size());
 		verify(client, never()).getIndex(5);
 	}
 
@@ -80,7 +80,7 @@ public class BridgeSceneryTest
 		Recording.Scene scene = scene("", String.format(object, 0, "baseline"), String.format(object, "0.6", "despawned"));
 		scene.terrain.bridge(65, 131, false);
 		when(maps.loadData(REGION, 1)).thenReturn(LOCATIONS);
-		List<List<Recording.Scenery>> tracks = new BridgeScenery(client, scene, 243).tracks(8, 16, 0);
+		List<List<Recording.Scenery>> tracks = new SceneryLayers(client, scene, 243).tracks(8, 16, 0);
 		assertEquals(3, tracks.size());
 		assertTrue(tracks.stream().anyMatch(track -> track.get(0).id == 42 && track.get(0).y == 131));
 		assertTrue(tracks.stream().noneMatch(track -> track.get(0).y == 130 && Recording.at(track, 1).present));
@@ -129,7 +129,7 @@ public class BridgeSceneryTest
 			.thenReturn(null).thenThrow(new IllegalStateException());
 		for (int i = 0; i < 3; i++)
 		{
-			List<List<Recording.Scenery>> tracks = new BridgeScenery(client, scene, 243).tracks(8, 16, 0);
+			List<List<Recording.Scenery>> tracks = new SceneryLayers(client, scene, 243).tracks(8, 16, 0);
 			assertEquals(1, tracks.size());
 			assertEquals(8, tracks.get(0).get(0).id);
 		}

@@ -1,10 +1,10 @@
 package gg.embertide.runelite.viewer;
 
-import gg.embertide.runelite.viewer.Definitions.*;
 import java.util.*;
-import java.util.List;
 import java.util.function.*;
 import net.runelite.api.*;
+import static net.runelite.api.PlayerComposition.*;
+import static gg.embertide.runelite.viewer.Definitions.*;
 
 final class CacheModels {
 	private static final int MAX_MODELS = 1024, MAX_OBJECTS = 8192;
@@ -14,9 +14,9 @@ final class CacheModels {
 	private final Map<Integer, ItemDef> items = lru(1024);
 	private final Map<Integer, KitDef> kits = lru(512);
 	private final Map<Integer, NpcDef> npcs = lru(512);
-	private final Map<Integer, Definitions.SpotDef> spots = lru(MAX_MODELS);
-	private final Map<Integer, Definitions.UnderlayDef> underlays = new HashMap<>();
-	private final Map<Integer, Definitions.OverlayDef> overlays = new HashMap<>();
+	private final Map<Integer, SpotDef> spots = lru(MAX_MODELS);
+	private final Map<Integer, UnderlayDef> underlays = new HashMap<>();
+	private final Map<Integer, OverlayDef> overlays = new HashMap<>();
 	private final Map<String, Long> retryAfter = lru(2048);
 	private final Map<String, Boolean> emptyModels = lru(MAX_OBJECTS);
 	private int buildsRemaining;
@@ -47,21 +47,25 @@ final class CacheModels {
 
 	private static int handSlot(int item) {
 		if (item == -512) return 0;
-		return item < 0 ? -1 : item + PlayerComposition.ITEM_OFFSET;
+		return item < 0 ? -1 : item + ITEM_OFFSET;
 	}
 
-	ObjectDef definition(int id) { return definition(objects, Definitions.OBJECT, id, Definitions::object); }
+	ObjectDef definition(int id) { return definition(objects, OBJECT, id, Definitions::object); }
+
+	private ItemDef itemDefinition(int id) { return definition(items, ITEM, id, Definitions::item); }
+
+	private NpcDef npcDefinition(int id) { return definition(npcs, NPC, id, Definitions::npc); }
 
 	Model drop(Recording.Drop item) {
 		return cached("item:" + item.id + ":" + item.quantity, () -> {
 			if (item.id >= client.getItemCount()) return null;
-			ItemDef def = definition(items, Definitions.ITEM, item.id, Definitions::item);
+			ItemDef def = itemDefinition(item.id);
 			if (def == null) return null;
 			int id = def.variant(item.id, item.quantity);
-			if (id != item.id) def = definition(items, Definitions.ITEM, id, Definitions::item);
+			if (id != item.id) def = itemDefinition(id);
 			if (def == null) return null;
-			net.runelite.api.ItemComposition d = client.getItemDefinition(id);
-			ModelData data = merge(new int[]{d.getInventoryModel()});
+			var d = client.getItemDefinition(id);
+			ModelData data = merge(d.getInventoryModel());
 			if (data == null) return null;
 			data.scale(def.sizeX, def.sizeY, def.sizeZ);
 			paint(data, d.getColorToReplace(), d.getColorToReplaceWith(), d.getTextureToReplace(), d.getTextureToReplaceWith(), def.fullRecolor);
@@ -74,24 +78,18 @@ final class CacheModels {
 		return cached(key, () -> {
 			ObjectDef d = definition(object.id);
 			if (d == null) return null;
-			if (d.models == null || d.impostors) {
-				emptyModels.put(key, true);
-				return null;
-			}
+			if (d.models == null || d.impostors) return empty(key);
 			int type = object.type == 11 ? 10 : object.type >= 5 && object.type <= 8 ? 4 : object.type;
-			List<Integer> selected = new ArrayList<>();
+			var selected = new ArrayList<Integer>();
 			for (int i = 0; i < d.models.length; i++) {
 				if (d.types == null ? type == 10 : d.types[i] == type) selected.add(d.models[i]);
 			}
-			if (selected.isEmpty()) {
-				emptyModels.put(key, true);
-				return null;
-			}
+			if (selected.isEmpty()) return empty(key);
 			int[] ids = selected.stream().mapToInt(Integer::intValue).toArray();
 			ModelData data;
 			if (type == 2) {
-				ModelData first = sceneryPart(d, ids, object.orientation + 4);
-				ModelData second = sceneryPart(d, ids, (object.orientation + 1) & 3);
+				var first = sceneryPart(d, ids, object.orientation + 4);
+				var second = sceneryPart(d, ids, (object.orientation + 1) & 3);
 				data = first == null || second == null ? null : client.mergeModels(first, second);
 			} else {
 				data = sceneryPart(d, ids, object.orientation);
@@ -126,7 +124,7 @@ final class CacheModels {
 			default:
 				break;
 		}
-		paint(data, d.recolorFrom, d.recolorTo, d.retextureFrom, d.retextureTo, d.fullRecolor);
+		paint(data, d);
 		data.scale(d.scaleX, d.scaleHeight, d.scaleY);
 		data.translate((short) d.offsetX, (short) d.offsetHeight, (short) d.offsetY);
 		return data;
@@ -138,23 +136,22 @@ final class CacheModels {
 
 	Model spot(int id) {
 		return cached("spot:" + id, () -> {
-			var d = definition(spots, Definitions.SPOT, id, Definitions::spot);
+			var d = definition(spots, SPOT, id, Definitions::spot);
 			if (d == null || d.model < 0) return null;
-			ModelData data = merge(new int[]{d.model});
-			if (data == null) return null;
-			paint(data, d.recolorFrom, d.recolorTo, d.retextureFrom, d.retextureTo, -1);
-			return data.light(64 + d.ambient, 850 + d.contrast, -30, -50, -30);
+			return lit(merge(d.model), d);
 		});
 	}
 
-	Definitions.SpotDef spotDefinition(int id) { return spots.get(id); }
+	SpotDef spotDefinition(int id) { return spots.get(id); }
 
 	private Model npc(int id) {
-		NpcDef d = definition(npcs, Definitions.NPC, id, Definitions::npc);
-		ModelData data = d == null ? null : merge(d.models);
-		if (data == null) return null;
-		paint(data, d.recolorFrom, d.recolorTo, d.retextureFrom, d.retextureTo, d.fullRecolor);
+		var d = npcDefinition(id);
+		return d == null ? null : lit(merge(d.models), d);
+	}
 
+	private static Model lit(ModelData data, AnimatedDef d) {
+		if (data == null) return null;
+		paint(data, d);
 		return data.light(64 + d.ambient, 850 + d.contrast, -30, -50, -30);
 	}
 
@@ -165,7 +162,7 @@ final class CacheModels {
 
 	int npcSize(int id) {
 		try {
-			NpcDef def = definition(npcs, Definitions.NPC, id, Definitions::npc);
+			NpcDef def = npcDefinition(id);
 			return def == null ? 1 : def.size;
 		} catch (RuntimeException unavailable) {
 			return 1;
@@ -178,28 +175,29 @@ final class CacheModels {
 	}
 
 	private Model player(Recording.Appearance a, int leftHand, int rightHand) {
-		int[] equipment = a.equipment.clone();
+		var equipment = a.equipment.clone();
 		if (equipment.length > 5 && leftHand >= 0) equipment[5] = leftHand;
 		if (equipment.length > 3 && rightHand >= 0) equipment[3] = rightHand;
-		List<ModelData> parts = new ArrayList<>();
+		var parts = new ArrayList<ModelData>();
 		for (int value : equipment) {
-			if (value < PlayerComposition.KIT_OFFSET) continue;
+			if (value < KIT_OFFSET) continue;
 			ModelData part;
-			if (value >= PlayerComposition.ITEM_OFFSET) {
-				ItemDef d = definition(items, Definitions.ITEM, value - PlayerComposition.ITEM_OFFSET, Definitions::item);
-				if (d == null) return null;
-				if ((a.female ? d.femaleModel0 : d.maleModel0) < 0) continue;
-				part = merge(a.female ? new int[]{d.femaleModel0, d.femaleModel1, d.femaleModel2} : new int[]{d.maleModel0, d.maleModel1, d.maleModel2});
+			if (value >= ITEM_OFFSET) {
+				var item = itemDefinition(value - ITEM_OFFSET);
+				if (item == null) return null;
+				var ids = a.female ? item.femaleModels : item.maleModels;
+				if (ids[0] < 0) continue;
+				part = merge(ids);
 				if (part == null) return null;
-				part.translate(0, a.female ? d.femaleOffset : d.maleOffset, 0);
-				paint(part, d.recolorFrom, d.recolorTo, d.retextureFrom, d.retextureTo, d.fullRecolor);
+				part.translate(0, a.female ? item.femaleOffset : item.maleOffset, 0);
+				paint(part, item);
 			} else {
-				KitDef d = definition(kits, Definitions.KIT, value - PlayerComposition.KIT_OFFSET, Definitions::kit);
-				if (d == null) return null;
-				if (d.models == null || d.models.length == 0) continue;
-				part = merge(d.models);
+				var kit = definition(kits, KIT, value - KIT_OFFSET, Definitions::kit);
+				if (kit == null) return null;
+				if (kit.models == null || kit.models.length == 0) continue;
+				part = merge(kit.models);
 				if (part == null) return null;
-				paint(part, d.recolorFrom, d.recolorTo, d.retextureFrom, d.retextureTo, -1);
+				paint(part, kit);
 			}
 			parts.add(part);
 		}
@@ -212,8 +210,8 @@ final class CacheModels {
 	void snapshotGround(Recording.Scene scene) {
 		if (scene.terrain.sampled || scene.terrain.recorded() || scene.ground.isEmpty() || client.getIndexConfig() == null) return;
 		SnapshotTerrain.build(scene,
-			id -> floor(underlays, Definitions.UNDERLAY, id, Definitions::underlay),
-			id -> floor(overlays, Definitions.OVERLAY, id, Definitions::overlay));
+			id -> floor(underlays, UNDERLAY, id, Definitions::underlay),
+			id -> floor(overlays, OVERLAY, id, Definitions::overlay));
 	}
 
 	private <T> T floor(Map<Integer, T> cache, int archive, int id, Function<byte[], T> decode) {
@@ -245,9 +243,9 @@ final class CacheModels {
 		return index == null ? null : index.loadData(archive, id);
 	}
 
-	private ModelData merge(int[] ids) {
+	private ModelData merge(int... ids) {
 		if (ids == null || ids.length == 0) return null;
-		List<ModelData> parts = new ArrayList<>();
+		var parts = new ArrayList<ModelData>();
 		for (int id : ids) {
 			if (id < 0) continue;
 			ModelData data = client.loadModelData(id);
@@ -255,6 +253,11 @@ final class CacheModels {
 			parts.add(data);
 		}
 		return parts.isEmpty() ? null : client.mergeModels(parts.toArray(new ModelData[0]));
+	}
+
+	private Model empty(String key) {
+		emptyModels.put(key, true);
+		return null;
 	}
 
 	private Model cached(String key, Supplier<Model> build) {
@@ -270,11 +273,8 @@ final class CacheModels {
 		try {
 			var result = build.get();
 
-			if (result != null && (result.getVerticesCount() == 0 || result.getFaceCount() == 0)) {
-				emptyModels.put(key, true);
-				return null;
-			}
 			if (result != null) {
+				if (result.getVerticesCount() == 0 || result.getFaceCount() == 0) return empty(key);
 				models.put(key, result);
 				retryAfter.remove(key);
 				return result;
@@ -284,6 +284,10 @@ final class CacheModels {
 		}
 		retryAfter.put(key, now + 2_000_000_000L);
 		return null;
+	}
+
+	private static void paint(ModelData data, ModelDef d) {
+		paint(data, d.recolorFrom, d.recolorTo, d.retextureFrom, d.retextureTo, d.fullRecolor);
 	}
 
 	private static void paint(ModelData data, short[] recolorFrom, short[] recolorTo, short[] retextureFrom, short[] retextureTo, int fullRecolor) {
@@ -298,7 +302,7 @@ final class CacheModels {
 		if (fullRecolor != -1) Arrays.fill(data.getFaceColors(), (short) fullRecolor);
 	}
 
-	private static <K, V> Map<K, V> lru(int limit) {
+	static <K, V> Map<K, V> lru(int limit) {
 		return new LinkedHashMap<K, V>(16, .75f, true) {
 			@Override protected boolean removeEldestEntry(Map.Entry<K, V> entry) { return size() > limit; }
 		};

@@ -5,9 +5,10 @@ import com.google.gson.annotations.SerializedName;
 import gg.embertide.runelite.viewer.ClipThumbnail;
 import java.io.*;
 import java.nio.*;
-import java.nio.charset.StandardCharsets;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import java.security.*;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.regex.*;
 import java.util.zip.*;
 import lombok.AllArgsConstructor;
@@ -23,7 +24,7 @@ final class ClipShare {
 		"embertide-prod-media-789165946529.s3.us-east-1.amazonaws.com");
 
 	static final int PART = 6291456;
-	private static final Map<String, String> JSON = Collections.singletonMap("content-type", "application/json");
+	private static final Map<String, String> JSON = Map.of("content-type", "application/json");
 
 	static final Set<String> SCREEN_ROWS = Set.of("osrs.inventory", "osrs.equipment", "osrs.spellbook", "osrs.interface",
 		"osrs.widgets", "osrs.chatbox", "osrs.click");
@@ -48,15 +49,12 @@ final class ClipShare {
 
 	private static byte[] forUpload(byte[] file, Gson gson, Parts include, byte[] thumbnail) throws IOException {
 		var out = new ByteArrayOutputStream(file.length);
-		try (BufferedReader in = new BufferedReader(new InputStreamReader(new GZIPInputStream(new ByteArrayInputStream(file)), StandardCharsets.UTF_8));
-			var zip = new GZIPOutputStream(out)) {
-			for (String line; (line = in.readLine()) != null; ) {
+		try (var zip = new GZIPOutputStream(out)) {
+			filter(new ByteArrayInputStream(file), zip, line -> {
 				String type = rowType(line, gson);
-				if ((!include.microphone && RowTypes.MICROPHONE.equals(type)) || (type.isEmpty() && line.contains("\"pcm16le\""))
-					|| (!include.screen && SCREEN_ROWS.contains(type))) { continue; }
-				zip.write(line.getBytes(StandardCharsets.UTF_8));
-				zip.write('\n');
-			}
+				return (!include.microphone && RowTypes.MICROPHONE.equals(type)) || (type.isEmpty() && line.contains("\"pcm16le\""))
+					|| (!include.screen && SCREEN_ROWS.contains(type));
+			});
 		}
 		byte[] gzip = out.toByteArray();
 
@@ -69,16 +67,30 @@ final class ClipShare {
 	}
 
 	static Parts contents(InputStream file, Gson gson) throws IOException {
-		boolean screen = false, microphone = false;
-		try (BufferedReader in = new BufferedReader(new InputStreamReader(new GZIPInputStream(file), StandardCharsets.UTF_8))) {
+		var types = new HashSet<String>();
+		filter(file, null, line -> {
+			String type = rowType(line, gson);
+			if (SCREEN_ROWS.contains(type)) types.add("screen");
+			if (RowTypes.MICROPHONE.equals(type)) types.add("microphone");
+			return types.size() == 2;
+		});
+		return new Parts(types.contains("screen"), types.contains("microphone"));
+	}
+
+	// Both file formats use the same predicate. With no output, stop at the first match.
+	private static void filter(InputStream file, OutputStream out, Predicate<String> match) throws IOException {
+		try (var source = new BufferedInputStream(new GZIPInputStream(file))) {
+			if (RawFrames.filter(source, out, match)) return;
+			var in = new BufferedReader(new InputStreamReader(source, UTF_8));
 			for (String line; (line = in.readLine()) != null; ) {
-				String type = rowType(line, gson);
-				screen |= SCREEN_ROWS.contains(type);
-				microphone |= RowTypes.MICROPHONE.equals(type);
-				if (screen && microphone) break;
+				if (match.test(line)) {
+					if (out == null) return;
+				} else if (out != null) {
+					out.write(line.getBytes(UTF_8));
+					out.write('\n');
+				}
 			}
 		}
-		return new Parts(screen, microphone);
 	}
 
 	interface Http {
@@ -97,7 +109,6 @@ final class ClipShare {
 
 	static final int TRIES = 3;
 	private final Http sender;
-	private final Http http = this::patiently;
 	private final Gson gson;
 	private final SecureRandom random = new SecureRandom();
 	private String device;
@@ -156,31 +167,6 @@ final class ClipShare {
 		@SerializedName("duration_seconds") final Double durationSeconds;
 	}
 
-	private interface UploadTarget {}
-
-	@AllArgsConstructor
-	private static class Archive implements UploadTarget {
-		@SerializedName("client_id") final String clientId;
-		final Card card;
-	}
-
-	private static final class GuestArchive extends Archive {
-		@SerializedName("preview_token_hash") final String previewTokenHash;
-		@SerializedName("owner_key_hash") final String ownerKeyHash;
-
-		GuestArchive(String clientId, Card card, String preview, String owner) {
-			super(clientId, card);
-			previewTokenHash = hex(sha256(preview.getBytes(StandardCharsets.UTF_8)));
-			ownerKeyHash = hex(sha256(owner.getBytes(StandardCharsets.UTF_8)));
-		}
-	}
-
-	private static final class VoiceShare extends Archive {
-		@SerializedName("voice_included") final boolean voiceIncluded = true;
-
-		VoiceShare(Archive target) { super(target.clientId, target.card); }
-	}
-
 	private static final class ShareResponse {
 		@SerializedName("recording_id") String recordingId;
 		@SerializedName("voice_included") JsonElement voiceIncluded;
@@ -194,12 +180,6 @@ final class ClipShare {
 			return voiceIncluded.isJsonPrimitive() && voiceIncluded.getAsJsonPrimitive().isBoolean()
 				&& voiceIncluded.getAsBoolean() == requested;
 		}
-	}
-
-	@AllArgsConstructor
-	private static final class ShareCopy implements UploadTarget {
-		@SerializedName("recording_id") final String recordingId;
-		final String generation;
 	}
 
 	synchronized String share(byte[] file, String title, String fileName) throws IOException {
@@ -233,12 +213,14 @@ final class ClipShare {
 	private Link upload(Card card, byte[] file, Progress progress, boolean paired,
 		Parts include, boolean hasThumbnail) throws IOException {
 		if (paired) {
-			Archive target = new Archive(clientId(), card);
-			UploadResponse archive = begin("archive", target, file, contentHash(file));
+			String id = clientId();
+			var target = Map.of("client_id", id, "card", card);
+			var archive = begin("archive", target, file);
 			ShareResponse shared;
 			long expires;
 			try {
-				shared = asDevice("/media/guest/shares", include.microphone ? new VoiceShare(target) : target, ShareResponse.class);
+				var request = include.microphone ? Map.of("client_id", id, "card", card, "voice_included", true) : target;
+				shared = asDevice("/media/guest/shares", request, ShareResponse.class);
 				if (!archive.recordingId.equals(shared.recordingId) || empty(shared.generation) || empty(shared.token)) {
 					throw new IOException("The service gave no matching share link.");
 				}
@@ -255,8 +237,8 @@ final class ClipShare {
 				throw e;
 			}
 			send(archive, file, percent -> progress.at(percent/2));
-			var copy = new ShareCopy(shared.recordingId, shared.generation);
-			send(begin("share_copy", copy, file, null), file, percent -> progress.at(50 + percent/2));
+			var copy = Map.of("recording_id", shared.recordingId, "generation", shared.generation);
+			send(begin("share_copy", copy, file), file, percent -> progress.at(50 + percent/2));
 			progress.at(100);
 			return new Link(SITE + "/watch/?share=" + shared.token, expires, shared.recordingId, null);
 		}
@@ -276,8 +258,7 @@ final class ClipShare {
 			if (answer.status != 200 || answer.body.length() > 1024) return "";
 			PosterResponse result = gson.fromJson(answer.body, PosterResponse.class);
 			if (result != null && result.poster != null && result.poster.matches(POSTER_PATTERN)) return "?poster=" + result.poster;
-		}
-	catch (IOException | RuntimeException ignored) { /* A preview failure must never lose a working link. */ }
+		} catch (IOException | RuntimeException ignored) { /* A preview failure must never lose a working link. */ }
 		return "";
 	}
 
@@ -291,18 +272,13 @@ final class ClipShare {
 
 	private Guest guest(Card card, byte[] file, Progress progress) throws IOException {
 		String preview = token(), owner = token();
-		GuestArchive target = new GuestArchive(clientId(), card, preview, owner);
-		UploadResponse archive = begin("archive", target, file, contentHash(file));
+		var target = Map.of("client_id", clientId(), "card", card,
+			"preview_token_hash", hex(sha256(preview.getBytes(UTF_8))),
+			"owner_key_hash", hex(sha256(owner.getBytes(UTF_8))));
+		var archive = begin("archive", target, file);
 		send(archive, file, progress);
 		progress.at(100);
 		return new Guest(archive.recordingId, preview, owner);
-	}
-
-	@AllArgsConstructor
-	private static final class PreviewRequest {
-		@SerializedName("recording_id") final String recordingId;
-		final String part = "archive";
-		@SerializedName("preview_token") final String previewToken;
 	}
 
 	private static final class PreviewGrant {
@@ -315,8 +291,8 @@ final class ClipShare {
 	}
 
 	private PreviewGrant preview(String id, String token) throws IOException {
-		var request = new PreviewRequest(id, token);
-		Answer answer = http.send("POST", API + "/media/guest/read", JSON, bytes(request));
+		var request = Map.of("recording_id", id, "part", "archive", "preview_token", token);
+		Answer answer = patiently("POST", API + "/media/guest/read", JSON, bytes(request));
 		PreviewGrant grant = read(answer, PreviewGrant.class);
 		if (!id.equals(grant.recordingId) || !"archive".equals(grant.part)
 			|| grant.expiresIn == null || grant.expiresIn < 1 || grant.expiresIn > 60 || empty(grant.url)) {
@@ -353,7 +329,7 @@ final class ClipShare {
 				return link.asShare(id, expiry(grant.expiresAt));
 			}
 			if (!account.matches()) return null;
-			Answer answer = http.send("GET", API + "/media/shares/" + account.group(1), Collections.emptyMap(), null);
+			Answer answer = patiently("GET", API + "/media/shares/" + account.group(1), Map.of(), null);
 			ShareGrant grant = read(answer, ShareGrant.class);
 			if (empty(grant.recordingId) || (link.recordingId != null && !link.recordingId.equals(grant.recordingId))
 				|| grant.copy == null || empty(grant.copy.url)) {
@@ -393,19 +369,13 @@ final class ClipShare {
 		final String kind;
 		final int bytes;
 		@SerializedName("content_sha256") final String contentSha256;
-		final UploadTarget target;
+		final Map<String, ?> target;
 	}
 
 	private static final class UploadResponse {
 		String status;
 		@SerializedName("recording_id") String recordingId;
 		@SerializedName("upload_id") String uploadId;
-	}
-
-	@AllArgsConstructor
-	private static final class PartRequest {
-		@SerializedName("part_number") final int partNumber;
-		final String sha256;
 	}
 
 	private static final class SignedPart {
@@ -428,11 +398,12 @@ final class ClipShare {
 		ConnectionChanged() { super("The account connection changed. Try uploading again."); }
 	}
 
-	private UploadResponse begin(String kind, UploadTarget target, byte[] file, String contentSha256) throws IOException {
-		var begin = new BeginUpload(kind, file.length, contentSha256, target);
+	private UploadResponse begin(String kind, Map<String, ?> target, byte[] file) throws IOException {
+		boolean archive = "archive".equals(kind);
+		var begin = new BeginUpload(kind, file.length, archive ? contentHash(file) : null, target);
 		UploadResponse begun;
 		try { begun = asDevice("/media/guest/uploads", begin, UploadResponse.class); } catch (Refusal e) {
-			if (target instanceof Archive && ("device_already_connected".equals(e.code) || "device_not_connected".equals(e.code))) {
+			if (archive && ("device_already_connected".equals(e.code) || "device_not_connected".equals(e.code))) {
 				throw new ConnectionChanged();
 			}
 			throw e;
@@ -447,12 +418,12 @@ final class ClipShare {
 		progress.at(0);
 		for (int number = 1, at = 0; at < file.length; number++, at += PART) {
 			byte[] part = Arrays.copyOfRange(file, at, Math.min(file.length, at + PART));
-			var ask = new PartRequest(number, Base64.getEncoder().encodeToString(sha256(part)));
+			var ask = Map.of("part_number", number, "sha256", Base64.getEncoder().encodeToString(sha256(part)));
 			SignedPart signed = asDevice(path + "/parts", ask, SignedPart.class);
 			if (empty(signed.url)) throw new IOException("The service gave no upload address.");
 			String address = storage(signed.url);
-			Map<String, String> headers = signed.headers == null ? Collections.emptyMap() : signed.headers;
-			Answer stored = http.send("PUT", address, headers, part);
+			Map<String, String> headers = signed.headers == null ? Map.of() : signed.headers;
+			Answer stored = patiently("PUT", address, headers, part);
 			if (stored.status != 200) throw new IOException("The clip could not be stored (" + stored.status + ").");
 			progress.at((int) Math.min(99, 100L*Math.min(file.length, at + PART)/file.length));
 		}
@@ -462,12 +433,9 @@ final class ClipShare {
 		}
 	}
 
-	@AllArgsConstructor
-	private static final class RemoveRequest { @SerializedName("owner_key") final String ownerKey; }
-
 	synchronized boolean remove(String recordingId, String ownerKey) throws IOException {
-		var body = new RemoveRequest(ownerKey);
-		Answer answer = http.send("POST", API + "/media/guest/recordings/" + recordingId + "/remove", JSON, bytes(body));
+		var body = Collections.singletonMap("owner_key", ownerKey);
+		Answer answer = patiently("POST", API + "/media/guest/recordings/" + recordingId + "/remove", JSON, bytes(body));
 		if (answer.status == 404) return false;
 		read(answer, Empty.class);
 		return true;
@@ -521,14 +489,12 @@ final class ClipShare {
 
 	boolean connected() { return connected; }
 
-	private static final class DeviceRequest { final String game = "osrs"; }
-
 	private static final class DeviceResponse { @SerializedName("device_token") String deviceToken; }
 
 	private <T> T asDevice(String path, Object body, Class<T> responseType) throws IOException {
 		for (int attempt = 0; ; attempt++) {
 			if (device == null) {
-				Answer created = http.send("POST", API + "/media/guest/devices", JSON, bytes(new DeviceRequest()));
+				Answer created = patiently("POST", API + "/media/guest/devices", JSON, bytes(Map.of("game", "osrs")));
 				DeviceResponse registration = read(created, DeviceResponse.class);
 				if (empty(registration.deviceToken)) throw new IOException("The service gave this client no key.");
 				device = registration.deviceToken;
@@ -537,7 +503,7 @@ final class ClipShare {
 			}
 			Map<String, String> headers = new LinkedHashMap<>(JSON);
 			headers.put("x-device-token", device);
-			Answer answer = http.send("POST", API + path, headers, bytes(body));
+			Answer answer = patiently("POST", API + path, headers, bytes(body));
 			try { return read(answer, responseType); } catch (Refusal e) {
 				if (answer.status != 403 || attempt != 0 || !"device_not_valid".equals(e.code)) throw e;
 				disconnect();
@@ -591,9 +557,9 @@ final class ClipShare {
 	}
 
 	private byte[] bytes(Object object) {
-		Gson writer = object instanceof BeginUpload && ((BeginUpload) object).target instanceof ShareCopy
+		Gson writer = object instanceof BeginUpload && "share_copy".equals(((BeginUpload) object).kind)
 			? gson.newBuilder().serializeNulls().create() : gson;
-		return writer.toJson(object).getBytes(StandardCharsets.UTF_8);
+		return writer.toJson(object).getBytes(UTF_8);
 	}
 
 	private static String clip(String words, int most) {
@@ -603,17 +569,19 @@ final class ClipShare {
 
 	private static boolean empty(String value) { return value == null || value.isEmpty(); }
 
-	static byte[] sha256(byte[] bytes) {
-		try { return MessageDigest.getInstance("SHA-256").digest(bytes); } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+	private static MessageDigest digest() {
+		try { return MessageDigest.getInstance("SHA-256"); } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
 	}
+
+	static byte[] sha256(byte[] bytes) { return digest().digest(bytes); }
 
 	static String contentHash(byte[] file) throws IOException {
 		try (InputStream text = new GZIPInputStream(new ByteArrayInputStream(file))) {
-			var digest = MessageDigest.getInstance("SHA-256");
+			var digest = digest();
 			var buffer = new byte[64*1024];
 			for (int read; (read = text.read(buffer)) > 0; ) digest.update(buffer, 0, read);
 			return hex(digest.digest());
-		} catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+		}
 	}
 
 	static String hex(byte[] bytes) {

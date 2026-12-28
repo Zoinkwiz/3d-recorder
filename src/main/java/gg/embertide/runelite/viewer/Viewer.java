@@ -2,7 +2,6 @@ package gg.embertide.runelite.viewer;
 
 import gg.embertide.runelite.MccrFileRecorder;
 import java.awt.*;
-import java.awt.Component;
 import java.io.IOException;
 import java.nio.file.attribute.FileTime;
 import java.util.*;
@@ -13,7 +12,8 @@ import java.util.function.*;
 import java.util.stream.*;
 import javax.inject.Inject;
 import javax.swing.*;
-import net.runelite.api.*;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.events.*;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.Subscribe;
@@ -21,8 +21,10 @@ import net.runelite.client.input.MouseManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.Filepath;
 import org.slf4j.*;
+import static java.lang.System.nanoTime;
 
 public class Viewer {
+	private static final String CLOSED = "Window closed. Press Show window to resume.";
 	private static final Logger LOG = LoggerFactory.getLogger(Viewer.class);
 	@Inject private Client client;
 	@Inject private ClientThread clientThread;
@@ -65,11 +67,9 @@ public class Viewer {
 		overlays.add(window);
 		mouse.registerMouseListener(window);
 		mouse.registerMouseWheelListener(window);
-		clock.speed(1, System.nanoTime());
+		clock.speed(1, nanoTime());
 		clock.loop(true);
-		filename = "";
-		title = "";
-		message = "";
+		filename = title = message = "";
 		worker = Executors.newSingleThreadExecutor(task -> {
 			var thread = new Thread(task, "Embertide replay");
 			thread.setDaemon(true);
@@ -92,7 +92,7 @@ public class Viewer {
 		if (worker != null) worker.shutdownNow();
 		recording = null;
 		loading = false;
-		clock.load(0, System.nanoTime());
+		clock.load(0, nanoTime());
 		panel = null;
 	}
 
@@ -195,7 +195,7 @@ public class Viewer {
 		onClient(() -> {
 			if (token != generation.get()) return;
 			loading = true;
-			clock.play(false, System.nanoTime());
+			clock.play(false, nanoTime());
 			message = "Reading recording…";
 			publish();
 		});
@@ -221,9 +221,9 @@ public class Viewer {
 	private void install(String name, String title, Recording result) {
 		closeWindow("Recording replaced.");
 		recording = result;
-		clock.load(result.duration, System.nanoTime());
+		clock.load(result.duration, nanoTime());
 		if (result.review.deathClip && Double.isFinite(result.review.reviewStart)) {
-			clock.seek(result.review.reviewStart, System.nanoTime());
+			clock.seek(result.review.reviewStart, nanoTime());
 		}
 		filename = name;
 		this.title = title == null || title.isBlank() ? name : title;
@@ -235,11 +235,11 @@ public class Viewer {
 	public long selection() { return generation.get(); }
 
 	public boolean openParty(PartyClip clip, long selection, boolean pause) {
-		if (!enabled || client.getGameState() != GameState.LOGGED_IN || !generation.compareAndSet(selection, selection + 1)) return false;
+		if (!enabled || !loggedIn() || !generation.compareAndSet(selection, selection + 1)) return false;
 		if (loadTask != null) loadTask.cancel(true);
 		install("Party replay", null, clip.recording);
-		clock.seek(0, System.nanoTime());
-		clock.play(!pause, System.nanoTime());
+		clock.seek(0, nanoTime());
+		clock.play(!pause, nanoTime());
 		publish();
 		return true;
 	}
@@ -256,7 +256,7 @@ public class Viewer {
 
 	public void follow(PartyClip clip, double seconds, double speed, boolean play, boolean loop) {
 		if (!showing(clip)) return;
-		long now = System.nanoTime();
+		long now = nanoTime();
 		clock.loop(loop);
 		clock.speed(speed, now);
 		if (loop && clock.duration() > 0 && play) seconds %= clock.duration();
@@ -271,7 +271,7 @@ public class Viewer {
 		onClient(() -> {
 			if (floating != null && !loading) {
 				controls++;
-				clock.play(!clock.playing(), System.nanoTime());
+				clock.play(!clock.playing(), nanoTime());
 				publish();
 			}
 		});
@@ -291,7 +291,7 @@ public class Viewer {
 			double target = direction == 0 ? recording.review.reviewStart
 				: recording.review.step(clock.time(), recording.duration, direction > 0);
 			if (!Double.isFinite(target)) return;
-			long now = System.nanoTime();
+			long now = nanoTime();
 			controls++;
 			clock.play(false, now);
 			clock.seek(target, now);
@@ -301,20 +301,13 @@ public class Viewer {
 		});
 	}
 
-	void creator(boolean value) {
-		onClient(() -> {
-			creator = value;
-			window.appearance(creator, hitsplats);
-			publish();
-		});
-	}
+	void creator(boolean value) { onClient(() -> { creator = value; appearance(); }); }
 
-	void hitsplats(boolean value) {
-		onClient(() -> {
-			hitsplats = value;
-			window.appearance(creator, hitsplats);
-			publish();
-		});
+	void hitsplats(boolean value) { onClient(() -> { hitsplats = value; appearance(); }); }
+
+	private void appearance() {
+		window.appearance(creator, hitsplats);
+		publish();
 	}
 
 	private void seek(double time, boolean pause) {
@@ -322,7 +315,7 @@ public class Viewer {
 		onClient(() -> {
 			if (pause && request != drag.get()) return;
 			if (loading || recording == null || (pause && floating == null)) return;
-			long now = System.nanoTime();
+			long now = nanoTime();
 			if (pause) clock.play(false, now);
 			controls++;
 			clock.seek(time, now);
@@ -341,14 +334,14 @@ public class Viewer {
 	}
 
 	private void openWindow() {
-		waitingForLogin = client.getGameState() != GameState.LOGGED_IN;
+		waitingForLogin = !loggedIn();
 		if (waitingForLogin) {
 			message = "Log in to watch the replay.";
 			return;
 		}
 		message = "";
 		floating = new FloatingPlayer(client, window, worker);
-		clock.play(true, System.nanoTime());
+		clock.play(true, nanoTime());
 		draw();
 	}
 
@@ -356,12 +349,12 @@ public class Viewer {
 	void mute(boolean mute) { onClient(() -> { muted = mute; publish(); }); }
 	void playEffects(boolean play) { onClient(() -> { playEffects = play; publish(); }); }
 	public boolean playingEffect() { return recording != null && recording.sounds.playing(); }
-	void speed(double speed) { onClient(() -> { controls++; clock.speed(speed, System.nanoTime()); syncAudio(); }); }
+	void speed(double speed) { onClient(() -> { controls++; clock.speed(speed, nanoTime()); syncAudio(); }); }
 	void loop(boolean loop) { onClient(() -> { controls++; clock.loop(loop); }); }
 
 	void clear() {
 		onClient(() -> {
-			closeWindow("Window closed. Press Show window to resume.");
+			closeWindow(CLOSED);
 			publish();
 		});
 	}
@@ -370,19 +363,17 @@ public class Viewer {
 	public void onClientTick(ClientTick event) {
 		if (!enabled) return;
 		try {
-			if (client.getGameState() == GameState.LOGGED_IN) {
-				if (waitingForLogin && !loading) {
+			if (loggedIn() && !loading) {
+				if (waitingForLogin) {
 					openWindow();
 					publish();
 				}
-				if (!loading) {
-					clock.tick(System.nanoTime());
-					draw();
-				}
+				clock.tick(nanoTime());
+				draw();
 			}
-			if (System.nanoTime() >= nextUi) {
+			if (nanoTime() >= nextUi) {
 				publish();
-				nextUi = System.nanoTime() + 200_000_000L;
+				nextUi = nanoTime() + 200_000_000L;
 			} else { syncAudio(); }
 		} catch (RuntimeException e) {
 			LOG.warn("Embertide replay stopped", e);
@@ -391,17 +382,19 @@ public class Viewer {
 		}
 	}
 
+	private boolean loggedIn() { return client.getGameState() == GameState.LOGGED_IN; }
+
 	private void draw() {
-		if (floating != null && client.getGameState() == GameState.LOGGED_IN) floating.draw(recording, clock);
+		if (floating != null && loggedIn()) floating.draw(recording, clock);
 	}
 
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event) {
 		if (event.getGameState() == GameState.LOGGED_IN) {
-			clock.seek(clock.time(), System.nanoTime());
+			clock.seek(clock.time(), nanoTime());
 			return;
 		}
-		if (floating != null && event.getGameState() != GameState.LOADING) closeWindow("Window closed. Press Show window to resume.");
+		if (floating != null && event.getGameState() != GameState.LOADING) closeWindow(CLOSED);
 		publish();
 	}
 
@@ -409,7 +402,7 @@ public class Viewer {
 		window.close();
 		floating = null;
 		waitingForLogin = false;
-		clock.play(false, System.nanoTime());
+		clock.play(false, nanoTime());
 		message = notice;
 	}
 
@@ -436,7 +429,7 @@ public class Viewer {
 	}
 
 	private void syncAudio() {
-		boolean play = enabled && !loading && floating != null && client.getGameState() == GameState.LOGGED_IN;
+		boolean play = enabled && !loading && floating != null && loggedIn();
 		PlaybackMix levels = mix;
 		voice.sync(play && !muted ? recording.voice : null, clock, levels);
 		if (recording != null) recording.sounds.sync(client, recording, clock, play && playEffects ? levels.effects : 0);

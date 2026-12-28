@@ -1,5 +1,6 @@
 package gg.embertide.runelite;
 
+import com.google.gson.JsonObject;
 import java.io.*;
 import java.util.*;
 import java.util.zip.*;
@@ -30,8 +31,16 @@ final class PackedRows {
 	final List<Chunk> chunks = new ArrayList<>();
 	int rows;
 	long plain;
+	boolean oversize;
 
 	PackedRows(RowEncoder encoder) { this.encoder = encoder; }
+
+	int append(List<byte[]> batch, JsonObject row) {
+		batch.add(encoder.encode(row));
+		oversize |= encoder.raw() && encoder.plain() > RawFrames.MAX_FRAME + 1;
+		encoder.kept();
+		return encoder.plain();
+	}
 
 	void add(List<byte[]> lines, long plain) {
 		if (lines.isEmpty()) return;
