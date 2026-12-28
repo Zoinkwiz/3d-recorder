@@ -1,29 +1,13 @@
 package gg.embertide.runelite;
 
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Dimension;
+import java.awt.*;
 import java.awt.event.HierarchyEvent;
 import java.util.List;
-import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
-import javax.swing.DefaultListCellRenderer;
-import javax.swing.JButton;
-import javax.swing.JCheckBox;
-import javax.swing.JComboBox;
-import javax.swing.JComponent;
-import javax.swing.JLabel;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.JProgressBar;
-import javax.swing.JSpinner;
-import javax.swing.SpinnerNumberModel;
+import javax.swing.*;
 import javax.swing.Timer;
 import net.runelite.client.ui.ColorScheme;
 
-/** Live input feedback stays visible with the setup controls folded away. */
-final class RecordingAudioPanel extends JPanel
-{
+final class RecordingAudioPanel extends JPanel {
 	private final EmbertidePlugin plugin;
 	private final Microphone mic;
 	private final MicrophoneCheck check;
@@ -46,8 +30,7 @@ final class RecordingAudioPanel extends JPanel
 	private List<Microphone.Device> shown;
 	private String selected;
 
-	RecordingAudioPanel(EmbertidePlugin plugin)
-	{
+	RecordingAudioPanel(EmbertidePlugin plugin) {
 		this.plugin = plugin;
 		mic = plugin.microphone();
 		check = plugin.microphoneCheck();
@@ -56,8 +39,7 @@ final class RecordingAudioPanel extends JPanel
 		setOpaque(false);
 		setAlignmentX(LEFT_ALIGNMENT);
 		setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
-		for (JButton button : List.of(expand, refresh, test))
-		{
+		for (var button : List.of(expand, refresh, test)) {
 			button.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ColorScheme.MEDIUM_GRAY_COLOR),
 				BorderFactory.createEmptyBorder(4, 6, 4, 6)));
 		}
@@ -68,8 +50,7 @@ final class RecordingAudioPanel extends JPanel
 			boolean open = !setup.isVisible();
 			setup.setVisible(open);
 			expand.setText(open ? "Hide audio settings" : "Audio settings");
-			if (open) { mic.refreshDevices(); }
-			else { plugin.cancelMicTest(); }
+			if (open) { mic.refreshDevices(); } else { plugin.cancelMicTest(); }
 			showSignal();
 			revalidate();
 		});
@@ -86,8 +67,7 @@ final class RecordingAudioPanel extends JPanel
 		setup.setOpaque(false);
 		setup.setAlignmentX(LEFT_ALIGNMENT);
 		setup.setVisible(false);
-		for (JCheckBox option : List.of(effects, record))
-		{
+		for (var option : List.of(effects, record)) {
 			option.setAlignmentX(LEFT_ALIGNMENT);
 			option.setOpaque(false);
 			setup.add(option);
@@ -97,23 +77,21 @@ final class RecordingAudioPanel extends JPanel
 		record.addActionListener(e -> {
 			boolean on = record.isSelected();
 			if (on && JOptionPane.showConfirmDialog(this, EmbertideConfig.MIC_WARNING,
-				"Record microphone?", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION)
-			{
+				"Record microphone?", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) {
 				record.setSelected(false);
 				return;
 			}
 			plugin.setRecordMicrophone(on);
 		});
 
-		DefaultListCellRenderer renderer = new DefaultListCellRenderer();
+		var renderer = new DefaultListCellRenderer();
 		renderer.putClientProperty("html.disable", true);
 		devices.setRenderer(renderer);
 		devices.setPrototypeDisplayValue(new Microphone.Device("", "System default"));
 		devices.getAccessibleContext().setAccessibleName("Microphone input");
 		devices.addActionListener(e -> {
-			Microphone.Device device = (Microphone.Device) devices.getSelectedItem();
-			if (!updating && device != null && (choice.blocked() || !device.id.equals(mic.selected())))
-			{
+			var device = (Microphone.Device) devices.getSelectedItem();
+			if (!updating && device != null && (choice.blocked() || !device.id.equals(mic.selected()))) {
 				plugin.selectMicrophone(device.id);
 			}
 		});
@@ -123,20 +101,18 @@ final class RecordingAudioPanel extends JPanel
 		refresh.addActionListener(e -> mic.refreshDevices());
 		test.setToolTipText("<html>Hear the same 16 kHz mono audio<br>used in clips. The test stays local.</html>");
 		test.addActionListener(e -> {
-			if (check.active()) { plugin.cancelMicTest(); }
-			else if (JOptionPane.showConfirmDialog(this,
+			if (check.active()) { plugin.cancelMicTest(); } else if (JOptionPane.showConfirmDialog(this,
 				"Speak for three seconds, then listen back.\nThe test audio stays local.\n"
 					+ "Mic audio in recordings and clips pauses during the test.",
-				"Test microphone?", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
-			{
-				if (isShowing()) { plugin.testMicrophone(); }
+				"Test microphone?", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+				if (isShowing()) plugin.testMicrophone();
 			}
 		});
 		setup.add(row(test, refresh));
 		result.setAlignmentX(LEFT_ALIGNMENT);
 		result.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		setup.add(result);
-		JLabel timing = new JLabel("Mic shift (ms)");
+		var timing = new JLabel("Mic shift (ms)");
 		timing.setLabelFor(shift);
 		String tip = "<html>For new recordings and clip buffers.<br>Negative moves voice earlier, positive later.<br>Use 0 to reset.</html>";
 		timing.setToolTipText(tip);
@@ -145,81 +121,69 @@ final class RecordingAudioPanel extends JPanel
 		setup.add(row(timing, shift));
 		add(setup);
 		addHierarchyListener(e -> {
-			if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) { return; }
-			if (isShowing()) { activate(); }
-			else { deactivate(); }
+			if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) return;
+			if (isShowing()) { activate(); } else { deactivate(); }
 		});
 	}
 
-	private static JPanel row(JComponent left, JComponent right)
-	{
-		JPanel row = new JPanel(new BorderLayout(4, 0));
+	private static JPanel row(JComponent left, JComponent right) {
+		var row = new JPanel(new BorderLayout(4, 0));
 		row.setAlignmentX(LEFT_ALIGNMENT);
 		row.setOpaque(false);
 		row.add(left, BorderLayout.CENTER);
-		if (right != null) { row.add(right, BorderLayout.EAST); }
+		if (right != null) row.add(right, BorderLayout.EAST);
 		return row;
 	}
 
-	void activate()
-	{
-		if (mic == null || !isShowing()) { return; }
-		if (setup.isVisible()) { mic.refreshDevices(); }
+	void activate() {
+		if (mic == null || !isShowing()) return;
+		if (setup.isVisible()) mic.refreshDevices();
 		sample.start();
 	}
 
-	void deactivate()
-	{
+	void deactivate() {
 		sample.stop();
 		plugin.cancelMicTest();
 	}
 
-	void update(EmbertidePlugin.PanelState snapshot)
-	{
-		if (mic == null) { return; }
+	void update(EmbertidePlugin.PanelState snapshot) {
+		if (mic == null) return;
 		updating = true;
-		try
-		{
+		try {
 			effects.setSelected(snapshot.gameEffectsEnabled);
 			record.setSelected(snapshot.microphoneEnabled);
 			shift.setValue(Math.min(1000, Math.max(-1000, snapshot.micTiming)));
 			devices.setEnabled(snapshot.audioReady);
 			test.setEnabled(snapshot.audioReady && !choice.blocked());
 			refresh.setEnabled(snapshot.audioReady);
-			List<Microphone.Device> inventory = mic.devices();
+			var inventory = mic.devices();
 			String id = mic.selected();
-			if (!devices.isPopupVisible() && (inventory != shown || !id.equals(selected)))
-			{
+			if (!devices.isPopupVisible() && (inventory != shown || !id.equals(selected))) {
 				shown = inventory;
 				selected = id;
 				devices.removeAllItems();
 				Microphone.Device current = null;
-				for (Microphone.Device device : inventory)
-				{
+				for (var device : inventory) {
 					devices.addItem(device);
-					if (device.id.equals(id)) { current = device; }
+					if (device.id.equals(id)) current = device;
 				}
-				if (current == null)
-				{
+				if (current == null) {
 					current = new Microphone.Device(id, mic.selectedName() + " (disconnected)");
 					devices.addItem(current);
 				}
 				devices.setSelectedItem(choice.blocked() ? null : current);
 				devices.setToolTipText("Input · " + current.name);
 			}
-		}
-		finally { updating = false; }
+		} finally { updating = false; }
 		showSignal();
 	}
 
-	private void showSignal()
-	{
-		if (mic == null) { return; }
+	private void showSignal() {
+		if (mic == null) return;
 		int db = (int) Math.round(mic.levelDbfs());
 		boolean listening = mic.listening();
 		String label;
-		switch (mic.status())
-		{
+		switch (mic.status()) {
 			case CONNECTING: label = "Connecting…"; break;
 			case OPENING: label = "Opening mic…"; break;
 			case LISTENING: label = db > -3 ? "Mic · too loud" : "Mic connected"; break;
