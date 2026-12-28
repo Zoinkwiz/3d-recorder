@@ -66,6 +66,47 @@ public class ReplayReviewTest
 	}
 
 	@Test
+	public void localOverheadPrayersFollowChangesAndSeeksAndNeverReachParty() throws Exception
+	{
+		String text = START + "death'}}\n" + TICK + "0}\n"
+			+ "{'type':'osrs.head_icons','elapsed_s':1,'payload':{'icons':[['player',2,-1],['boss',-1,-1,440,1]]}}\n"
+			+ "{'type':'osrs.head_icons','elapsed_s':2,'payload':{'icons':[['player',0,-1],['boss',-1,-1]]}}\n"
+			+ "{'type':'osrs.head_icons','elapsed_s':3,'payload':{'icons':[['player',-1,-1]]}}\n" + END;
+		byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+		Recording recording = local(bytes);
+		assertTrue(recording.review.hasPrayers);
+		assertFalse(recording.review.hasHits());
+		Recording.Scene scene = recording.sceneAt(1);
+		assertEquals(1, Recording.at(scene.prayers.get("boss"), 1.5).id);
+		assertEquals(-1, Recording.at(scene.prayers.get("boss"), 2).id);
+		ReplayActors.Figure f = new ReplayActors.Figure(new Recording.Actor("player"), null, null, -1, 0, 0);
+		f.instance = new FloatingFrame.Instance(null, 0, 0, 0, 0);
+		List<ReplayHit.Marker> labels = new ArrayList<>();
+		for (double t : new double[]{.5, 1, 2, 3, 1.5}) ReplayHit.prayer(labels, scene.prayers.get("player"), f, t, 0);
+		assertEquals(3, labels.size());
+		assertEquals("Magic", labels.get(0).text);
+		assertEquals("Melee", labels.get(1).text);
+		assertEquals("Magic", labels.get(2).text);
+		f.actor.presence.add(new Recording.Presence(1.25, true));
+		ReplayHit.prayer(labels, scene.prayers.get("player"), f, 1.5, 0);
+		assertEquals(3, labels.size());
+		Recording party = new PartyClip(bytes).recording;
+		assertFalse(party.review.hasPrayers);
+		assertTrue(party.sceneAt(1).prayers.isEmpty());
+	}
+
+	@Test
+	public void malformedOverheadsAndUnrecognisedSpriteArchivesAreIgnored()
+	{
+		Recording.Scene scene = new Recording.Scene(0, "osrs:surface");
+		ReplayReview review = new ReplayReview();
+		review.icons(scene, json("{'icons':[null,[],[null,2,-1],['a',15,-1],['b',-1,-1,9,2],['c','2',-1]]}")
+			.getAsJsonArray("icons"), 1);
+		assertTrue(scene.prayers.isEmpty());
+		assertFalse(review.hasPrayers);
+	}
+
+	@Test
 	public void oldSparseClipsAndBadCuesHaveSafeFallbacks() throws Exception
 	{
 		String valid = START + "death'}}\n" + TICK + "0}\n" + END;

@@ -18,7 +18,7 @@ final class WatchPanel extends JPanel {
 	private final JButton back = new JButton("-1 tick");
 	private final JButton next = new JButton("+1 tick");
 	private final JButton death = new JButton("Review death");
-	private final JCheckBox hits = new JCheckBox("Show hitsplats");
+	private final JCheckBox hits = new JCheckBox("Hits and prayers");
 	private final JLabel damage = new JLabel();
 	private final JCheckBox creator = new JCheckBox("Hide replay controls");
 	private final JLabel restore = new JLabel("<html>Double-click the replay<br>to show controls again.</html>");
@@ -58,12 +58,12 @@ final class WatchPanel extends JPanel {
 		seek.setOpaque(false);
 		loop.setOpaque(false);
 		hits.setOpaque(false);
-		hits.setToolTipText("<html>Show recorded hit amounts<br>and your HP at each hit.</html>");
+		hits.setToolTipText("<html>Show recorded hits, your HP and<br>overhead prayers in local replays.<br>Unavailable for party replays.</html>");
 		damage.setForeground(ColorScheme.BRAND_ORANGE);
 		creator.setOpaque(false);
 		restore.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
 		restore.setVisible(false);
-		creator.setToolTipText("<html>Hide the replay frame, controls<br>and hitsplats. Double-click the<br>scene to bring them back.</html>");
+		creator.setToolTipText("<html>Hide the replay frame, controls<br>and combat labels. Double-click the<br>scene to bring them back.</html>");
 		death.setToolTipText("<html>Replay the last three ticks<br>before the fatal hit or death.</html>");
 		death.setMaximumSize(new Dimension(Integer.MAX_VALUE, death.getPreferredSize().height));
 		back.setToolTipText("Pause and go to the previous game tick.");

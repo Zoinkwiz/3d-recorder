@@ -139,8 +139,8 @@ public class EmbertidePlugin extends Plugin {
 	private NavigationButton navigationButton;
 	private final PvpKillCredits pvpKills = new PvpKillCredits();
 	private volatile OsrsCapture capture;
-	private final ClipBuffers clips = new ClipBuffers(() -> this.nanos.getAsLong(),
-		watcher -> new ClipBuffer(watcher, gson, executor), this::clipCapture, this::clipFile, this::clipCompleted,
+	private final ClipBuffers clips = new ClipBuffers(() -> this.nanos.getAsLong(), () -> config,
+		this::clipCapture, this::clipFile, this::clipCompleted,
 		() -> gson, task -> executor.execute(task), () -> clipAssembler != null ? clipAssembler : executor);
 	static final String READY = "Ready to record.";
 	private volatile String notice = READY;
@@ -375,7 +375,7 @@ public class EmbertidePlugin extends Plugin {
 			case HOPPING:
 			case CONNECTION_LOST:
 
-				if (event.getGameState() == GameState.HOPPING) { clips.beginHop(config.clipAfter()); }
+				if (event.getGameState() == GameState.HOPPING) { clips.beginHop(); }
 				else { clips.stop("logged out"); }
 				endCapture("logged out", false);
 				if (series != null && heldSince < 0) {

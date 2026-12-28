@@ -278,15 +278,15 @@ public class WorldHopTest
 		assertEquals(7, plugin.panelState().clipHistory);
 		tick(21);
 		tick(40);
-		// The second capture has only 19s, so the first cannot retire yet.
-		assertEquals(40, plugin.panelState().clipHistory);
+		// Available lead-in is capped at the requested length, even before rotation.
+		assertEquals(20, plugin.panelState().clipHistory);
 		tick(41);
 		assertEquals(20, plugin.panelState().clipHistory);
 		state(GameState.HOPPING);
 		seconds = 45;
 		state(GameState.LOGGED_IN);
 		tick(47);
-		assertEquals(22, plugin.panelState().clipHistory);
+		assertEquals(20, plugin.panelState().clipHistory);
 		state(GameState.LOGIN_SCREEN);
 		assertEquals(0, plugin.panelState().clipHistory);
 	}
@@ -1001,7 +1001,7 @@ public class WorldHopTest
 	@Test
 	public void repeatedHopsDoNotUseUpTheLookBackOrStartAFile() throws IOException
 	{
-		tick(20); // Both rolling captures now have a scene.
+		tick(20);
 		tick(37);
 		state(GameState.HOPPING);
 		seconds = 44;
@@ -1018,7 +1018,7 @@ public class WorldHopTest
 		List<JsonObject> rows = rows();
 		assertEquals(3, count(rows, "osrs.scene_loaded"));
 		assertEquals(2, count(rows, RowTypes.SCENE));
-		assertEquals(50, rows.get(0).getAsJsonObject("clip").get("at_s").getAsDouble(), 0.001);
+		assertEquals(33, rows.get(0).getAsJsonObject("clip").get("at_s").getAsDouble(), 0.001);
 	}
 
 	@Test
@@ -1317,6 +1317,78 @@ public class WorldHopTest
 	}
 
 	@Test
+	public void automaticAndManualClipsCutAtTheRequestedLeadIn() throws Exception
+	{
+		ByteArrayOutputStream second = new ByteArrayOutputStream();
+		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(file, second);
+		for (int at = 1; at <= 35; at++) tick(at);
+		plugin.onActorDeath(new ActorDeath(player));
+		tick(36);
+		tick(40);
+		checkWindow(file, 20, 25);
+		// Saving the previous clip must not consume the lead-in to this one.
+		tick(41);
+		plugin.clipThat();
+		tick(42);
+		tick(46);
+		checkWindow(second, 20, 25);
+	}
+
+	@Test
+	public void overlappingHydraTriggersExtendOnlyTheTail() throws Exception
+	{
+		for (int at = 1; at <= 33; at++) tick(at);
+		plugin.onActorDeath(new ActorDeath(player));
+		tick(34);
+		tick(36);
+		plugin.clipThat();
+		tick(37);
+		tick(38);
+		assertTrue(plugin.panelState().clips.isEmpty());
+		tick(41);
+		checkWindow(file, 20, 28);
+		assertEquals("death", rows().get(0).getAsJsonObject("clip").get("reason").getAsString());
+		assertEquals(1, count(rows(), "osrs.clip_mark"));
+	}
+
+	@Test
+	public void manualOnlyTwoMinuteSaveAfterEnablingAndHopping() throws Exception
+	{
+		when(config.clipDeaths()).thenReturn(false);
+		tick(1);
+		assertFalse(plugin.panelState().canClip);
+		when(config.clipManual()).thenReturn(true);
+		when(config.clipBefore()).thenReturn(120);
+		for (int at = 2; at <= 80; at++) tick(at);
+		assertEquals(78, plugin.panelState().clipHistory);
+		state(GameState.HOPPING);
+		seconds = 86;
+		state(GameState.LOGGED_IN);
+		for (int at = 86; at <= 140; at++) tick(at);
+		assertEquals(120, plugin.panelState().clipHistory);
+		plugin.clipThat();
+		tick(145);
+		checkWindow(file, 126, 131);
+	}
+
+	@Test
+	public void activeOverheadIsCapturedAgainAfterChangingWorlds() throws Exception
+	{
+		when(player.getOverheadIcon()).thenReturn(net.runelite.api.HeadIcon.MAGIC);
+		tick(1);
+		state(GameState.HOPPING);
+		seconds = 3;
+		when(client.getWorld()).thenReturn(302);
+		state(GameState.LOGGED_IN);
+		tick(4);
+		plugin.clipThat();
+		tick(9);
+		List<JsonObject> changes = payloads(rows(), RowTypes.HEAD_ICONS);
+		assertEquals(2, changes.stream()
+			.filter(p -> p.getAsJsonArray("icons").get(0).getAsJsonArray().get(1).getAsInt() == 2).count());
+	}
+
+	@Test
 	public void tenMinutesBeforeHotkeyWithFullTailAndNoBackgroundFile() throws Exception
 	{
 		when(config.clipBefore()).thenReturn(600);
@@ -1340,12 +1412,12 @@ public class WorldHopTest
 		when(config.clipBefore()).thenReturn(60);
 		tick(1);
 		tick(7);
-		assertEquals(6, plugin.panelState().clipAvailable);
+		assertEquals(7, plugin.panelState().clipAvailable);
 		plugin.clipThat();
 		tick(10);
 		plugin.clipThat();
 		tick(15);
-		checkWindow(file, 6, 14);
+		checkWindow(file, 7, 15);
 		for (int at = 16; at <= 121; at++) { tick(at); }
 		plugin.clipThat();
 		tick(126);
@@ -1442,16 +1514,16 @@ public class WorldHopTest
 		for (int at = 0; at <= 180; at++)
 		{
 			seconds = at;
-			rolling.tick(plugin.nanos.getAsLong(), 600, 5, 600);
+			rolling.tick(plugin.nanos.getAsLong(), 5, 600);
 			if (at % 60 == 0) { parts.get(parts.size() - 1).samples = 100_000; }
 		}
 		seconds = 190;
-		rolling.tick(plugin.nanos.getAsLong(), 600, 5, 600);
+		rolling.tick(plugin.nanos.getAsLong(), 5, 600);
 		assertEquals(70, rolling.available());
 		assertEquals(0, file.size());
-		rolling.queue(new ClipTriggers.Trigger("clip_key", "Save"), plugin.nanos.getAsLong());
+		rolling.queue(new ClipTriggers.Trigger("clip_key", "Save"), plugin.nanos.getAsLong(), 600, 5);
 		seconds = 195;
-		rolling.tick(plugin.nanos.getAsLong(), 600, 5, 600);
+		rolling.tick(plugin.nanos.getAsLong(), 5, 600);
 		assertEquals(75, result.get(0).seconds, 0.01);
 		checkWindow(file, 70, 75);
 	}

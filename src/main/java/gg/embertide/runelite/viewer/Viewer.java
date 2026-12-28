@@ -456,7 +456,7 @@ public class Viewer {
 		double elapsed = clock.time(), total = clock.duration(), rate = clock.speed();
 		boolean looping = clock.looping();
 		boolean clean = creator, showHits = hitsplats;
-		boolean hasHits = recording != null && recording.review.hasHits();
+		boolean hasHits = recording != null && (recording.review.hasHits() || recording.review.hasPrayers);
 		boolean death = recording != null && Double.isFinite(recording.review.reviewStart);
 		String hit = hasHits && showHits && !clean ? recording.review.readout(recording, elapsed) : "";
 		WatchPanel.View state = floating != null ? WatchPanel.View.WINDOW : waitingForLogin ? WatchPanel.View.WAITING : WatchPanel.View.CLOSED;

@@ -44,7 +44,7 @@ final class LongClips {
 	private OsrsCapture capture;
 	private ClipHistory history;
 	private boolean rediscover;
-	private int before, after, available;
+	private int available;
 
 	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
 	private static final class Minute {
@@ -119,7 +119,7 @@ final class LongClips {
 		return max(from, at - (MAX_DURATION - MAX_TAIL));
 	}
 
-	void queue(ClipTriggers.Trigger trigger, long at) {
+	void queue(ClipTriggers.Trigger trigger, long at, int before, int after) {
 		for (var save : saves) {
 			if (!trigger.separate() && !save.trigger.separate() && at <= save.until && at + after*SECOND <= save.limit()) {
 				save.trigger.requests.addAll(trigger.requests);
@@ -137,10 +137,7 @@ final class LongClips {
 		saves.add(new Save(trigger, from(at, trigger.beforeSeconds(before)), at, after, file));
 	}
 
-	void tick(long now, int before, int after, int retain) {
-		this.before = before;
-		this.after = after;
-
+	void tick(long now, int after, int retain) {
 		if (!saves.isEmpty()) trim(Long.MIN_VALUE);
 		finishDue(now, false);
 		if (capture != null && (capture.exhausted() || history.failed || running() && (capture.seconds() >= 60

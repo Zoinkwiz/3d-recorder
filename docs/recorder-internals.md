@@ -12,14 +12,13 @@ For example, `PvpKillCredits` allows a short delay between seeing a death and
 the local player's kill counter changing. Counting once per open window would
 multiply the same kill.
 
-`ClipBuffers` staggers short windows so at least one can retain the requested
-lead-in and continue through the tail. The oldest suitable window can contain
-more than the requested history. The first event names the clip and chooses
-webhook routes. Later events can extend the tail. Use the clip marker when
-seeking to the event. Subtracting the configured lead-in from the file length
-gives the wrong time for overlapping windows.
+`ClipBuffers` uses one rolling history for short and long saves. The first
+event names the clip and chooses webhook routes. Later events can extend
+the tail, except credited PvP kills, which have independent windows.
+Use the clip marker when seeking to the event. Hops and overlapping events
+can extend the wall-clock length.
 
-`LongClips` shares a rolling history across longer saves. A checkpoint contains
+`LongClips` keeps each requested start independent of checkpoint rotation. A checkpoint contains
 the scene needed to resume decoding. Evict whole checkpoints under pressure.
 `ClipWindow` rebuilds the state at the cut and rebases events on a worker.
 Treat its input as immutable because another pending save can still use it.

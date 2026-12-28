@@ -60,6 +60,7 @@ final class Recording {
 		final double start;
 		final String dimension;
 		final Map<String, Actor> actors = new LinkedHashMap<>();
+		final Map<String, List<Variant>> prayers = new HashMap<>();
 		final Map<String, List<ReplayHit>> hits = new LinkedHashMap<>();
 		final ReplayWorldEffects effects = new ReplayWorldEffects();
 		final List<List<Drop>> drops = new ArrayList<>();

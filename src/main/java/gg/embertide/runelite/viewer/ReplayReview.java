@@ -8,12 +8,39 @@ final class ReplayReview {
 	private static final int LEAD_TICKS = 3;
 	private static final double TICK = .6;
 	private final List<Sample> ticks = new ArrayList<>();
-	private int hits, targets;
+	private int hits, targets, iconChanges, iconActors;
+	boolean hasPrayers;
 	private double death = Double.NaN;
 	boolean deathClip;
 	double reviewStart = Double.NaN;
 
 	boolean hasHits() { return hits > 0; }
+
+	// Only the fixed prayer sprite table is recognised. Ignore arbitrary archive IDs.
+	void icons(Scene scene, JsonArray changes, double time) {
+		for (var row : changes) {
+			if (iconChanges >= 100_000) break;
+			if (!row.isJsonArray()) continue;
+			var entry = row.getAsJsonArray();
+			if (entry.size() < 3 || !entry.get(0).isJsonPrimitive() || !entry.get(0).getAsJsonPrimitive().isString()) continue;
+			String id = entry.get(0).getAsString();
+			if (id.isEmpty() || id.length() > 256) continue;
+			int prayer = ReplayWorldEffects.integer(entry.get(1), 14);
+			for (int i = 3; prayer < 0 && i + 1 < entry.size(); i += 2) {
+				if (ReplayWorldEffects.integer(entry.get(i), 440) == 440)
+					prayer = ReplayWorldEffects.integer(entry.get(i + 1), 14);
+			}
+			var track = scene.prayers.get(id);
+			if (track == null) {
+				if (prayer < 0 || iconActors >= 16_384) continue;
+				scene.prayers.put(id, track = new ArrayList<>());
+				iconActors++;
+			}
+			track.add(new Variant(time, prayer));
+			iconChanges++;
+			hasPrayers = true;
+		}
+	}
 
 	void hit(Scene scene, JsonObject payload, double time) {
 		var target = payload.get("target");
