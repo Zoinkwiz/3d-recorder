@@ -102,6 +102,8 @@ public class FloatingSceneTest
 		assertEquals(12, running.actors.get(0).x, .001);
 		verify(client).loadModelData(11);
 		verify(client).loadModelData(12);
+		// Loading both hand models can spend the first frame's 3 ms copy budget.
+		assertEquals(1, scene.capture(recording, .6, ReplayCamera.HOME).actors.size());
 		verify(client).applyTransformations(actor, action, 0, run, 0);
 		assertEquals(1, scene.capture(recording, .9, ReplayCamera.HOME).actors.size());
 		assertEquals(3451, recording.appearance("player", .9).equipment[3]);

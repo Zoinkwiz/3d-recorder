@@ -407,15 +407,17 @@ final class FloatingScene {
 	}
 
 	private void worldEffects(double time, Sample origin, ReplayCamera camera, FloatingFrame frame) {
-		int attempts = 0;
+		// Shots cannot spend the budget for floor hazards. Both still share the face limit.
+		int shots = 0, stationary = 0;
 		for (var slot : scene.effects.slots) {
-			if (attempts >= ReplayWorldEffects.MAX_ATTEMPTS || faces >= 225_000) break;
+			if (faces >= 225_000) break;
 			var event = Recording.at(slot, time);
 			if (event == null || time >= event.end) continue;
+			if ((event.to == null ? stationary : shots) >= ReplayWorldEffects.MAX_ATTEMPTS) continue;
 			var place = event.at(scene, models, plane, time);
 			if (place == null || abs(place.x - origin.x - camera.x) > 24
 				|| abs(place.y - origin.y - camera.y) > 24) continue;
-			attempts++;
+			if (event.to == null) stationary++; else shots++;
 			Model base = models.spot(event.id);
 			if (base == null) continue;
 			var def = models.spotDefinition(event.id);
