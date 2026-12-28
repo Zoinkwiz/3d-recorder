@@ -8,3 +8,5 @@ nbactions.xml
 nb-configuration.xml
 nbproject/
 *.iml
+
+/tools/node_modules/

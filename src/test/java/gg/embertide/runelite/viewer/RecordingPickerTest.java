@@ -91,6 +91,10 @@ public class RecordingPickerTest
 		assertEquals("player · Manual", clip.title);
 		assertTrue(clip.date.contains("17:35"));
 		assertTrue(clip.matches("manual"));
+		RecordingEntry voiced = entry("mic-" + clip.name, "{'clip':{'reason':'clip_key','title':'Clip'}}", true);
+		assertTrue(voiced.clip);
+		assertEquals(clip.title, voiced.title);
+		assertEquals(clip.date, voiced.date);
 	}
 
 	@Test

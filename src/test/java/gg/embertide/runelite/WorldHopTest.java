@@ -1215,11 +1215,22 @@ public class WorldHopTest
 		finally { plugin.cancelMicTest(); }
 	}
 
+	@org.junit.Rule public final org.junit.rules.TemporaryFolder audioFolder = new org.junit.rules.TemporaryFolder();
+
+	private void readVoiceFile(EmbertidePlugin.SavedFile saved, ByteArrayOutputStream target) throws IOException
+	{
+		assertTrue(saved.name.startsWith("mic-osrs-"));
+		try (var input = saved.path.openInputStream())
+		{
+			input.transferTo(target);
+		}
+	}
+
 	@Test
 	public void oneInputKeepsDistinctTimesInLocalClipAndFullRecording() throws Exception
 	{
+		set("folder", Filepath.Unchecked.getRooted(audioFolder.getRoot().toPath()));
 		ByteArrayOutputStream recording = new ByteArrayOutputStream();
-		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(recording, file);
 		TargetDataLine input = mock(TargetDataLine.class);
 		CountDownLatch captured = new CountDownLatch(1);
 		when(input.isOpen()).thenReturn(true);
@@ -1254,6 +1265,8 @@ public class WorldHopTest
 			verify(input, timeout(2000)).close();
 			tick(4);
 			tick(8);
+			readVoiceFile(plugin.panelState().saved.get(0), recording);
+			readVoiceFile(plugin.panelState().clips.get(0), file);
 			List<JsonObject> sessionAudio = payloads(rows(recording), RowTypes.MICROPHONE);
 			List<JsonObject> clipAudio = payloads(rows(), RowTypes.MICROPHONE);
 			assertEquals(1, sessionAudio.size());
@@ -1385,6 +1398,7 @@ public class WorldHopTest
 	@Test
 	public void rollingAudioIsCutAtTheClipStartButNotAtTheNextCheckpoint() throws Exception
 	{
+		set("folder", Filepath.Unchecked.getRooted(audioFolder.getRoot().toPath()));
 		when(config.clipBefore()).thenReturn(60);
 		when(config.recordMicrophone()).thenReturn(true);
 		Field field = EmbertidePlugin.class.getDeclaredField("clips");
@@ -1399,6 +1413,7 @@ public class WorldHopTest
 		tick(70);
 		plugin.clipThat();
 		tick(75);
+		readVoiceFile(plugin.panelState().clips.get(0), file);
 		checkWindow(file, 60, 65);
 		List<JsonObject> audio = payloads(rows(), RowTypes.MICROPHONE);
 		assertEquals(2, audio.size());

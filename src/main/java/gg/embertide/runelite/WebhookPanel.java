@@ -1,37 +1,22 @@
 package gg.embertide.runelite;
 
-import java.awt.BorderLayout;
+import java.awt.*;
 import java.awt.Component;
-import java.awt.GridLayout;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
-import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
-import javax.swing.JButton;
-import javax.swing.JCheckBox;
-import javax.swing.JLabel;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.JPasswordField;
+import javax.swing.*;
 import net.runelite.client.ui.ColorScheme;
 
-/** Mask the URL while entering it and show only the destination host afterwards. */
-final class WebhookPanel extends JPanel
-{
+final class WebhookPanel extends JPanel {
 	private static final Map<String, String> LABELS = Map.of(
 		"clip_key", "Manual clips", "death", "Deaths", "drop", "Big drops", "level", "Level-ups",
 		"pet", "Pets", "collection_log", "Collection log", "kill", "Boss kills",
 		ClipTriggers.PVP_KILL, "PvP kills", "plugin", "Other plugins");
-
 	private final ClipWebhooks routes;
 	private final JPanel list = new JPanel();
 	private final JButton add = new JButton("Add webhook…");
 
-	WebhookPanel(ClipWebhooks routes)
-	{
+	WebhookPanel(ClipWebhooks routes) {
 		super(new BorderLayout(0, 10));
 		this.routes = routes;
 		add(new JLabel("<html>Send watch links for new clips after you upload them.<br>"
@@ -44,27 +29,23 @@ final class WebhookPanel extends JPanel
 		refresh();
 	}
 
-	static void show(Component owner, ClipWebhooks routes)
-	{
-		if (routes != null)
-		{
+	static void show(Component owner, ClipWebhooks routes) {
+		if (routes != null) {
 			JOptionPane.showMessageDialog(owner, new WebhookPanel(routes), "Share links with webhooks", JOptionPane.PLAIN_MESSAGE);
 		}
 	}
 
-	private void refresh()
-	{
+	private void refresh() {
 		list.removeAll();
-		for (ClipWebhooks.Route route : routes.routes())
-		{
-			JLabel host = new JLabel(route.host);
+		for (var route : routes.routes()) {
+			var host = new JLabel(route.host);
 			host.setForeground(ColorScheme.BRAND_ORANGE);
-			JButton remove = new JButton("Remove");
+			var remove = new JButton("Remove");
 			remove.addActionListener(event -> {
 				routes.remove(route);
 				refresh();
 			});
-			JPanel row = new JPanel(new BorderLayout(8, 4));
+			var row = new JPanel(new BorderLayout(8, 4));
 			row.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
 			row.add(host, BorderLayout.CENTER);
 			row.add(remove, BorderLayout.EAST);
@@ -73,22 +54,20 @@ final class WebhookPanel extends JPanel
 			row.add(new JLabel("<html><body style='width:280px'>" + triggers + "</body></html>"), BorderLayout.SOUTH);
 			list.add(row);
 		}
-		if (list.getComponentCount() == 0) { list.add(new JLabel("No webhooks enabled")); }
+		if (list.getComponentCount() == 0) list.add(new JLabel("No webhooks enabled"));
 		add.setEnabled(routes.routes().size() < ClipWebhooks.LIMIT);
 		list.revalidate();
 		list.repaint();
 		java.awt.Window window = javax.swing.SwingUtilities.getWindowAncestor(this);
-		if (window != null) { window.pack(); }
+		if (window != null) window.pack();
 	}
 
-	private void prompt()
-	{
-		JPasswordField address = new JPasswordField(34);
-		JPanel kinds = new JPanel(new GridLayout(0, 2, 8, 4));
+	private void prompt() {
+		var address = new JPasswordField(34);
+		var kinds = new JPanel(new GridLayout(0, 2, 8, 4));
 		Map<String, JCheckBox> choices = new LinkedHashMap<>();
-		for (String reason : ClipWebhooks.REASONS)
-		{
-			JCheckBox choice = new JCheckBox(LABELS.get(reason));
+		for (var reason : ClipWebhooks.REASONS) {
+			var choice = new JCheckBox(LABELS.get(reason));
 			choices.put(reason, choice);
 			kinds.add(choice);
 		}
@@ -96,28 +75,22 @@ final class WebhookPanel extends JPanel
 			"Only use a destination you trust. It receives your IP address and\n"
 				+ "the watch link. Anyone with the link can view and forward it.\n"
 				+ "Viewers can hear microphone audio you include in the upload."};
-		try
-		{
+		try {
 			while (JOptionPane.showOptionDialog(this, message, "Add a webhook for this session",
 				JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null,
-				new String[]{"Enable sharing", "Cancel"}, "Cancel") == 0)
-			{
-				Set<String> reasons = choices.entrySet().stream().filter(e -> e.getValue().isSelected())
+				new String[]{"Enable sharing", "Cancel"}, "Cancel") == 0) {
+				var reasons = choices.entrySet().stream().filter(e -> e.getValue().isSelected())
 					.map(Map.Entry::getKey).collect(Collectors.toSet());
 				char[] url = address.getPassword();
-				try
-				{
-					if (routes.add(new String(url).strip(), reasons))
-					{
+				try {
+					if (routes.add(new String(url).strip(), reasons)) {
 						refresh();
 						return;
 					}
-				}
-				finally { Arrays.fill(url, '\0'); }
+				} finally { Arrays.fill(url, '\0'); }
 				JOptionPane.showMessageDialog(this, "Choose at least one trigger and a new public HTTPS URL.\n"
 					+ "Use port 443 and leave out usernames, passwords and fragments.", "Check webhook", JOptionPane.WARNING_MESSAGE);
 			}
-		}
-		finally { address.setText(""); }
+		} finally { address.setText(""); }
 	}
 }

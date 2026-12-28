@@ -137,6 +137,12 @@ its previous setting. Use 0 to remove the adjustment for new files.
 The track uses 16 kHz mono audio and adds up to about 2 MiB per minute
 to the compressed file. Anyone who receives the original file can hear it.
 
+New recordings with voice start with `mic-osrs-`. Older versions of Studio
+skip these files when scanning for recordings and recovering interrupted
+sessions. Keep the prefix. Opening the original manually in an older Studio
+can include voice in account backups. This naming change does not protect
+files you saved previously.
+
 To hear your microphone on the website, press **Upload** on a saved clip
 and tick **Include microphone audio**. The box appears only on clips with
 a microphone track and starts unchecked every time. Anyone with the link
@@ -582,6 +588,12 @@ python3 examples/read_clip.py "clip.e4d" > timeline.jsonl
    every clip**. **Always ask before uploading** still waits for your
    approval. By itself, adding a webhook never starts an upload.
 
+For a clan Discord channel, each player who wants to share their own deaths
+can enable **Your deaths** in **Always clip** and select only **Deaths** for
+that webhook. Keep **Always ask before uploading** on to review each upload.
+A webhook routes the links from your uploads. It does not start recordings
+for other players or limit which clips **Upload every clip** uploads.
+
 Each matching webhook receives one JSON POST containing
 `{"content":"<watch link>"}` after the first successful upload. Copying
 the link again, sharing with your party or opening an older recording
@@ -750,6 +762,11 @@ the same moment from different angles.
 <img width="1128" height="646" alt="The same scene drawn with the game's own models" src="https://github.com/user-attachments/assets/0d2663d5-b48f-4237-8e62-e01580531c6c" />
 
 <img width="1128" height="650" alt="The same moment from a different camera angle" src="https://github.com/user-attachments/assets/9345dea7-343d-4069-8482-b7407606533c" />
+
+## Working on the plugin
+
+See the [recorder maintenance notes](docs/recorder-internals.md) for clip
+timing, microphone privacy, crash recovery, tests and the source budget.
 
 ## Questions and help
 
