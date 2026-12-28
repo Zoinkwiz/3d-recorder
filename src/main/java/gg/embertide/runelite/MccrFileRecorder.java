@@ -200,11 +200,28 @@ public final class MccrFileRecorder implements Recorder
 	/** Appends the rows not yet on disk and sync-flushes them. Called holding io. */
 	private void writePending() throws IOException
 	{
+		// Snapshot the flag with the rows. The mic can start after open, or arrive in a packed clip.
+		List<PackedRows.Chunk> chunks;
+		boolean protect;
+		synchronized (this)
+		{
+			chunks = new ArrayList<>(pending);
+			protect = encoder.hasMicrophone() && !name.startsWith("mic-");
+			if (protect)
+			{
+				sealed = directory.joinSegment("mic-" + name + EXTENSION);
+				name = "mic-" + name;
+			}
+		}
+		// Legacy Studio may already hold the partial open. A rename lets that handle
+		// keep reading. Rebuild its game-only prefix on a fresh file before adding voice.
+		Filepath promoted = protect && partial != null ? directory.joinSegment("mic-" + partial.getFileName()) : null;
+		if (protect) closeStream();
 		if (out == null)
 		{
 			Filepath broken = partial;
 			int kept = written;
-			openPartial();
+			openPartial(promoted);
 			if (broken != null)
 			{
 				try
@@ -221,11 +238,6 @@ public final class MccrFileRecorder implements Recorder
 				}
 			}
 		}
-		List<PackedRows.Chunk> chunks;
-		synchronized (this)
-		{
-			chunks = new ArrayList<>(pending);
-		}
 		int rows = 0;
 		for (PackedRows.Chunk chunk : chunks)
 		{
@@ -240,10 +252,10 @@ public final class MccrFileRecorder implements Recorder
 		}
 	}
 
-	private void openPartial() throws IOException
+	private void openPartial(Filepath promoted) throws IOException
 	{
 		directory.createDirectories();
-		Filepath fresh = directory.joinSegment(name + "-" + UUID.randomUUID() + EXTENSION + ".partial");
+		Filepath fresh = promoted != null ? promoted : directory.joinSegment(name + "-" + UUID.randomUUID() + EXTENSION + ".partial");
 		out = new GZIPOutputStream(new BufferedOutputStream(
 			fresh.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), 64 * 1024), 64 * 1024, true);
 		partial = fresh;
@@ -283,6 +295,7 @@ public final class MccrFileRecorder implements Recorder
 		{
 			// Keep every whole row before the damage.
 		}
+		out.flush();
 		broken.deleteIfExists();
 	}
 

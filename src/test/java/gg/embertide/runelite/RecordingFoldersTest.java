@@ -1,8 +1,10 @@
 package gg.embertide.runelite;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import gg.embertide.runelite.EmbertidePlugin.SavedFile;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.attribute.FileTime;
@@ -35,6 +37,52 @@ public class RecordingFoldersTest
 		child = root.joinSegment("Raids").joinSegment("Week 1");
 		child.createDirectories();
 		folders = new RecordingFolders(root);
+	}
+
+	@Test
+	public void legacyReaderAlreadyWatchingCannotFollowVoice() throws Exception
+	{
+		MccrFileRecorder writer = new MccrFileRecorder(gson, root, () -> "osrs-20261227-1310", Runnable::run);
+		writer.open(gson.fromJson("{'type':'mccr.header'}", JsonObject.class)).join();
+		try (var files = root.walk(1);
+			InputStream old = files.filter(f -> f.getFileName().endsWith(".partial"))
+				.findFirst().orElseThrow().openInputStream())
+		{
+			JsonObject mic = gson.fromJson("{'type':'osrs.microphone','payload':{'pcm16le':'AQIDBA=='}}", JsonObject.class);
+			assertTrue(writer.enqueue(mic, false));
+			writer.finish().join();
+			assertFalse(ClipShare.contents(old, gson).microphone);
+			assertTrue(ClipShare.contents(writer.path().openInputStream(), gson).microphone);
+			assertEquals("From 13:10", EmbertidePanel.partName(writer.path().getFileName(), "part"));
+		}
+	}
+
+	@Test
+	public void onlyRecordingsWithMicPacketsLeaveTheLegacyWatch() throws Exception
+	{
+		JsonObject mic = new JsonObject();
+		mic.addProperty("type", RowTypes.MICROPHONE);
+		mic.add("payload", gson.fromJson("{\"pcm16le\":\"AQIDBA==\"}", JsonObject.class));
+		JsonObject sound = new JsonObject();
+		sound.addProperty("type", "osrs.sound");
+		for (boolean buffered : List.of(false, true))
+		{
+			for (boolean voice : List.of(false, true))
+			{
+				MccrFileRecorder writer = new MccrFileRecorder(gson, root, () -> "osrs-20261227-1200", Runnable::run);
+				ClipBuffer clip = new ClipBuffer(null, gson, Runnable::run);
+				Recorder target = buffered ? clip : writer;
+				target.open(new JsonObject()).join();
+				assertTrue(target.enqueue(sound, false));
+				if (voice) assertTrue(target.enqueue(mic, false));
+				if (buffered) assertTrue(clip.keep(writer, new JsonObject()));
+				target.finish().join();
+				String name = writer.path().getFileName();
+				assertTrue(name.startsWith(voice ? "mic-osrs-" : "osrs-"));
+				assertTrue(name.endsWith(".e4d"));
+				assertEquals(voice, ClipShare.contents(writer.path().openInputStream(), gson).microphone);
+			}
+		}
 	}
 
 	@Test

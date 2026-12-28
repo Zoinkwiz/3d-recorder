@@ -22,7 +22,7 @@ import net.runelite.client.util.Filepath;
 /** A searchable label. File identity always comes from the folder, never the header. */
 final class RecordingEntry
 {
-	private static final Pattern GENERATED = Pattern.compile("^osrs-(\\d{8}-\\d{4})(?:-(.*))?$");
+	private static final Pattern GENERATED = Pattern.compile("^(?:mic-)?osrs-(\\d{8}-\\d{4})(?:-(.*))?$");
 	private static final Pattern ID = Pattern.compile("(?i)-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$");
 	private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("uuuuMMdd-HHmm");
 	private static final DateTimeFormatter DISPLAY = DateTimeFormatter.ofPattern("d MMM uuuu, HH:mm:ss", Locale.ENGLISH);
@@ -65,7 +65,7 @@ final class RecordingEntry
 		String stem = name.substring(0, name.lastIndexOf('.'));
 		Matcher match = GENERATED.matcher(stem);
 		boolean generated = match.matches();
-		String label = generated ? ID.matcher(stem).replaceFirst("").replaceFirst("^osrs-\\d{8}-\\d{4}-?", "") : stem;
+		String label = generated ? ID.matcher(stem).replaceFirst("").replaceFirst("^(?:mic-)?osrs-\\d{8}-\\d{4}-?", "") : stem;
 		// A manual clip ends in "-clip-clip-key". The second "clip" belongs to the reason.
 		int marker = generated ? label.lastIndexOf("-clip-clip-key") : -1;
 		if (generated && marker < 0) marker = label.indexOf("-clip-");

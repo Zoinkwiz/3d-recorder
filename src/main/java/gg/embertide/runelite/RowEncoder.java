@@ -26,6 +26,10 @@ final class RowEncoder
 	private final Map<String, Position> positions = new HashMap<>();
 	private final List<Position> moved = new ArrayList<>();
 	private int plain;
+	private boolean microphone, pendingMicrophone;
+
+	/** Stays with the encoded rows when a file adopts a clip. */
+	boolean hasMicrophone() { return microphone; }
 
 	/** Reuse one pair of committed and pending coordinates for each actor across all its samples. */
 	private static final class Position
@@ -54,6 +58,7 @@ final class RowEncoder
 		for (Position p : moved) { p.pending = false; }
 		moved.clear();
 		JsonElement type = record.get("type");
+		pendingMicrophone = type != null && type.isJsonPrimitive() && RowTypes.MICROPHONE.equals(type.getAsString());
 		JsonElement payload = record.get("payload");
 		if (!compact || type == null || !type.isJsonPrimitive() || !RowTypes.MOTION.equals(type.getAsString())
 			|| payload == null || !payload.isJsonObject() || !payload.getAsJsonObject().has("samples")
@@ -86,6 +91,7 @@ final class RowEncoder
 
 	void kept()
 	{
+		microphone |= pendingMicrophone;
 		for (Position p : moved)
 		{
 			p.x = p.nextX;

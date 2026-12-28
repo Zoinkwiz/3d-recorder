@@ -548,7 +548,7 @@ public final class EmbertidePanel extends PluginPanel
 	/** A part by the time it began, from its file name ("osrs-20261031-2131-…" reads "From 21:31"). */
 	static String partName(String file, String otherwise)
 	{
-		java.util.regex.Matcher m = java.util.regex.Pattern.compile("^osrs-\\d{8}-(\\d{2})(\\d{2})").matcher(file);
+		java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(?:mic-)?osrs-\\d{8}-(\\d{2})(\\d{2})").matcher(file);
 		return m.find() ? "From " + m.group(1) + ":" + m.group(2) : otherwise;
 	}
 

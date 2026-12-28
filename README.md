@@ -137,6 +137,12 @@ its previous setting. Use 0 to remove the adjustment for new files.
 The track uses 16 kHz mono audio and adds up to about 2 MiB per minute
 to the compressed file. Anyone who receives the original file can hear it.
 
+New recordings with voice start with `mic-osrs-`. Older versions of Studio
+skip these files when scanning for recordings and recovering interrupted
+sessions. Keep the prefix. Opening the original manually in an older Studio
+can include voice in account backups. This naming change does not protect
+files you saved previously.
+
 To hear your microphone on the website, press **Upload** on a saved clip
 and tick **Include microphone audio**. The box appears only on clips with
 a microphone track and starts unchecked every time. Anyone with the link
