@@ -350,6 +350,40 @@ public class ClipPanelTest
 	}
 
 	@Test
+	public void recorderHelpFitsANarrowPanelAndDoesNotChangeSettings() throws Exception
+	{
+		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
+		Viewer viewer = mock(Viewer.class);
+		when(plugin.viewer()).thenReturn(viewer);
+		when(plugin.panelState()).thenReturn(new EmbertidePlugin.PanelState("", "", "", List.of(), false, true, false));
+		SwingUtilities.invokeAndWait(() ->
+		{
+			when(viewer.panel()).thenReturn(new JPanel());
+			EmbertidePanel panel = new EmbertidePanel(plugin);
+			try
+			{
+				JTextArea guide = find(panel, JTextArea.class, "Tell me in chat");
+				assertFalse(guide.isVisible());
+				press(panel, "REC, chat and clicks");
+				assertTrue(guide.isVisible());
+				assertTrue(guide.getLineWrap() && guide.getWrapStyleWord());
+				assertTrue(guide.getText().contains("Show a recording light"));
+				assertTrue(guide.getText().contains("Clicks → Hide"));
+				for (String name : List.of("Folder path", "Open Studio", "Discord", "Connect"))
+				{
+					JButton action = find(panel, JButton.class, name);
+					javax.swing.JToolTip tip = action.createToolTip();
+					tip.setTipText(action.getToolTipText());
+					assertTrue(name, tip.getPreferredSize().width <= 360);
+				}
+				press(panel, "REC, chat and clicks");
+				assertFalse(guide.isVisible());
+			}
+			finally { panel.dispose(); }
+		});
+	}
+
+	@Test
 	public void showsTheAvailableBufferSeparatelyFromTheManualSaveLength() throws Exception
 	{
 		EmbertidePlugin plugin = mock(EmbertidePlugin.class);

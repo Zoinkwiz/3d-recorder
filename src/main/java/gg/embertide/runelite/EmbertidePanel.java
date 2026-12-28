@@ -94,6 +94,15 @@ public final class EmbertidePanel extends PluginPanel {
 			label.setBorder(createEmptyBorder(4, 0, 0, 0));
 			top.add(fitHeight(label));
 		}
+		var guide = text("Plugin settings\n"
+			+ "Hide REC by turning off Show a recording light. MIC stays on while listening.\n\n"
+			+ "To silence clip messages, open Always clip and turn off Tell me in chat.\n\n"
+			+ "Record your clicks controls future recordings. In Studio, hide saved clicks under Video → Old School RuneScape → Clicks → Hide.");
+		guide.setVisible(false);
+		var help = link("REC, chat and clicks", () -> guide.setVisible(!guide.isVisible()));
+		help.setToolTipText("Show or hide settings help.");
+		top.add(help);
+		top.add(guide);
 		audio = new RecordingAudioPanel(plugin);
 		top.add(audio);
 		var record = transparent(new BorderLayout(0, 8));
@@ -116,7 +125,7 @@ public final class EmbertidePanel extends PluginPanel {
 		record.add(middle, CENTER);
 
 		var folder = link("Folder path", this::folderDialog);
-		folder.setToolTipText("View or change where new recordings and clips are saved.");
+		folder.setToolTipText("<html>View or change where new<br>recordings and clips are saved.</html>");
 		retry.addActionListener(e -> plugin.retrySave());
 		discard.addActionListener(e -> {
 			if (JOptionPane.showConfirmDialog(this,
@@ -161,9 +170,9 @@ public final class EmbertidePanel extends PluginPanel {
 		add(header, NORTH);
 		add(display, CENTER);
 		var studio = link("Open Studio", () -> LinkBrowser.browse(MccrFileRecorder.STUDIO_URL));
-		studio.setToolTipText("Opens Studio in your browser. Drag a recording into it.");
+		studio.setToolTipText("<html>Open Studio in your browser.<br>Drag a recording into it.</html>");
 		var discord = link("Discord", () -> LinkBrowser.browse(DISCORD_URL));
-		discord.setToolTipText("Join the Embertide Discord for questions, bugs and sharing clips.");
+		discord.setToolTipText("<html>Join the Embertide Discord for<br>questions, bugs and sharing clips.</html>");
 		var footer = transparent(new BorderLayout(4, 0));
 		footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, MEDIUM_GRAY_COLOR));
 		footer.add(folder, WEST);
@@ -242,7 +251,7 @@ public final class EmbertidePanel extends PluginPanel {
 		history.setVisible(filling);
 		if (filling) {
 			history.setText("Buffer " + clock(state.clipAvailable) + " / " + clock(state.clipTarget));
-			history.setToolTipText("Available play for the longest enabled clip. Busy scenes can shorten the history.");
+			history.setToolTipText("<html>Available play for the longest clip.<br>Busy scenes can shorten the history.</html>");
 		}
 		String action = state.canClip ? "Save recent play from the clip buffer."
 			: off ? "Turn on Manual clip buffer first." : "Waiting for login and buffered play.";
@@ -455,7 +464,7 @@ public final class EmbertidePanel extends PluginPanel {
 				var remove = link("", () -> removeRecent(file));
 				remove.setIcon(PanelIcon.DISMISS);
 				remove.setForeground(LIGHT_GRAY_COLOR);
-				remove.setToolTipText("Remove from Recent clips. Keep the file and any link.");
+				remove.setToolTipText("<html>Remove from Recent clips.<br>Keep the file and any link.</html>");
 				remove.getAccessibleContext().setAccessibleName("Remove " + file.title + " from Recent clips");
 				recent.add(ends(row, remove));
 			} else recent.add(row);
@@ -512,18 +521,18 @@ public final class EmbertidePanel extends PluginPanel {
 		accountAction.setVisible(state.connected || !state.connecting);
 		if (state.connected) {
 			accountText.setText(gigabytes(state.usedBytes) + " of " + gigabytes(state.quotaBytes) + " GB used");
-			accountText.setToolTipText("Clips you upload are kept in your Embertide account. You can turn their links off there.");
+			accountText.setToolTipText("<html>Your account keeps uploaded clips.<br>Turn their links off there.</html>");
 			accountAction.setText("Disconnect");
-			accountAction.setToolTipText("Switch to guest uploads. Also remove the game from Connected games on embertide.gg.");
+			accountAction.setToolTipText("<html>Switch to guest uploads.<br>Automatic uploads can continue.<br>Remove the game from Connected<br>games on embertide.gg too.</html>");
 		} else if (state.connecting) {
 			accountText.setText("Confirm in your browser");
 			accountText.setToolTipText(null);
 			accountAction.setText("");
 		} else {
 			accountText.setText("Guest · 7-day links");
-			accountText.setToolTipText("Guest clips expire 7 days after the upload starts. Connect to keep clips in your Embertide account.");
+			accountText.setToolTipText("<html>Guest clips expire 7 days after<br>upload starts. Connect to keep clips<br>in your Embertide account.</html>");
 			accountAction.setText("Connect");
-			accountAction.setToolTipText("Opens embertide.gg, where you sign in and confirm. Your clips are then kept in your account (1 GB).");
+			accountAction.setToolTipText("<html>Sign in and confirm on embertide.gg<br>to keep uploads in your account (1 GB).</html>");
 		}
 	}
 
@@ -614,12 +623,12 @@ public final class EmbertidePanel extends PluginPanel {
 		JButton primary = null;
 		if (ready || kind == EXPIRED) {
 			primary = link(ready ? "Copy link" : "Check link", () -> plugin.copyExistingLink(file.name, file.title));
-			if (!ready) primary.setToolTipText("Check if the link still works and copy it if it does.");
+			if (!ready) primary.setToolTipText("<html>Check if the link works.<br>Copy it if it does.</html>");
 		} else if (state != null && !state.pending()) {
 			boolean again = kind == UNAVAILABLE;
 			primary = link(again ? "Upload again" : failed ? "Retry" : "Upload", () -> plugin.shareClip(file.name, file.title));
-			primary.setToolTipText(again ? "Upload a new copy and create a new link anyone can open."
-				: failed ? state.reason : "Upload this clip to embertide.gg and copy a link anyone can open.");
+			primary.setToolTipText(again ? "<html>Upload a fresh copy and make<br>a new link anyone can open.</html>"
+				: failed ? state.reason : "<html>Upload this clip to embertide.gg.<br>Copy a link anyone can open.</html>");
 		}
 		JButton more = null;
 		boolean showing = file.name.equals(expanded);
@@ -646,7 +655,7 @@ public final class EmbertidePanel extends PluginPanel {
 			if (ready) meta.setIcon(PanelIcon.LINK);
 			if (failed) meta.setToolTipText(state.reason);
 			if (ready) {
-				meta.setToolTipText(state.permanent() ? "Anyone with the link can watch until you turn it off in your account."
+				meta.setToolTipText(state.permanent() ? "<html>Anyone with the link can watch until<br>you turn it off in your account.</html>"
 					: "Anyone with the link can watch until "
 					+ DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(state.expiresAt)) + ".");
 			}
@@ -693,7 +702,7 @@ public final class EmbertidePanel extends PluginPanel {
 		}
 		if (clearable.contains(file)) {
 			var remove = link("Remove from list", () -> removeRecent(file));
-			remove.setToolTipText("Hide this clip on both tabs. Keep the file and any link.");
+			remove.setToolTipText("<html>Hide this clip on both tabs.<br>Keep the file and any link.</html>");
 			card.add(remove);
 		}
 		if (canDelete) {

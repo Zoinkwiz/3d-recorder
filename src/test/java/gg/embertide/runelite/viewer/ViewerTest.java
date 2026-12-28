@@ -208,7 +208,7 @@ public class ViewerTest
 			JButton camera = button(panel, "Camera controls");
 			assertEquals(1, controls(panel).filter(JTextArea.class::isInstance).count());
 			camera.doClick(0);
-			assertTrue(component(panel, JTextArea.class).getText().contains("orbit"));
+			assertTrue(component(panel, JTextArea.class).getText().contains("Release Shift, then drag to orbit"));
 			camera.doClick(0);
 			assertEquals(1, controls(panel).filter(JTextArea.class::isInstance).count());
 		});

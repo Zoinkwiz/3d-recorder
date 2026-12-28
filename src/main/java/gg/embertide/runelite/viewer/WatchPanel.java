@@ -85,7 +85,7 @@ final class WatchPanel extends JPanel {
 		effects.setToolTipText("<html>Play recorded effects using<br>RuneLite’s sound settings.</html>");
 		reset.setToolTipText("<html>Restore both levels to 100% and<br>voice sync to 0 ms. Keep your<br>mute and game effects choices.</html>");
 		setLevels(mix);
-		JTextArea hint = text("Drag the scene to orbit, Shift-drag to pan and scroll to zoom. Drag the title to move the window or its corner to resize. With controls hidden, Alt-drag to move the window.");
+		JTextArea hint = text("Shift-drag to centre what you want to watch. Release Shift, then drag to orbit that point. Scroll to zoom. Reset view follows your player again. Drag the title to move the window or its corner to resize. With controls hidden, Alt-drag to move the window.");
 		hint.setVisible(false);
 		var camera = button("Camera controls", e -> hint.setVisible(!hint.isVisible()));
 		camera.setHorizontalAlignment(JButton.LEFT);

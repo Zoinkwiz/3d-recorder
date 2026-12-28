@@ -188,7 +188,8 @@ file name. When you're logged in, the replay starts in a floating window
 wherever you are. Its camera follows the recorded player and moves independently
 of your game camera. Click **Camera controls** to show or hide the gestures.
 
-- Drag the scene to look around, Shift-drag to pan and scroll to zoom.
+- Shift-drag to centre the subject. Release Shift, then drag to orbit it.
+  Scroll to zoom.
   **Reset view** or a double middle-click resets the camera.
 - Drag the title bar to move the window, or drag its bottom-right corner to
   resize it. Alt-drag also moves the window.
@@ -366,7 +367,8 @@ fills the buffer early, the oldest play drops out first. The saved
 clip shows its actual duration. The 32 MiB party limit still applies.
 
 Studio opens the file like any recording. Turn off **Tell me in chat**
-to hide the saved file message.
+to hide the saved file message. On the **Record** tab, open **REC, chat and clicks**
+for help finding the settings for chat notifications, the light and saved clicks.
 
 After a world hop on the same account, you can save a clip that includes play
 from both worlds. The **Seconds before** and **Seconds after** timers pause
