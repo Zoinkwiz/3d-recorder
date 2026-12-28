@@ -173,26 +173,20 @@ public final class MccrFileRecorder implements Recorder
 
 	private void drain()
 	{
-		try
+		synchronized (io)
 		{
-			synchronized (io)
+			try
 			{
-				if (state() == State.READY)
-				{
-					writePending();
-				}
+				if (state() == State.READY) writePending();
 			}
-		}
-		catch (IOException | RuntimeException e)
-		{
-			// The next drain or the save rebuilds the partial file from its readable rows.
-			closeStream();
-		}
-		finally
-		{
-			synchronized (this)
+			catch (IOException | RuntimeException failed)
 			{
-				draining = false;
+				// Close before a concurrent finish can install the replacement.
+				closeStream();
+			}
+			finally
+			{
+				synchronized (this) { draining = false; }
 			}
 		}
 	}
@@ -231,9 +225,11 @@ public final class MccrFileRecorder implements Recorder
 				catch (IOException | RuntimeException e)
 				{
 					closeStream();
-					partial.deleteIfExists();
+					Filepath failed = partial;
 					partial = broken;
 					written = kept;
+					try { failed.deleteIfExists(); }
+					catch (IOException | RuntimeException cleanup) { e.addSuppressed(cleanup); }
 					throw e;
 				}
 			}
@@ -268,7 +264,7 @@ public final class MccrFileRecorder implements Recorder
 		written = 0;
 		ByteArrayOutputStream line = new ByteArrayOutputStream();
 		byte[] buffer = new byte[64 * 1024];
-		try (InputStream in = new GZIPInputStream(broken.openInputStream(), 64 * 1024))
+		try (InputStream file = broken.openInputStream(); InputStream in = new GZIPInputStream(file, 64 * 1024))
 		{
 			int read;
 			while (written < want && (read = in.read(buffer)) > 0)
@@ -294,6 +290,10 @@ public final class MccrFileRecorder implements Recorder
 		catch (EOFException | ZipException cutOff)
 		{
 			// Keep every whole row before the damage.
+		}
+		if (written != want && name.startsWith("mic-"))
+		{
+			throw new EOFException("Could not recover all recorded rows before the microphone track.");
 		}
 		out.flush();
 		broken.deleteIfExists();

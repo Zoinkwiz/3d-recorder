@@ -3,6 +3,8 @@ package gg.embertide.runelite;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import gg.embertide.runelite.EmbertidePlugin.SavedFile;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -10,7 +12,9 @@ import java.lang.reflect.Method;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.zip.GZIPInputStream;
 import net.runelite.client.util.Filepath;
 import org.junit.Before;
 import org.junit.Rule;
@@ -19,7 +23,11 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /** Exercise real RuneLite paths with directories created exclusively for the test. */
 public class RecordingFoldersTest
@@ -37,6 +45,51 @@ public class RecordingFoldersTest
 		child = root.joinSegment("Raids").joinSegment("Week 1");
 		child.createDirectories();
 		folders = new RecordingFolders(root);
+	}
+
+	@Test
+	public void retryVoiceSwitchAfterTruncatedRead() throws Exception
+	{
+		retryVoiceSwitch(true);
+	}
+
+	@Test
+	public void retryVoiceSwitchEvenIfReplacementCleanupFails() throws Exception
+	{
+		retryVoiceSwitch(false);
+	}
+
+	private void retryVoiceSwitch(boolean truncated) throws Exception
+	{
+		Filepath folder = mock(Filepath.class), old = mock(Filepath.class), failed = mock(Filepath.class);
+		ByteArrayOutputStream original = new ByteArrayOutputStream();
+		when(old.getFileName()).thenReturn("osrs-test.e4d.partial");
+		when(old.openOutputStream(any(), any())).thenReturn(original);
+		when(old.openInputStream()).thenAnswer(call -> {
+			if (truncated) return new ByteArrayInputStream(new byte[0]);
+			throw new IOException("read failed");
+		}).thenAnswer(call -> new ByteArrayInputStream(original.toByteArray()));
+		when(failed.openOutputStream(any(), any())).thenReturn(new ByteArrayOutputStream());
+		if (!truncated) doThrow(new IOException("busy")).when(failed).deleteIfExists();
+		when(folder.joinSegment(any(String.class))).thenAnswer(call -> {
+			String name = call.getArgument(0);
+			if (name.endsWith(".partial") && name.startsWith("osrs-")) return old;
+			if (name.equals("mic-osrs-test.e4d.partial")) return failed;
+			return root.joinSegment(name);
+		});
+		MccrFileRecorder writer = new MccrFileRecorder(gson, folder, () -> "osrs-test", Runnable::run);
+		writer.open(gson.fromJson("{'type':'mccr.header'}", JsonObject.class)).join();
+		assertTrue(writer.enqueue(gson.fromJson("{'type':'osrs.microphone'}", JsonObject.class), false));
+		CompletionException failure = assertThrows(CompletionException.class, () -> writer.finish().join());
+		if (!truncated) assertEquals("read failed", failure.getCause().getMessage());
+		verify(old, never()).deleteIfExists();
+		writer.finish().join();
+		verify(old).deleteIfExists();
+		try (var in = new GZIPInputStream(writer.path().openInputStream()))
+		{
+			String rows = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+			assertEquals("{\"type\":\"mccr.header\"}\n{\"type\":\"osrs.microphone\"}\n", rows);
+		}
 	}
 
 	@Test
