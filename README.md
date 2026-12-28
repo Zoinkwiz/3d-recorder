@@ -50,8 +50,7 @@ shows how long you've been recording. With **Show a recording light** on, a
 small red light and REC appear on the game screen. Hold Alt to drag the light.
 
 During a recording, **Clip that hotkey** marks the last 30 seconds. The
-light says CLIPPED and Studio puts that clip first. Change **Clip reaches
-back** to adjust how much play it marks. When the clip buffer is active,
+light says CLIPPED and Studio puts that clip first. Change **Session marker (s)** to adjust how much play it marks. When the clip buffer is active,
 the hotkey and **Save clip** also save a separate clip using the before and
 after times above.
 
@@ -227,12 +226,13 @@ tab to play that lead-up again, or **Restart** to see the whole clip.
 - **-1 tick** and **+1 tick** pause and move to the previous or next
   recorded game tick. For older recordings without enough tick samples,
   each step moves 0.6 seconds.
-- **Show hitsplats** displays the recorded amounts above characters in
-  a local replay. The panel shows incoming damage and your recorded HP
+- **Hits and prayers** shows recorded hit amounts and overhead prayer names
+  above characters in a local replay. It uses overhead icons, independently
+  of the inventory and prayer book. The panel shows incoming damage and your recorded HP
   when available. This is off by default and unavailable for party
   replays. The numbers come from the saved file.
 - **Hide replay controls** hides the floating window's title, controls, notices
-  and hitsplats. The camera gestures still work. Alt-drag the scene to
+  and combat labels. The camera gestures still work. Alt-drag the scene to
   move it. Double-click the scene or untick **Hide replay controls** to bring
   the controls back.
 
@@ -350,13 +350,14 @@ The buffer keeps recent play in memory using your recording settings. It
 starts collecting play when enabled and writes a clip only when requested
 or triggered. **Seconds before** and **Seconds after** default to 20 and
 5 seconds. Choose 5 to 600 seconds (10 minutes) before the event and 2 to
-30 seconds after. **Clip reaches back** marks a moment in a full recording.
+30 seconds after. **Session marker (s)** marks a moment in a full recording.
 
 The time under **Save clip** shows how much recent play you can save.
-Hover over it to see the requested time. Short clips can keep extra play
-while windows overlap. For longer clips, **Buffer** shows progress toward
-the longest enabled clip. Switching between short and long histories
-(above 45 seconds) starts a fresh buffer.
+Hover over it to see the requested time. **Buffer** shows progress toward
+the longest enabled clip. Increasing the duration keeps the play already
+in memory. If another event happens during the tail, the first event
+names the clip and the tail extends to include both. Credited PvP kills
+always get their own clip.
 
 In busy scenes, clips keep tracking your movement every client tick
 and spread extra updates for nearby actors across ticks. Replays

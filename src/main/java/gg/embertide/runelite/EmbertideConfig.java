@@ -152,8 +152,8 @@ public interface EmbertideConfig extends Config {
 		position=8)
 	default Keybind clipShareHotkey() { return Keybind.NOT_SET; }
 
-	@ConfigItem(keyName="clipSeconds", name="Clip reaches back",
-		description="Set how many seconds the hotkey marks<br>in a session recording.",
+	@ConfigItem(keyName="clipSeconds", name="Session marker (s)",
+		description="Mark this many seconds in a full session.<br>For a saved clip, set Seconds before<br>and Seconds after under Always clip.",
 		position=8)
 	@Range(min=5, max=300)
 	default int clipSeconds() { return 30; }
@@ -297,7 +297,7 @@ public interface EmbertideConfig extends Config {
 	@Range(min=5, max=600)
 	default int clipBefore() { return 20; }
 
-	@ConfigItem(keyName="clipAfter", name="Seconds after", description="Seconds of play to keep after the event.", position=9, section=CLIPS)
+	@ConfigItem(keyName="clipAfter", name="Seconds after", description="Keep this much play after the event.<br>Overlapping events extend the same clip.", position=9, section=CLIPS)
 	@Range(min=2, max=30)
 	default int clipAfter() { return 5; }
 }

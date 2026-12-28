@@ -289,15 +289,15 @@ public class ViewerTest
 		assertTrue(viewer.playing());
 		long before = viewer.controls();
 		SwingUtilities.invokeAndWait(() -> {
-			assertFalse(check(panel, "Show hitsplats").isSelected());
-			check(panel, "Show hitsplats").doClick(0);
+			assertFalse(check(panel, "Hits and prayers").isSelected());
+			check(panel, "Hits and prayers").doClick(0);
 			check(panel, "Hide replay controls").doClick(0);
 		});
 		next();
 		next();
 		assertEquals(before, viewer.controls());
 		SwingUtilities.invokeAndWait(() -> {
-			assertFalse(check(panel, "Show hitsplats").isEnabled());
+			assertFalse(check(panel, "Hits and prayers").isEnabled());
 			check(panel, "Hide replay controls").doClick(0);
 			button(panel, "+1 tick").doClick(0);
 			button(panel, "+1 tick").doClick(0);
@@ -311,7 +311,7 @@ public class ViewerTest
 		assertEquals(3.2, viewer.seconds(), 0);
 		assertFalse(viewer.playing());
 		SwingUtilities.invokeAndWait(() -> {
-			assertTrue(check(panel, "Show hitsplats").isSelected());
+			assertTrue(check(panel, "Hits and prayers").isSelected());
 			assertTrue(controls(panel).filter(JLabel.class::isInstance).map(JLabel.class::cast)
 				.anyMatch(label -> label.getText().equals("42 damage · 0 HP")));
 			JButton previous = button(panel, "-1 tick");

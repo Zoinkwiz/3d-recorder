@@ -393,7 +393,9 @@ final class FloatingScene {
 			var at = visible.get(i);
 			if (at.instance != null) {
 				frame.actors.add(at.instance);
+				int start = frame.hits.size();
 				ReplayHit.collect(frame.hits, scene.hits.get(at.actor.id), at, time);
+				ReplayHit.prayer(frame.hits, scene.prayers.get(at.actor.id), at, time, frame.hits.size() - start);
 				faces += at.instance.mesh.faceCount();
 				if (at.effect != null) {
 					frame.effects.add(at.effect);

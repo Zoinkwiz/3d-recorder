@@ -657,6 +657,7 @@ public final class OsrsCapture {
 		}
 		presentActors.clear();
 		actorIds.clear();
+		headIcons.clear();
 		ownHits.clear();
 		known.clear();
 		sceneObjects.clear();
@@ -686,6 +687,7 @@ public final class OsrsCapture {
 	public void actorDespawned(Actor actor) {
 		presentActors.remove(actor);
 		String id = actorIds.remove(actor);
+		if (id != null) headIcons.remove(id);
 		if (opened() && id != null && leftIds.add(id)) lifecycle(id, "left", session.time());
 	}
 

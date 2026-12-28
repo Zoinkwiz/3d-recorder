@@ -83,6 +83,8 @@ final class RecordingReader {
 						if (local) recording.voice.add(p, t);
 					} else if ("osrs.sound".equals(type)) {
 						if (local) recording.sounds.add(p, t);
+					} else if (HEAD_ICONS.equals(type)) {
+						if (local) recording.review.icons(scene, array(p, "icons"), t);
 					} else if (HIT.equals(type)) {
 						if (local) recording.review.hit(scene, p, t);
 					} else if ("player.death".equals(type)) {

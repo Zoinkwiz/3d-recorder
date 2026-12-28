@@ -51,7 +51,7 @@ final class WatchPanel extends JPanel {
 			if (view == View.CLOSED) viewer.showWindow();
 			else viewer.clear();
 		});
-		hits = option("Show hitsplats", viewer::hitsplats);
+		hits = option("Hits and prayers", viewer::hitsplats);
 		creator = option("Hide replay controls", viewer::creator);
 		loop = option("Loop", viewer::loop);
 		loop.setSelected(true);
@@ -71,11 +71,11 @@ final class WatchPanel extends JPanel {
 		file.setMinimumSize(new Dimension(0, file.getFontMetrics(file.getFont()).getHeight()));
 		speed.setSelectedIndex(2);
 		seek.setOpaque(false);
-		hits.setToolTipText("<html>Show recorded hit amounts<br>and your HP at each hit.</html>");
+		hits.setToolTipText("<html>Show recorded hits, your HP and<br>overhead prayers in local replays.<br>Unavailable for party replays.</html>");
 		damage.setForeground(BRAND_ORANGE);
 		restore.setForeground(LIGHT_GRAY_COLOR);
 		restore.setVisible(false);
-		creator.setToolTipText("<html>Hide the replay frame, controls<br>and hitsplats. Double-click the<br>scene to bring them back.</html>");
+		creator.setToolTipText("<html>Hide the replay frame, controls<br>and combat labels. Double-click the<br>scene to bring them back.</html>");
 		death.setToolTipText("<html>Replay the last three ticks<br>before the fatal hit or death.</html>");
 		fullWidth(death);
 		back.setToolTipText("Pause and go to the previous game tick.");

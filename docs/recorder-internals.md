@@ -6,45 +6,29 @@ These notes cover the boundaries where one subsystem depends on another.
 ## From an event to a clip
 
 `EmbertidePlugin` handles RuneLite events on the client thread. A full session
-and several clip windows can see the same event. Take its timestamp and any
+and the rolling clip buffer can see the same event. Take its timestamp and any
 credit decision once, then let each capture map it onto its own time axis.
 For example, `PvpKillCredits` allows a short delay between seeing a death and
 the local player's kill counter changing. Counting once per open window would
 multiply the same kill.
 
-`ClipBuffers` staggers short windows so at least one can retain the requested
-lead-in and continue through the tail. The oldest suitable window can contain
-more than the requested history. The first event names the clip and chooses
-webhook routes. Later events can extend the tail. Use the clip marker when
-seeking to the event. Subtracting the configured lead-in from the file length
-gives the wrong time for overlapping windows.
+`ClipBuffers` uses one rolling history for short and long saves. The first
+event names the clip and chooses webhook routes. Later events can extend
+the tail, except credited PvP kills, which have independent windows.
+Use the clip marker when seeking to the event. Hops and overlapping events
+can extend the wall-clock length.
 
-`SceneSnapshot` holds one scene for overlapping short windows. Treat its
-terrain bands and object entries as immutable because an earlier clip may
-still be compressing them. Recompute bridge coverage on a fresh wrapper.
-Each window scans current objects and ground items. An object entry can be
-reused only at the same tile with the same signature, including its current
-transformation. Each window owns its mutable tracking state and writes a
-complete baseline with its own times and IDs.
+The rolling capture scans first on the game tick. `SceneSnapshot` shares
+immutable terrain bands and object entries across checkpoints and with a
+session starting on the same tick. Each scan checks the current object
+signatures and ground items. A mutable bridge list belongs to one wrapper.
+A later start without a checkpoint scan builds a fresh baseline. Drop the
+snapshot on rediscovery, scene changes, hops and stop. The scene identity,
+base coordinates, world and dimension also invalidate cached terrain.
 
-Short clips run first on the game tick. When a clip finishes its initial
-scan or rediscovery, a recording opening on that tick can reuse the same
-snapshot. The recording keeps its own object tracking and writes its own
-rows. It never retains the cache. Starting a recording on a later tick
-without a new clip scan builds a fresh baseline.
-
-Drop the snapshot on rediscovery, scene changes, hops and stop. A change in
-scene, base coordinates, world or dimension also invalidates it. Long clip
-checkpoints run independently of this cache.
-
-The worker compresses full batches in memory. At the cut, fewer than 64
-remaining rows totalling at most 128 KiB of expanded data can enter the file
-queue directly. This saves a deflate on the client thread and an inflate on
-the file worker. The whole file still goes through gzip. After adoption the
-buffer drops its reference to the packed history so each drain can free it.
-
-`LongClips` shares a rolling history across longer saves. A checkpoint contains
-the scene needed to resume decoding. Evict whole checkpoints under pressure.
+`LongClips` keeps each requested start independent of checkpoint rotation.
+A checkpoint contains the scene needed to resume decoding. Evict whole
+checkpoints under pressure.
 `ClipWindow` rebuilds the state at the cut and rebases events on a worker.
 Treat its input as immutable because another pending save can still use it.
 Check both ends of a PCM block against the selected window. Crossing an

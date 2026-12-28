@@ -54,16 +54,33 @@ final class ReplayHit implements Recording.Timed {
 		}
 	}
 
+	private static final String[] PRAYER = {"Melee", "Range", "Magic", "Retribution", "Smite", "Redemption",
+		"Range/Magic", "Range/Melee", "Magic/Melee", "All three", "Wrath", "Soul Split", "Deflect melee", "Deflect range", "Deflect magic"};
+	private static final Color PRAYER_COLOR = new Color(24, 86, 95);
+
+	static void prayer(List<Marker> out, List<Recording.Variant> track, ReplayActors.Figure figure, double time, int stack) {
+		if (track == null || out.size() >= 32) return;
+		var icon = Recording.at(track, time);
+		if (icon == null || icon.id < 0) return;
+		var lifetime = Recording.at(figure.actor.presence, time);
+		if (lifetime != null && icon.t < lifetime.t) return;
+		out.add(new Marker(PRAYER[icon.id], PRAYER_COLOR, figure.instance, Math.max(1, stack)));
+	}
+
 	static final class Marker {
-		private final String text;
+		final String text;
 		private final Color color;
 		private final int slot;
 		private final float x, y, height;
 		private float[] screen;
 
 		Marker(ReplayHit hit, FloatingFrame.Instance actor, int slot) {
-			text = (hit.kind == Kind.HEAL ? "+" : "") + hit.amount;
-			color = hit.kind.color;
+			this((hit.kind == Kind.HEAL ? "+" : "") + hit.amount, hit.kind.color, actor, slot);
+		}
+
+		private Marker(String text, Color color, FloatingFrame.Instance actor, int slot) {
+			this.text = text;
+			this.color = color;
 			this.slot = slot;
 			x = actor.x*128;
 			y = actor.y*128;

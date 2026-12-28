@@ -45,7 +45,8 @@ final class LongClips {
 	private OsrsCapture capture;
 	private ClipHistory history;
 	private boolean rediscover;
-	private int before, after, available;
+	private SceneSnapshot snapshot;
+	private int available;
 
 	@RequiredArgsConstructor
 	private static final class Minute {
@@ -90,7 +91,7 @@ final class LongClips {
 		rediscover();
 	}
 
-	void rediscover() { rediscover = true; }
+	void rediscover() { snapshot = null; rediscover = true; }
 
 	void resume(long start, long now) {
 		hops.addLast(new Hop(start, now));
@@ -108,7 +109,7 @@ final class LongClips {
 		return max(from, at - (MAX_DURATION - MAX_TAIL));
 	}
 
-	void queue(ClipTriggers.Trigger trigger, long at) {
+	void queue(ClipTriggers.Trigger trigger, long at, int before, int after) {
 		for (var save : saves) {
 			if (!trigger.separate() && !save.trigger.separate() && at <= save.until && at + after*SECOND <= save.limit()) {
 				save.trigger.requests.addAll(trigger.requests);
@@ -126,10 +127,7 @@ final class LongClips {
 		saves.add(new Save(trigger, from(at, trigger.beforeSeconds(before)), at, after, file));
 	}
 
-	void tick(long now, int before, int after, int retain) {
-		this.before = before;
-		this.after = after;
-
+	SceneSnapshot tick(long now, int after, int retain) {
 		if (!saves.isEmpty()) trim(Long.MIN_VALUE);
 		finishDue(now, false);
 		if (capture != null && (capture.exhausted() || history.failed || running() && (capture.seconds() >= 60
@@ -143,10 +141,11 @@ final class LongClips {
 			capture = factory.make(history, names);
 			rediscover = true;
 		}
-		if (capture == null) return;
+		if (capture == null) return null;
 		boolean opening = !capture.opened();
 		boolean loading = rediscover;
-		if (capture.tick(rediscover)) rediscover = false;
+		if (loading && snapshot == null) snapshot = new SceneSnapshot();
+		if (capture.tick(loading, snapshot)) rediscover = false;
 		if (opening && capture.opened()) minutes.addLast(new Minute(capture.session().startNanos(), history));
 
 		capture.coverHistory(retain + after + 60 + 5, SAMPLE_BUDGET);
@@ -160,6 +159,7 @@ final class LongClips {
 		long play = now - start;
 		for (var hop : hops) play -= hop.to - hop.from;
 		available = (int) max(0, play/SECOND);
+		return loading && !rediscover ? snapshot : null;
 	}
 
 	private void trim(long oldest) {
@@ -188,6 +188,7 @@ final class LongClips {
 		finishDue(now, true);
 		if (capture != null) capture.finish("not kept", false, true);
 		capture = null;
+		snapshot = null;
 		minutes.clear();
 		hops.clear();
 		names.clear();

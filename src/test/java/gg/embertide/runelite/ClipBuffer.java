@@ -4,9 +4,8 @@ import com.google.gson.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
-import lombok.RequiredArgsConstructor;
 
-@RequiredArgsConstructor
+// Legacy short-buffer fixture for compatibility and packed-row tests.
 final class ClipBuffer implements Recorder {
 	static final int MAX_ROWS = 60_000, BATCH = 64;
 	private static final int BATCH_SAMPLES = 4096;
@@ -22,6 +21,12 @@ final class ClipBuffer implements Recorder {
 	private int count, freshSamples;
 	private State state = State.IDLE;
 	private Recorder file;
+
+	ClipBuffer(Consumer<JsonObject> watcher, Gson gson, Executor worker) {
+		this.watcher = watcher;
+		this.gson = gson;
+		this.worker = worker;
+	}
 
 	@Override public synchronized State state() { return file != null ? file.state() : state; }
 
