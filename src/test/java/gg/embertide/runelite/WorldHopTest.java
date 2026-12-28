@@ -42,9 +42,13 @@ import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import javax.sound.sampled.TargetDataLine;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.IndexedObjectSet;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuEntry;
 import net.runelite.api.Player;
 import net.runelite.api.Scene;
 import net.runelite.api.SceneTilePaint;
@@ -53,12 +57,15 @@ import net.runelite.api.Tile;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ActorDeath;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.SoundEffectPlayed;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
@@ -1551,6 +1558,163 @@ public class WorldHopTest
 		assertEquals(302, saved.get(0).getAsJsonObject("world").get("world_number").getAsInt());
 		assertTrue(saved.stream().noneMatch(r -> RowTypes.SCENE.equals(r.get("type").getAsString())
 			&& r.get("elapsed_s").getAsDouble() == 0));
+	}
+
+	@Test
+	public void aLongClipCutAfterOptOutOmitsAllEarlierInterfaceStateButKeepsClicks() throws Exception
+	{
+		clipAfterOptOut(8);
+	}
+
+	@Test
+	public void aLongClipCutExactlyAtOptOutOmitsAllEarlierInterfaceState() throws Exception
+	{
+		clipAfterOptOut(14);
+	}
+
+	private void clipAfterOptOut(int offAt) throws Exception
+	{
+		when(config.clipBefore()).thenReturn(46);
+		when(config.recordInterface()).thenReturn(true);
+		when(config.recordClicks()).thenReturn(true);
+		when(client.getTopLevelInterfaceId()).thenReturn(548);
+		tick(1);
+		when(config.recordInterface()).thenReturn(false);
+		// A non-interface row at the cut can arrive before the close at the same time.
+		seconds = offAt;
+		plugin.onMenuOptionClicked(new MenuOptionClicked(mock(MenuEntry.class)));
+		tick(offAt);
+		tick(60);
+		plugin.onMenuOptionClicked(new MenuOptionClicked(mock(MenuEntry.class)));
+		plugin.clipThat();
+		tick(65);
+		checkWindow(file, 46, 51);
+		var saved = rows();
+		for (String type : List.of(InterfaceRows.INVENTORY, InterfaceRows.EQUIPMENT, InterfaceRows.PRAYERS,
+			InterfaceRows.SPELLBOOK, InterfaceRows.LAYOUT, WidgetRows.TYPE))
+		{
+			assertEquals(type, 0, count(saved, type));
+		}
+		assertEquals(offAt == 14 ? 2 : 1, count(saved, "osrs.click"));
+	}
+
+	@Test
+	public void optingOutAtACheckpointEndsTheInterfaceOfThePreviousMinute() throws Exception
+	{
+		when(config.clipBefore()).thenReturn(60);
+		when(config.recordInterface()).thenReturn(true);
+		when(client.getTopLevelInterfaceId()).thenReturn(548);
+		// Start a fresh minute with interface recording enabled at login.
+		state(GameState.LOGIN_SCREEN);
+		state(GameState.LOGGED_IN);
+		tick(1);
+		tick(60);
+		when(config.recordInterface()).thenReturn(false);
+		tick(61);
+		tick(68);
+		plugin.clipThat();
+		tick(73);
+		checkWindow(file, 60, 65);
+		var saved = rows();
+		var layout = payloads(saved, InterfaceRows.LAYOUT);
+		assertEquals(2, layout.size());
+		assertTrue(layout.get(1).get("closed").getAsBoolean());
+		var widgets = payloads(saved, WidgetRows.TYPE);
+		assertEquals(3, widgets.size());
+		assertTrue(widgets.get(2).get("closed").getAsBoolean());
+	}
+
+	@Test
+	public void longClipSpanningAHopClosesThePreviousLayout() throws Exception
+	{
+		when(config.clipBefore()).thenReturn(60);
+		when(config.recordInterface()).thenReturn(true);
+		when(client.getTopLevelInterfaceId()).thenReturn(548);
+		tick(1);
+		tick(3);
+		state(GameState.HOPPING);
+		seconds = 7;
+		when(client.getTopLevelInterfaceId()).thenReturn(161);
+		when(client.isResized()).thenReturn(true);
+		state(GameState.LOGGED_IN);
+		tick(7);
+		plugin.clipThat();
+		tick(12);
+		var groups = payloads(rows(), WidgetRows.TYPE).stream().filter(row -> row.has("group")).collect(Collectors.toList());
+		assertEquals(3, groups.size());
+		assertEquals(548, groups.get(1).get("group").getAsInt());
+		assertTrue(groups.get(1).get("closed").getAsBoolean());
+		assertEquals(161, groups.get(2).get("group").getAsInt());
+		assertTrue(groups.get(2).get("whole").getAsBoolean());
+	}
+
+	@Test
+	public void longClipAfterAHopKeepsTheInterfaceAndLaterClicks() throws Exception
+	{
+		var saved = clipAfterInterfaceHop(true);
+		for (String type : List.of(InterfaceRows.INVENTORY, InterfaceRows.EQUIPMENT, InterfaceRows.PRAYERS,
+			InterfaceRows.SPELLBOOK, InterfaceRows.LAYOUT))
+		{
+			assertEquals(type, 1, count(saved, type));
+		}
+		assertEquals("[995,42]", payloads(saved, InterfaceRows.INVENTORY).get(0).getAsJsonArray("items").get(0).toString());
+		var widgets = payloads(saved, WidgetRows.TYPE);
+		assertEquals(2, widgets.size());
+		assertEquals("[765,503]", widgets.get(0).get("canvas").toString());
+		assertTrue(widgets.get(1).get("whole").getAsBoolean());
+		var component = widgets.get(1).getAsJsonArray("c").get(0).getAsJsonObject();
+		assertTrue(component.has("type"));
+		assertEquals(25, component.getAsJsonArray("at").get(0).getAsInt());
+	}
+
+	@Test
+	public void longClipAfterAHopLeavesOutAnInterfaceSwitchedOffBeforeTheHop() throws Exception
+	{
+		var saved = clipAfterInterfaceHop(false);
+		assertEquals(0, count(saved, InterfaceRows.INVENTORY));
+		assertEquals(0, count(saved, WidgetRows.TYPE));
+	}
+
+	private List<JsonObject> clipAfterInterfaceHop(boolean keepInterface) throws Exception
+	{
+		when(config.clipBefore()).thenReturn(46);
+		when(config.recordInterface()).thenReturn(true);
+		when(config.recordClicks()).thenReturn(true);
+		ItemContainer bag = mock(ItemContainer.class);
+		when(bag.getItems()).thenReturn(new Item[]{new Item(995, 42)});
+		when(client.getItemContainer(InventoryID.INV)).thenReturn(bag);
+		when(client.getCanvasWidth()).thenReturn(765);
+		when(client.getCanvasHeight()).thenReturn(503);
+		when(client.getTopLevelInterfaceId()).thenReturn(548);
+		Widget panel = mock(Widget.class);
+		when(client.getWidget(548, 0)).thenReturn(panel);
+		// Start a fresh minute with interface recording enabled at login.
+		state(GameState.LOGIN_SCREEN);
+		state(GameState.LOGGED_IN);
+		tick(1);
+		tick(3);
+		when(config.recordInterface()).thenReturn(keepInterface);
+		state(GameState.HOPPING);
+		seconds = 7;
+		when(client.getWorld()).thenReturn(302);
+		state(GameState.LOGGED_IN);
+		tick(7);
+		MenuOptionClicked click = new MenuOptionClicked(mock(MenuEntry.class));
+		plugin.onMenuOptionClicked(click);
+		plugin.onChatMessage(new ChatMessage(null, ChatMessageType.GAMEMESSAGE, "", "Before clip", "", 0));
+		if (keepInterface) when(panel.getRelativeX()).thenReturn(25);
+		tick(8);
+		// The cut at second 14 needs the post-hop baseline and the component change at second 8.
+		tick(60);
+		plugin.onMenuOptionClicked(click);
+		plugin.clipThat();
+		tick(65);
+		checkWindow(file, 46, 51);
+		List<JsonObject> saved = rows();
+		assertEquals(0, count(saved, RowTypes.SCENE));
+		assertEquals(0, count(saved, InterfaceRows.CHATBOX));
+		assertEquals(1, count(saved, "osrs.click"));
+		return saved;
 	}
 
 	@Test

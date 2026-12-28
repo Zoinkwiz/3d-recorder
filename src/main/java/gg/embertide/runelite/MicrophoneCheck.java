@@ -1,5 +1,6 @@
 package gg.embertide.runelite;
 
+import static gg.embertide.runelite.EmbertidePanel.help;
 import java.nio.*;
 import java.util.Arrays;
 import javax.sound.sampled.*;
@@ -25,10 +26,10 @@ final class MicrophoneCheck {
 
 	String advice() {
 		switch (message) {
-			case SILENT: return "<html>Check that the mic is unmuted<br>and the right input is selected.</html>";
-			case LOW: return "<html>Move closer to the mic or raise<br>the input volume and try again.</html>";
-			case HIGH: return "<html>Your voice may sound distorted.<br>Lower the input volume or move<br>away from the mic and try again.</html>";
-			case OK: return "<html>The level looks good. If your voice<br>sounds muffled, test another input<br>with the same headphones.</html>";
+			case SILENT: return help("micSilent");
+			case LOW: return help("micLow");
+			case HIGH: return help("micHigh");
+			case OK: return help("micOk");
 			default: return null;
 		}
 	}

@@ -12,7 +12,7 @@ import net.runelite.api.coords.*;
 import net.runelite.api.gameval.*;
 import net.runelite.client.util.Text;
 import static java.lang.Math.*;
-import static gg.embertide.runelite.SceneMapper.LOCAL_TILE_SIZE;
+import static gg.embertide.runelite.SceneMapper.*;
 import static gg.embertide.runelite.RowNumbers.ints;
 
 public final class OsrsCapture {
@@ -67,7 +67,7 @@ public final class OsrsCapture {
 	private Integer skyColor;
 	private final SceneSkybox sceneSkybox = new SceneSkybox();
 	private int skyboxCount, chatboxCount;
-	private final InterfaceRows interfaceRows = new InterfaceRows();
+	private InterfaceRows interfaceRows;
 	private final WidgetRows widgetRows = new WidgetRows();
 	private int widgetRowCount, environmentCount, graphicCount, projectileCount, clickCount;
 	private int soundCount;
@@ -149,17 +149,28 @@ public final class OsrsCapture {
 		return Text.removeTags(actor.getName());
 	}
 
+	// Leave out absent values. Pass JsonNull.INSTANCE for an explicit null.
+	// Per-frame and terrain samples keep their dedicated encoders.
+	static JsonObject fields(Object... pairs) {
+		var row = new JsonObject();
+		for (int i = 0; i < pairs.length; i += 2) {
+			String key = (String) pairs[i];
+			Object value = pairs[i + 1];
+			if (value instanceof Number) row.addProperty(key, (Number) value);
+			else if (value instanceof Boolean) row.addProperty(key, (Boolean) value);
+			else if (value instanceof JsonElement) row.add(key, (JsonElement) value);
+			else if (value != null) row.addProperty(key, (String) value);
+		}
+		return row;
+	}
+
 	private void moment(String kind, String summary, double t) {
 		if (!opened()) return;
 		if (stopAtLimit(momentCount >= MAX_MOMENTS, "moment")) return;
-		var payload = new JsonObject();
-		payload.addProperty("kind", kind);
-		payload.addProperty("summary", summary);
-		payload.addProperty("dimension", session.dimension);
 		var actors = new JsonArray();
 		actors.add(PLAYER);
-		payload.add("actors", actors);
-		payload.add("observed_cause", JsonNull.INSTANCE);
+		var payload = fields("kind", kind, "summary", summary, "dimension", session.dimension,
+			"actors", actors, "observed_cause", JsonNull.INSTANCE);
 		if (emit("world.event", t, payload, PLAYER)) momentCount++;
 	}
 
@@ -177,9 +188,7 @@ public final class OsrsCapture {
 			int max = max(1, client.getRealSkillLevel(Skill.HITPOINTS));
 			if (hp*4 <= max && t - lastNearDeathAt >= NEAR_DEATH_GAP) {
 				lastNearDeathAt = t;
-				var payload = new JsonObject();
-				payload.addProperty("cause", lastAttacker == null ? "damage" : lastAttacker);
-				payload.addProperty("health_remaining", hp);
+				var payload = fields("cause", lastAttacker == null ? "damage" : lastAttacker, "health_remaining", hp);
 				emitInScene("player.near_death", t, payload, PLAYER);
 			}
 			return;
@@ -199,9 +208,7 @@ public final class OsrsCapture {
 		String targetId = target == me ? PLAYER : actorId(target);
 		if (targetId == null) return;
 		if (stopAtLimit(hitCount >= MAX_HITS, "hit")) return;
-		var payload = new JsonObject();
-		payload.addProperty("target", targetId);
-		payload.addProperty("amount", max(0, amount));
+		var payload = fields("target", targetId, "amount", max(0, amount));
 		if (type >= 0) {
 			payload.addProperty("hitsplat_type", type);
 			payload.addProperty("hitsplat_remaining", remaining);
@@ -230,36 +237,26 @@ public final class OsrsCapture {
 		if (projectileCount >= MAX_EVENTS) return;
 		double now = session.time();
 		int cycle = client.getGameCycle();
-		var payload = new JsonObject();
-		payload.addProperty("graphic", projectile.getId());
+
 		Actor source = projectile.getSourceActor(), target = projectile.getTargetActor();
 		String sourceId = eventId(source, me), targetId = eventId(target, me);
-		if (sourceId != null) payload.addProperty("source", sourceId);
-		if (targetId != null) payload.addProperty("target", targetId);
 		WorldPoint from = projectile.getSourcePoint(), to = projectile.getTargetPoint();
-		if (from != null) payload.add("from", point(from));
-		if (to != null) payload.add("to", point(to));
-
-		payload.addProperty("start_in", (projectile.getStartCycle() - cycle)*0.02);
-		payload.addProperty("end_in", (projectile.getEndCycle() - cycle)*0.02);
-		payload.addProperty("start_height", projectile.getStartHeight());
-		payload.addProperty("end_height", projectile.getEndHeight());
-		payload.addProperty("slope", projectile.getSlope());
-		payload.addProperty("start_pos", projectile.getStartPos());
+		var payload = fields("graphic", projectile.getId(), "source", sourceId, "target", targetId,
+			"from", point(from), "to", point(to),
+			"start_in", (projectile.getStartCycle() - cycle)*0.02, "end_in", (projectile.getEndCycle() - cycle)*0.02,
+			"start_height", projectile.getStartHeight(), "end_height", projectile.getEndHeight(),
+			"slope", projectile.getSlope(), "start_pos", projectile.getStartPos());
 		if (emitInScene("osrs.projectile", now, payload, sourceId)) projectileCount++;
 	}
 
 	public void sound(int soundId, int delay, Actor source, Integer sceneX, Integer sceneY, Integer range, Player me) {
 		if (!opened() || soundId < 0 || soundCount >= MAX_HITS) return;
 		double now = session.time();
-		var payload = new JsonObject();
-		payload.addProperty("sound", soundId);
-		payload.addProperty("delay", delay);
 		String sourceId = eventId(source, me);
-		if (sourceId != null) payload.addProperty("source", sourceId);
+		var payload = fields("sound", soundId, "delay", delay, "source", sourceId);
 		if (sceneX != null && sceneY != null) {
 			var view = client.getTopLevelWorldView();
-			payload.add("at", point(view.getBaseX() + sceneX, view.getBaseY() + sceneY, view.getPlane()));
+			payload.add("at", ints(view.getBaseX() + sceneX, view.getBaseY() + sceneY, view.getPlane()));
 			if (range != null) payload.addProperty("range", range);
 		}
 		if (emitInScene("osrs.sound", now, payload, sourceId)) soundCount++;
@@ -277,32 +274,19 @@ public final class OsrsCapture {
 		return actor == null ? null : actor == me ? PLAYER : eventActor(actor, me) ? actorId(actor) : null;
 	}
 
-	private static JsonArray point(WorldPoint point) { return point(point.getX(), point.getY(), point.getPlane()); }
-
-	private static JsonArray point(int x, int y, int plane) {
-		var at = new JsonArray(3);
-		at.add(x);
-		at.add(y);
-		at.add(plane);
-		return at;
-	}
+	private static JsonArray point(WorldPoint point) { return point == null ? null : ints(point.getX(), point.getY(), point.getPlane()); }
 
 	public void actorDied(Actor actor, Player me) {
 		if (!opened() || !eventActor(actor, me)) return;
 		double t = session.time();
 		if (actor == me) {
-			var payload = new JsonObject();
-			payload.addProperty("cause", lastAttacker == null || t - lastAttackedAt > 30 ? "unknown" : lastAttacker);
-			emitInScene("player.death", t, payload, PLAYER);
+			String cause = lastAttacker == null || t - lastAttackedAt > 30 ? "unknown" : lastAttacker;
+			emitInScene("player.death", t, fields("cause", cause), PLAYER);
 			return;
 		}
 		String name = actorName(actor);
 		String deadId = actorId(actor);
-		if (deadId != null) {
-			var payload = new JsonObject();
-			payload.addProperty("target", deadId);
-			emitInScene("osrs.death", t, payload, deadId);
-		}
+		if (deadId != null) emitInScene("osrs.death", t, fields("target", deadId), deadId);
 		Double hitAt = deadId == null ? null : ownHits.remove(deadId);
 		if (hitAt != null && t - hitAt <= KILL_WINDOW) moment("combat.kill", "Killed " + name, t);
 	}
@@ -310,26 +294,19 @@ public final class OsrsCapture {
 	public void statChanged(Skill skill, int level, int xp, int boosted) {
 		if (!opened() || skill == null) return;
 		double t = session.time();
-		var stat = new JsonObject();
 		String key = skill.name().toLowerCase(Locale.ROOT);
-		stat.addProperty("skill", key);
-		stat.addProperty("level", level);
-		stat.addProperty("xp", xp);
-		stat.addProperty("boosted", boosted);
+		var stat = fields("skill", key, "level", level, "xp", xp, "boosted", boosted);
 		emitInScene("osrs.stat", t, stat, PLAYER);
 		Integer before = levels.put(skill, level);
 		if (before == null || level <= before) return;
-		var payload = new JsonObject();
-		payload.addProperty("advancement_id", "osrs:level:" + key + ":" + level);
-		payload.addProperty("title", skill.getName() + " level " + level);
+		var payload = fields("advancement_id", "osrs:level:" + key + ":" + level,
+			"title", skill.getName() + " level " + level);
 		emitInScene("advancement", t, payload, PLAYER);
 	}
 
 	public boolean clipMark(int lookBack) {
 		if (!opened()) return false;
-		var payload = new JsonObject();
-		payload.addProperty("look_back_s", lookBack);
-		payload.addProperty("tick", client.getTickCount());
+		var payload = fields("look_back_s", lookBack, "tick", client.getTickCount());
 		return emitInScene("osrs.clip_mark", session.time(), payload, PLAYER);
 	}
 	private String fightAtStart;
@@ -342,19 +319,14 @@ public final class OsrsCapture {
 
 	public void fight(String name, int npcId, boolean start) {
 		if (!opened() || name == null) return;
-		var payload = new JsonObject();
-		payload.addProperty("name", name);
-		if (npcId >= 0) payload.addProperty("npc_id", npcId);
-		payload.addProperty("phase", start ? "start" : "end");
+		var payload = fields("name", name, "npc_id", npcId < 0 ? null : npcId, "phase", start ? "start" : "end");
 		emitInScene("osrs.fight", session.time(), payload, PLAYER);
 	}
 
 	public void gameMessage(GameMessages.Match match) {
 		if (!opened() || !config.recordMoments() || match == null) return;
 		if (stopAtLimit(gameMessageCount >= MAX_GAME_MESSAGES, "game message")) return;
-		var payload = new JsonObject();
-		payload.addProperty("kind", match.kind);
-		payload.add("fields", match.fields);
+		var payload = fields("kind", match.kind, "fields", match.fields);
 		if (emitInScene("osrs.game_message", session.time(), payload, PLAYER)) gameMessageCount++;
 	}
 
@@ -367,31 +339,21 @@ public final class OsrsCapture {
 	}
 
 	static JsonObject lootPayload(String sourceKind, String sourceName, int npcId, String sourceActor, List<int[]> items) {
-		var payload = new JsonObject();
-		payload.addProperty("source_kind", sourceKind);
+		String source = null;
 		if (sourceName != null && !"player".equals(sourceKind)) {
 			String name = Text.removeTags(sourceName).trim();
-			payload.addProperty("source_name", name.length() > 64 ? name.substring(0, 64) : name);
+			source = name.length() > 64 ? name.substring(0, 64) : name;
 		}
-		if (npcId >= 0) payload.addProperty("npc_id", npcId);
-		if (sourceActor != null) payload.addProperty("source_actor", sourceActor);
 		var list = new JsonArray();
 		long total = 0;
 		for (int[] item : items) {
 			if (item == null || item.length < 3 || item[1] <= 0) continue;
 			long each = max(0, item[2]);
 			total += each*item[1];
-			if (list.size() < MAX_LOOT_STACKS) {
-				var entry = new JsonArray();
-				entry.add(item[0]);
-				entry.add(item[1]);
-				entry.add(each);
-				list.add(entry);
-			}
+			if (list.size() < MAX_LOOT_STACKS) list.add(ints(item[0], item[1], (int) each));
 		}
-		payload.add("items", list);
-		payload.addProperty("total_ge", total);
-		return payload;
+		return fields("source_kind", sourceKind, "source_name", source, "npc_id", npcId < 0 ? null : npcId,
+			"source_actor", sourceActor, "items", list, "total_ge", total);
 	}
 
 	public void ownChat(String text, String name) {
@@ -414,12 +376,10 @@ public final class OsrsCapture {
 			lastSaid.put(id, line);
 			name = npc.getName() == null ? "Someone" : Text.removeTags(npc.getName());
 		}
-		var payload = new JsonObject();
-		payload.addProperty("sender", name == null ? "You" : name);
 		Actor speaker = own ? client.getLocalPlayer() : npc;
 		int cycles = speaker == null ? 0 : speaker.getOverheadCycle();
-		payload.addProperty("overhead_remaining", cycles > 0 ? min(500, cycles)/50.0 : 3.0);
-		payload.addProperty("text", line);
+		var payload = fields("sender", name == null ? "You" : name,
+			"overhead_remaining", cycles > 0 ? min(500, cycles)/50.0 : 3.0, "text", line);
 		if (emitInScene("chat.message", session.time(), payload, id)) {
 			if (own) lastSaid.put(id, line);
 			speechCount++;
@@ -427,10 +387,21 @@ public final class OsrsCapture {
 	}
 
 	private void playerInterface(double t) {
+		if (interfaceRows == null) interfaceRows = new InterfaceRows();
 		for (var row : interfaceRows.changed(client)) {
 			if (!emitInScene(row.type, t, row.payload, PLAYER)) return;
 		}
-		var widgets = widgetRows.changed(client, this::pseudonym, this::knownPlayer);
+		emitWidgets(t, widgetRows.changed(client, this::pseudonym, this::knownPlayer));
+	}
+
+	private void endInterface(double t) {
+		if (interfaceRows == null) return;
+		interfaceRows = null;
+		var closed = fields("dimension", session.dimension, "closed", true);
+		if (emit(InterfaceRows.LAYOUT, t, closed, PLAYER)) emitWidgets(t, widgetRows.close());
+	}
+
+	private void emitWidgets(double t, List<JsonObject> widgets) {
 		if (stopAtLimit(widgetRowCount + widgets.size() > MAX_WIDGET_ROWS, "interface")) return;
 		for (var row : widgets) {
 			if (!emitInScene(WidgetRows.TYPE, t, row, PLAYER)) return;
@@ -440,35 +411,32 @@ public final class OsrsCapture {
 
 	public void click(MenuEntry entry, Player me) {
 		if (!opened() || !config.recordClicks() || entry == null || clickCount >= MAX_EVENTS || WidgetRows.secretOpen(client)) return;
-		var payload = new JsonObject();
-		payload.addProperty("option", Text.removeTags(entry.getOption() == null ? "" : entry.getOption()));
 		var type = entry.getType();
-		payload.addProperty("action", type == null ? "unknown" : type.name().toLowerCase(Locale.ROOT));
 		var actor = entry.getActor();
 		String actorId = eventId(actor, me);
-		if (actorId != null) payload.addProperty("actor", actorId);
 		var widget = entry.getWidget();
 		int group = widget == null ? -1 : widget.getId() >>> 16;
-		if (group >= 0) payload.addProperty("group", group);
 		var target = entry.getTarget() == null ? "" : Text.removeTags(entry.getTarget()).trim();
-		if (!(actor instanceof Player) && !WidgetRows.namesUnknownPlayers(group) && !target.isEmpty()) {
-			payload.addProperty("target", widgetRows.scrubLine(client, target, this::pseudonym, this::knownPlayer));
-		}
-		if (entry.getItemId() > 0) payload.addProperty("item", entry.getItemId());
-		if (type != null && type.name().startsWith("GAME_OBJECT")) payload.addProperty("object", entry.getIdentifier());
+		boolean hide = actor instanceof Player || WidgetRows.namesUnknownPlayers(group) || target.isEmpty();
 		var mouse = client.getMouseCanvasPosition();
-
-		if (mouse != null && mouse.getX() >= 0 && mouse.getY() >= 0) { payload.add("at", ints(mouse.getX(), mouse.getY())); }
-		payload.addProperty("panel", client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL));
-		payload.addProperty("tick", client.getTickCount());
-		payload.addProperty("cycle", client.getGameCycle());
-		payload.addProperty("dimension", session.dimension);
+		// Clicks can be recorded without the interface, or between two layout samples.
+		boolean at = mouse != null && mouse.getX() >= 0 && mouse.getY() >= 0;
+		var payload = fields("option", Text.removeTags(entry.getOption() == null ? "" : entry.getOption()),
+			"action", type == null ? "unknown" : type.name().toLowerCase(Locale.ROOT),
+			"actor", actorId, "group", group < 0 ? null : group,
+			"target", hide ? null : widgetRows.scrubLine(client, target, this::pseudonym, this::knownPlayer),
+			"item", entry.getItemId() > 0 ? entry.getItemId() : null,
+			"object", type != null && type.name().startsWith("GAME_OBJECT") ? entry.getIdentifier() : null,
+			"at", at ? ints(mouse.getX(), mouse.getY()) : null,
+			"canvas", at ? ints(client.getCanvasWidth(), client.getCanvasHeight()) : null,
+			"panel", client.getVarcIntValue(VarClientID.TOPLEVEL_PANEL), "tick", client.getTickCount(),
+			"cycle", client.getGameCycle(), "dimension", session.dimension);
 		flushWalk();
 
 		var view = client.getTopLevelWorldView();
 		if (view == null || entry.getWorldViewId() != view.getId()) { emitClick(payload, session.time()); return; }
 		int[] scene = clickedSceneTile(type, entry.getParam0(), entry.getParam1(), view.getSizeX(), view.getSizeY());
-		if (scene != null) payload.add("tile", point(view.getBaseX() + scene[0], view.getBaseY() + scene[1], view.getPlane()));
+		if (scene != null) payload.add("tile", ints(view.getBaseX() + scene[0], view.getBaseY() + scene[1], view.getPlane()));
 		if (type == MenuAction.WALK) {
 			pendingWalk = payload;
 			pendingWalkTime = session.time();
@@ -577,7 +545,7 @@ public final class OsrsCapture {
 		}
 
 		boolean holds(WorldPoint here) {
-			return here != null && SceneMapper.inScene(baseX, baseY, sizeX, sizeY, plane, here.getX(), here.getY(), here.getPlane());
+			return here != null && inScene(baseX, baseY, sizeX, sizeY, plane, here.getX(), here.getY(), here.getPlane());
 		}
 	}
 
@@ -629,9 +597,7 @@ public final class OsrsCapture {
 				opened.complete(null);
 			}
 		});
-		var payload = new JsonObject();
-		payload.addProperty("scope", "recording");
-		emitInScene("mccr.capture_start", session.time(), payload, PLAYER);
+		emitInScene("mccr.capture_start", session.time(), fields("scope", "recording"), PLAYER);
 		statusLine = "Recording";
 	}
 
@@ -670,15 +636,16 @@ public final class OsrsCapture {
 		lastRegions = new int[0];
 		lastPlayerCell = Long.MIN_VALUE;
 		instanceHeightsWritten = false;
+		// ClipWindow can discard all rows before this reset. Seed the next enabled tick in full.
+		if (recorder instanceof ClipHistory && interfaceRows != null) {
+			interfaceRows = new InterfaceRows();
+			widgetRows.reset();
+		}
 		session.dimension = dimension;
 		instance = view != null && view.isInstance();
 		segment++;
-		var scene = new JsonObject();
-		scene.addProperty("dimension", dimension);
-		scene.addProperty("reset", true);
-		scene.addProperty("segment", segment);
-		scene.addProperty("instance", instance);
-		scene.addProperty("world_number", client.getWorld());
+		var scene = fields("dimension", dimension, "reset", true, "segment", segment, "instance", instance,
+			"world_number", client.getWorld());
 		emit(SCENE, t, scene, PLAYER);
 	}
 
@@ -692,49 +659,27 @@ public final class OsrsCapture {
 	}
 
 	private boolean lifecycle(String id, String state, double t) {
-		var payload = new JsonObject();
-		payload.addProperty("actor_id", id);
-		payload.addProperty("state", state);
-		return emitInScene(LIFECYCLE, t, payload, id);
+		return emitInScene(LIFECYCLE, t, fields("actor_id", id, "state", state), id);
 	}
 
 	public void loading(boolean active) {
 		if (!opened()) return;
-		var payload = new JsonObject();
-		payload.addProperty("active", active);
-		emit("mccr.loading", session.time(), payload, PLAYER);
+		emit("mccr.loading", session.time(), fields("active", active), PLAYER);
 	}
 
 	private JsonObject sceneLoaded(int tick, int baseX, int baseY, WorldPoint at, int cells, int[] scene, int npcs, int players) {
-		var payload = new JsonObject();
-		payload.addProperty("tick", tick);
-		payload.addProperty("base_x", baseX);
-		payload.addProperty("base_y", baseY);
-		payload.addProperty("region", at.getRegionID());
-		payload.addProperty("scope", "scene");
-		payload.addProperty("size", Constants.SCENE_SIZE);
 		var planes = new JsonArray();
 		for (int p = 0; p < Constants.MAX_Z; p++) planes.add(p);
-		payload.add("planes", planes);
-		payload.addProperty("radius", radius);
-		var counts = new JsonObject();
-		counts.addProperty("cells", cells);
-		counts.addProperty("objects", scene[0]);
-		counts.addProperty("removed", scene[1]);
-		counts.addProperty("items", scene[2]);
-		counts.addProperty("npcs", npcs);
-		counts.addProperty("players", players);
-		payload.add("counts", counts);
-		if (scene[3] != 0) payload.addProperty("truncated", true);
-		payload.addProperty("dimension", session.dimension);
-		return payload;
+		var counts = fields("cells", cells, "objects", scene[0], "removed", scene[1], "items", scene[2],
+			"npcs", npcs, "players", players);
+		return fields("tick", tick, "base_x", baseX, "base_y", baseY, "region", at.getRegionID(),
+			"scope", "scene", "size", Constants.SCENE_SIZE, "planes", planes, "radius", radius,
+			"counts", counts, "truncated", scene[3] != 0 ? true : null, "dimension", session.dimension);
 	}
 
 	public void gameState(String state) {
 		if (!opened()) return;
-		var payload = new JsonObject();
-		payload.addProperty("state", state);
-		payload.addProperty("tick", client.getTickCount());
+		var payload = fields("state", state, "tick", client.getTickCount());
 		emitInScene("osrs.game_state", session.time(), payload, PLAYER);
 	}
 
@@ -767,87 +712,39 @@ public final class OsrsCapture {
 	private static final String CLICKS = text("clicks", MAX_EVENTS);
 
 	private static String text(String key, Object... values) {
-		return String.format(Locale.ROOT, TEXT.getString(key), values);
+		return values.length == 0 ? TEXT.getString(key) : String.format(Locale.ROOT, TEXT.getString(key), values);
 	}
 
 	JsonObject header() {
-		var header = new JsonObject();
-		header.addProperty("type", HEADER);
-		header.addProperty("format", MccrSession.FORMAT);
-		header.addProperty("profile", MccrSession.PROFILE);
-		header.addProperty("schema", "MCCR rows + " + MccrSession.PROFILE + " + " + OSRS_PROFILE);
-		header.addProperty("game", MccrSession.GAME);
-		if (account != null) {
-			var source = new JsonObject();
-			source.addProperty("account", account);
-			header.add("source", source);
-		}
-		header.addProperty("place_id", "local:osrs:world:" + world + ":" + session.dimension);
+		int revision = client.getRevision();
 		String started = session.capturedAt.toString();
-		header.addProperty("day", started.substring(0, 10));
-		header.addProperty("started_at", started);
-		header.addProperty("recorder", MccrSession.RECORDER);
-		var worldInfo = new JsonObject();
-		worldInfo.add("seed", JsonNull.INSTANCE);
-		worldInfo.add("gen_version", JsonNull.INSTANCE);
-		worldInfo.add("server_version", JsonNull.INSTANCE);
-		worldInfo.add("client_versions", JsonNull.INSTANCE);
-		worldInfo.addProperty("revision", client.getRevision());
-		worldInfo.addProperty("world_number", world);
-		header.add("world", worldInfo);
-		var spatial = scenePayload();
-		spatial.addProperty("axes", "x-east,y-up,z-south");
-		spatial.addProperty("units", "tile");
-		spatial.addProperty("coverage", "observed-cells");
-		spatial.addProperty("authority", "local-client-observation");
-		spatial.addProperty("pose_max_gap_s", POSE_MAX_GAP_S);
-		spatial.addProperty("elevation", "y = plane * " + SceneMapper.PLANE_HEIGHT
-			+ " + clamp(round(-tileHeight / " + LOCAL_TILE_SIZE + "), 0, " + (SceneMapper.PLANE_HEIGHT - 1) + ")");
-		header.add("spatial", spatial);
-		var osrs = new JsonObject();
-		osrs.addProperty("profile", OSRS_PROFILE);
-		osrs.addProperty("cache_revision", client.getRevision());
-		osrs.addProperty("world_number", world);
-		osrs.addProperty("instance", instance);
-		osrs.addProperty("coordinates", "game world tiles: x east, y north, plane; in an instance the scene's own coordinates");
-		osrs.addProperty("records", RECORDS);
-		osrs.addProperty("baseline", "The static world is the cache's own map at cache_revision; recorded objects override it where they differ.");
-		if (config.recordInterface()) osrs.addProperty("interface", INTERFACE);
-		osrs.addProperty("clip_marks", "osrs.clip_mark {look_back_s, tick} when the player presses the clip key: the look_back_s seconds before the row are a clip they asked for.");
-		if (!config.fightNames().trim().isEmpty()) {
-			osrs.addProperty("fights", "osrs.fight {name, npc_id, phase: start|end} when one of the NPCs the player listed comes near and 30 seconds after it is gone"
-				+ (config.fightsOnly() ? "; this recording holds only such a fight." : "."));
-		}
-		if (config.recordClicks()) osrs.addProperty("clicks", CLICKS);
-		header.add("osrs", osrs);
-		var meta = new JsonObject();
-		meta.addProperty("id", session.id);
-		meta.addProperty("title", "Old School RuneScape memory");
-		meta.addProperty("series", series);
-		meta.addProperty("part", part);
-		meta.addProperty("duration", 0);
-		meta.addProperty("description", text("description", TRACKED_PER_TICK, MAX_NPC_ACTORS, MAX_PLAYER_ACTORS,
-			radius, MAX_CELLS, MAX_SCENE_OBJECTS, MAX_SPEECH)
-			+ " " + TEXT.getString(config.recordInterface() ? "withInterface" : "withoutInterface"));
-		header.add("session", meta);
-		var actorList = new JsonArray();
-		actorList.add(actorEntry(PLAYER, playerName, PLAYER_COLOR));
-		header.add("actors", actorList);
-		header.addProperty("channel_rule", "Local scene observations, optional own public chat and NPC overhead speech, optional drops and allowlisted milestone messages as structured fields only"
-			+ (config.recordInterface() ? ", and the player's own interface (inventory, worn items, prayers, spellbook, layout, chatbox game and NPC lines and own public chat) "
-				+ "and every open interface, the bank included, without other players' names, social screens' text or typed input" : "")
-			+ "; other-player names and chat, private/clan/friends chat" + (config.recordInterface() ? ", the bank PIN and login screens" : "")
-			+ " and account credentials are excluded; the account is named only by an opaque salted key.");
-		header.addProperty("clock", "ts is capture UTC + elapsed_s; elapsed_s is monotonic wall time, not game ticks. Equal-time records retain file order.");
-		return header;
-	}
-
-	private static JsonObject actorEntry(String id, String name, String color) {
-		var actor = new JsonObject();
-		actor.addProperty("id", id);
-		actor.addProperty("name", name);
-		actor.addProperty("color", color);
-		return actor;
+		boolean screen = config.recordInterface();
+		var worldInfo = fields("seed", JsonNull.INSTANCE, "gen_version", JsonNull.INSTANCE,
+			"server_version", JsonNull.INSTANCE, "client_versions", JsonNull.INSTANCE,
+			"revision", revision, "world_number", world);
+		var spatial = fields("dimension", session.dimension, "axes", "x-east,y-up,z-south", "units", "tile",
+			"coverage", "observed-cells", "authority", "local-client-observation", "pose_max_gap_s", POSE_MAX_GAP_S,
+			"elevation", text("elevation", PLANE_HEIGHT, LOCAL_TILE_SIZE, PLANE_HEIGHT - 1));
+		var osrs = fields("profile", OSRS_PROFILE, "cache_revision", revision, "world_number", world,
+			"instance", instance, "coordinates", text("coordinates"), "records", RECORDS, "baseline", text("baseline"),
+			"interface", screen ? INTERFACE : null, "clip_marks", text("clip_marks"),
+			"fights", config.fightNames().trim().isEmpty() ? null : text(config.fightsOnly() ? "fightOnly" : "fights"),
+			"clicks", config.recordClicks() ? CLICKS : null);
+		var meta = fields("id", session.id, "title", "Old School RuneScape memory",
+			"series", series == null ? JsonNull.INSTANCE : series, "part", part, "duration", 0,
+			"description", text("description", TRACKED_PER_TICK, MAX_NPC_ACTORS, MAX_PLAYER_ACTORS,
+				radius, MAX_CELLS, MAX_SCENE_OBJECTS, MAX_SPEECH)
+				+ " " + text(screen ? "withInterface" : "withoutInterface"));
+		var actors = new JsonArray();
+		actors.add(fields("id", PLAYER, "name", playerName, "color", PLAYER_COLOR));
+		return fields("type", HEADER, "format", MccrSession.FORMAT, "profile", MccrSession.PROFILE,
+			"schema", "MCCR rows + " + MccrSession.PROFILE + " + " + OSRS_PROFILE, "game", MccrSession.GAME,
+			"source", account == null ? null : fields("account", account),
+			"place_id", "local:osrs:world:" + world + ":" + session.dimension,
+			"day", started.substring(0, 10), "started_at", started, "recorder", MccrSession.RECORDER,
+			"world", worldInfo, "spatial", spatial, "osrs", osrs, "session", meta, "actors", actors,
+			"channel_rule", text("channel", screen ? text("channelInterface") : "", screen ? text("channelScreens") : ""),
+			"clock", text("clock"));
 	}
 
 	private void camera(WorldView view) {
@@ -927,6 +824,9 @@ public final class OsrsCapture {
 			t = session.time();
 			rediscover = true;
 		}
+		boolean showInterface = config.recordInterface();
+		if (!showInterface) endInterface(t);
+		if (!recording) return false;
 		WorldPoint at = onMap(me);
 		int cellsBefore = known.size();
 		int[] scene = null;
@@ -937,7 +837,7 @@ public final class OsrsCapture {
 			fight(fightAtStart, fightAtStartNpc, true);
 			fightAtStart = null;
 		}
-		if (config.recordInterface()) playerInterface(t);
+		if (showInterface) playerInterface(t);
 		if (rediscover || !Arrays.equals(lastRegions, regions(view))) region(view, t);
 		if (!recording) return false;
 		var skyScene = view.getScene();
@@ -952,7 +852,7 @@ public final class OsrsCapture {
 			scene = baselineScene(view, t, snapshot);
 		} else { changedImpostors(t); }
 		if (!recording) return false;
-		long cell = SceneMapper.key(at.getX(), at.getPlane(), at.getY());
+		long cell = key(at.getX(), at.getPlane(), at.getY());
 		if (rediscover || cell != lastPlayerCell) {
 			lastPlayerCell = cell;
 			discoverCells(view, at, t);
@@ -1002,11 +902,6 @@ public final class OsrsCapture {
 		return screen != null && !screen.isHidden();
 	}
 
-	void coverClip(double remainingS) {
-		if (clipMotion == null) clipMotion = new ClipMotion();
-		clipMotion.cover(seconds() + remainingS);
-	}
-
 	void coverHistory(int seconds, int samples) {
 		if (clipMotion == null) clipMotion = new ClipMotion();
 		clipMotion.coverHistory(seconds, samples, crowdActors.size());
@@ -1019,8 +914,9 @@ public final class OsrsCapture {
 		seeBoats(view);
 		var me = client.getLocalPlayer();
 		if (view == null || me == null || me.getWorldLocation() == null) return;
-		if (config.recordInterface() && interfaceRows.tabChanged(client)) {
-			playerInterface(session.time());
+		if (interfaceRows != null) {
+			if (!config.recordInterface()) endInterface(session.time());
+			else if (interfaceRows.tabChanged(client)) playerInterface(session.time());
 			if (!recording) return;
 		}
 		WorldPoint at = onMap(me);
@@ -1172,12 +1068,8 @@ public final class OsrsCapture {
 			if (stopAtLimit(visitedRegions.size() > MAX_SURFACE_REGIONS, "map area")) return;
 		}
 		lastRegions = regions.clone();
-		var payload = new JsonObject();
-		payload.add("regions", ints(regions));
-		payload.addProperty("base_x", view.getBaseX());
-		payload.addProperty("base_y", view.getBaseY());
-		payload.addProperty("plane", view.getPlane());
-		payload.addProperty("instance", view.isInstance());
+		var payload = fields("regions", ints(regions), "base_x", view.getBaseX(), "base_y", view.getBaseY(),
+			"plane", view.getPlane(), "instance", view.isInstance());
 		if (view.isInstance() && view.getInstanceTemplateChunks() != null) {
 			var planes = new JsonArray();
 			for (int[][] plane : view.getInstanceTemplateChunks()) {
@@ -1197,11 +1089,7 @@ public final class OsrsCapture {
 					for (int[] column : heights[p]) {
 						columns.add(ints(column == null ? null : Arrays.copyOf(column, min(105, column.length))));
 					}
-					var grid = new JsonObject();
-					grid.addProperty("base_x", view.getBaseX());
-					grid.addProperty("base_y", view.getBaseY());
-					grid.addProperty("plane", p);
-					grid.add("heights", columns);
+					var grid = fields("base_x", view.getBaseX(), "base_y", view.getBaseY(), "plane", p, "heights", columns);
 					if (!emit(INSTANCE_HEIGHTS, t, grid, PLAYER)) return;
 				}
 				instanceHeightsWritten = true;
@@ -1366,10 +1254,7 @@ public final class OsrsCapture {
 	}
 
 	private JsonObject boatRow(int id, String scope) {
-		JsonObject payload = scenePayload();
-		payload.addProperty("boat", "boat:" + id);
-		payload.addProperty("scope", scope);
-		return payload;
+		return fields("dimension", session.dimension, "boat", "boat:" + id, "scope", scope);
 	}
 
 	private boolean emitBoat(JsonObject payload, double t) {
@@ -1416,7 +1301,7 @@ public final class OsrsCapture {
 	}
 
 	private static String npcActorId(NPC npc) {
-		String name = SceneMapper.objectMaterial(npc.getName());
+		String name = objectMaterial(npc.getName());
 		return "npc:" + (name == null ? "unnamed" : name) + "#" + npc.getIndex();
 	}
 
@@ -1437,7 +1322,7 @@ public final class OsrsCapture {
 			String name = actor.getName();
 			if (npc == null) name = pseudonym(name);
 			else if (event) name = actorName(actor);
-			else if (SceneMapper.objectMaterial(name) == null) name = "NPC";
+			else if (objectMaterial(name) == null) name = "NPC";
 			var payload = new JsonObject();
 			var names = new JsonArray(1);
 			names.add(name);
@@ -1472,11 +1357,8 @@ public final class OsrsCapture {
 			+ 13*composition.getTransformedNpcId();
 		var previous = appearance.get(id);
 		if (previous != null && previous == hash) return;
-		var payload = new JsonObject();
-		payload.add("equipment_ids", ints(equipment));
-		payload.add("colors", ints(colors));
-		payload.addProperty("female", composition.isFemale());
-		payload.addProperty("transformed_npc_id", composition.getTransformedNpcId());
+		var payload = fields("equipment_ids", ints(equipment), "colors", ints(colors),
+			"female", composition.isFemale(), "transformed_npc_id", composition.getTransformedNpcId());
 		if (PLAYER.equals(id)) payload.addProperty("combat_level", player.getCombatLevel());
 		if (emit(APPEARANCE, t, payload, id)) appearance.put(id, hash);
 	}
@@ -1492,14 +1374,12 @@ public final class OsrsCapture {
 	private void pose(WorldView view, Actor actor, String id, WorldPoint at, double t, boolean look, int npcId) {
 		if (stopAtLimit(poseCount >= MAX_POSES, "pose")) return;
 		var payload = new JsonObject();
-		payload.add("coords", coordinates(SceneMapper.objectCell(at.getX(), at.getY(), at.getPlane(), tileHeight(view, at))));
+		payload.add("coords", coordinates(objectCell(at.getX(), at.getY(), at.getPlane(), tileHeight(view, at))));
 		payload.addProperty("dimension", session.dimension);
 		payload.addProperty("plane", at.getPlane());
-		payload.addProperty("yaw", SceneMapper.yawDegrees(facing(actor)));
+		payload.addProperty("yaw", yawDegrees(facing(actor)));
 		if (look) payload.addProperty("pitch", 0);
-		var osrs = new JsonObject();
-		osrs.addProperty("world_x", at.getX());
-		osrs.addProperty("world_y", at.getY());
+		var osrs = fields("world_x", at.getX(), "world_y", at.getY());
 		if (npcId >= 0) osrs.addProperty("npc_id", npcId);
 		osrs.addProperty("orientation", facing(actor));
 		osrs.addProperty("animation", actor.getAnimation());
@@ -1527,13 +1407,8 @@ public final class OsrsCapture {
 		};
 		if (Arrays.equals(lastVitals, now)) return;
 		lastVitals = now;
-		var payload = new JsonObject();
-		payload.addProperty("hp", now[0]);
-		payload.addProperty("hp_max", now[1]);
-		payload.addProperty("prayer", now[2]);
-		payload.addProperty("prayer_max", now[3]);
-		payload.addProperty("energy", now[4]);
-		payload.addProperty("special", now[5]);
+		var payload = fields("hp", now[0], "hp_max", now[1], "prayer", now[2], "prayer_max", now[3],
+			"energy", now[4], "special", now[5]);
 		emitInScene("osrs.vitals", t, payload, PLAYER);
 	}
 
@@ -1548,10 +1423,7 @@ public final class OsrsCapture {
 		};
 		if (Arrays.equals(lastAudio, now)) return;
 		lastAudio = now;
-		var payload = new JsonObject();
-		payload.addProperty("master", now[0]);
-		payload.addProperty("sounds", now[1]);
-		payload.addProperty("area_sounds", now[2]);
+		var payload = fields("master", now[0], "sounds", now[1], "area_sounds", now[2]);
 		emitInScene("osrs.audio", t, payload, PLAYER);
 	}
 
@@ -1641,12 +1513,8 @@ public final class OsrsCapture {
 		if (bossHpCount >= MAX_EVENTS) return;
 		lastBossHp = now;
 		lastBossActor = actor;
-		var payload = new JsonObject();
-		payload.addProperty("shown", now[0] == 1);
-		payload.addProperty("npc_id", now[1]);
-		payload.addProperty("hp", now[2]);
-		payload.addProperty("max", now[3]);
-		payload.addProperty("boss", now[4] == 1);
+		var payload = fields("shown", now[0] == 1, "npc_id", now[1], "hp", now[2], "max", now[3],
+			"boss", now[4] == 1);
 		var markers = new JsonArray(4);
 		for (int i = 5; i < 9; i++) markers.add(now[i]);
 		payload.add("markers", markers);
@@ -1677,9 +1545,7 @@ public final class OsrsCapture {
 		int shown = shownNpcId(npc);
 		Integer before = shownNpc.put(id, shown);
 		if (before == null || before == shown) return;
-		var payload = new JsonObject();
-		payload.addProperty("npc_id", npc.getId());
-		payload.addProperty("shown_npc_id", shown);
+		var payload = fields("npc_id", npc.getId(), "shown_npc_id", shown);
 		emit("osrs.npc_variant", t, payload, id);
 	}
 
@@ -1689,7 +1555,7 @@ public final class OsrsCapture {
 		entry.add(at.getX());
 		entry.add(at.getY());
 		entry.add(at.getPlane());
-		entry.add(SceneMapper.y(at.getPlane(), tileHeight(view, at)) + 1);
+		entry.add(y(at.getPlane(), tileHeight(view, at)) + 1);
 		entry.add(facing(actor));
 		entry.add(actor.getAnimation());
 		entry.add(actor.getPoseAnimation());
@@ -1738,14 +1604,14 @@ public final class OsrsCapture {
 				continue;
 			}
 
-			int y = SceneMapper.y(plane, cell(heights, plane, sx, sy));
-			if (!known.containsKey(SceneMapper.key(worldX, y, -worldY))) {
-				String ground = SceneMapper.groundMaterial(cell(overlays, plane, sx, sy), cell(underlays, plane, sx, sy));
+			int y = y(plane, cell(heights, plane, sx, sy));
+			if (!known.containsKey(key(worldX, y, -worldY))) {
+				String ground = groundMaterial(cell(overlays, plane, sx, sy), cell(underlays, plane, sx, sy));
 				if (!offer(cells, materials, new int[]{worldX, y, -worldY}, ground, t)) { return; }
 			}
-			if (!known.containsKey(SceneMapper.key(worldX, y + 1, -worldY))) {
+			if (!known.containsKey(key(worldX, y + 1, -worldY))) {
 				Tile tile = tiles[plane][sx][sy];
-				if (!offer(cells, materials, new int[]{worldX, y + 1, -worldY}, tile == null ? SceneMapper.AIR : topMaterial(tile, 0L), t)) { return; }
+				if (!offer(cells, materials, new int[]{worldX, y + 1, -worldY}, tile == null ? AIR : topMaterial(tile, 0L), t)) { return; }
 			}
 		}
 		snapshot(cells, materials, t);
@@ -1779,7 +1645,7 @@ public final class OsrsCapture {
 
 	private static long signature(int id, int impostor, int kind, int config) {
 		return ((long) (id & 0xFFFFFF) << 33) | impostorBits(impostor)
-			| ((long) kind << 7) | ((long) SceneMapper.objectType(config) << 2) | SceneMapper.objectOrientation(config);
+			| ((long) kind << 7) | ((long) objectType(config) << 2) | objectOrientation(config);
 	}
 
 	private static long impostorBits(int impostor) { return (long) ((max(-1, impostor) + 1) & 0xFFFFFF) << 9; }
@@ -1816,7 +1682,7 @@ public final class OsrsCapture {
 						}
 					}
 					int worldX = baseX + sx, worldY = baseY + sy;
-					long tileKey = SceneMapper.key(worldX, plane, worldY);
+					long tileKey = key(worldX, plane, worldY);
 					long[] before = fresh ? null : sceneObjects.get(tileKey);
 					if (tile == null && before == null) continue;
 					here.clear();
@@ -1993,7 +1859,7 @@ public final class OsrsCapture {
 	private void forgetObject(int id, int x, int y, int plane) {
 		var group = changingObjects.get(id);
 		if (group == null) return;
-		long[] remaining = sceneObjects.get(SceneMapper.key(x, plane, y));
+		long[] remaining = sceneObjects.get(key(x, plane, y));
 		if (remaining != null) {
 			for (long value : remaining) { if (value >>> 33 == id) { return; } }
 		}
@@ -2011,7 +1877,7 @@ public final class OsrsCapture {
 			object.shown = look;
 			for (var tile : object.tiles) {
 				int x = tile.getX(), y = tile.getY(), plane = tile.getPlane();
-				long[] held = sceneObjects.get(SceneMapper.key(x, plane, y));
+				long[] held = sceneObjects.get(key(x, plane, y));
 				if (held == null) continue;
 				boolean changed = false;
 				for (int i = 0; i < held.length; i++) {
@@ -2076,7 +1942,7 @@ public final class OsrsCapture {
 		payload.addProperty("coverage", "observed-cells");
 		payload.add("cells", list);
 		if (!emit(SNAPSHOT, t, payload, PLAYER)) return false;
-		for (int i = 0; i < cells.size(); i++) known.put(SceneMapper.key(cells.get(i)), materials.get(i));
+		for (int i = 0; i < cells.size(); i++) known.put(key(cells.get(i)), materials.get(i));
 		cells.clear();
 		materials.clear();
 		return true;
@@ -2093,7 +1959,7 @@ public final class OsrsCapture {
 		String material = name(tile.getWallObject(), exclude);
 		if (material == null) material = name(tile.getDecorativeObject(), exclude);
 		if (material == null) material = name(tile.getGroundObject(), exclude);
-		return material == null ? SceneMapper.AIR : material;
+		return material == null ? AIR : material;
 	}
 
 	private String name(TileObject object, long exclude) {
@@ -2108,7 +1974,7 @@ public final class OsrsCapture {
 				var impostor = definition.getImpostor();
 				if (impostor != null) definition = impostor;
 			}
-			return SceneMapper.objectMaterial(definition.getName());
+			return objectMaterial(definition.getName());
 		} catch (RuntimeException e) {
 			return null;
 		}
@@ -2154,7 +2020,7 @@ public final class OsrsCapture {
 		}
 		var found = new Found(object, kind, config, impostor(object.getId()));
 		int plane = objectPlane(view, tile, at);
-		long tileKey = SceneMapper.key(anchorX, plane, anchorY);
+		long tileKey = key(anchorX, plane, anchorY);
 		if (transition(tileKey, found.signature, spawned)) {
 			if (spawned) { watchObject(found, anchorX, anchorY, plane); }
 			else { forgetObject(object.getId(), anchorX, anchorY, plane); }
@@ -2167,8 +2033,8 @@ public final class OsrsCapture {
 		int dy = at.getY() - mine.getY();
 		boolean nearby = at.getPlane() == mine.getPlane() && dx*dx + dy*dy <= radius*radius;
 		int height = tileHeight(view, at);
-		int[] cell = SceneMapper.objectCell(at.getX(), at.getY(), at.getPlane(), height);
-		long key = SceneMapper.key(cell);
+		int[] cell = objectCell(at.getX(), at.getY(), at.getPlane(), height);
+		long key = key(cell);
 		String after = topMaterial(tile, spawned ? 0L : object.getHash());
 		var before = known.get(key);
 		if (before == null) {
@@ -2183,18 +2049,12 @@ public final class OsrsCapture {
 		}
 		if (before.equals(after)) return;
 		if (stopAtLimit(eventCount >= MAX_EVENTS, "event")) return;
-		var payload = new JsonObject();
-		boolean removal = SceneMapper.AIR.equals(after);
-		payload.addProperty("kind", removal ? "block.break" : "block.place");
-		payload.addProperty("summary", (removal ? "Removed " : "Placed ") + (removal ? before : after));
-		payload.addProperty("dimension", session.dimension);
-		payload.add("at", coordinates(cell));
-		payload.addProperty("before", before);
-		payload.addProperty("after", after);
-		payload.add("actors", new JsonArray());
-		payload.add("observed_cause", JsonNull.INSTANCE);
-		payload.addProperty("object_id", object.getId());
-		payload.addProperty("plane", at.getPlane());
+		boolean removal = AIR.equals(after);
+		var payload = fields("kind", removal ? "block.break" : "block.place",
+			"summary", removal ? "Removed " + before : "Placed " + after,
+			"dimension", session.dimension, "at", coordinates(cell), "before", before, "after", after,
+			"actors", new JsonArray(), "observed_cause", JsonNull.INSTANCE,
+			"object_id", object.getId(), "plane", at.getPlane());
 		if (emit("world.event", t, payload, PLAYER)) {
 			eventCount++;
 			known.put(key, after);
@@ -2248,9 +2108,7 @@ public final class OsrsCapture {
 	}
 
 	private static JsonObject endPayload(String dimension, boolean openStudio, String reason, boolean planned) {
-		var payload = new JsonObject();
-		payload.addProperty("scope", "recording");
-		payload.addProperty("dimension", dimension);
+		var payload = fields("scope", "recording", "dimension", dimension);
 		if (openStudio) payload.addProperty("open_studio", true);
 		if (reason != null && !reason.isEmpty()) {
 			payload.addProperty("reason", reason);
@@ -2260,6 +2118,8 @@ public final class OsrsCapture {
 	}
 
 	public synchronized CompletableFuture<Void> finish(String why, boolean openStudio, boolean planned) {
+		// A checkpoint rotates before this tick reaches the old capture.
+		if (recording && "checkpoint".equals(why) && !config.recordInterface()) endInterface(session.time());
 		if (finishing != null) return finishing;
 		recording = false;
 		sealedAt = armed ? 0 : session.time();

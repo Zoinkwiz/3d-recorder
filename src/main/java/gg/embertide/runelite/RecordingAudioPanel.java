@@ -46,7 +46,7 @@ final class RecordingAudioPanel extends JPanel {
 		}
 		state.setAlignmentX(LEFT_ALIGNMENT);
 		add(state);
-		expand.setToolTipText("<html>Choose and test a microphone,<br>adjust sync or record game effects.</html>");
+		tip(expand, "audioSettings");
 		expand.addActionListener(e -> {
 			boolean open = !setup.isVisible();
 			setup.setVisible(open);
@@ -56,7 +56,7 @@ final class RecordingAudioPanel extends JPanel {
 			revalidate();
 		});
 		meter.setPreferredSize(new Dimension(60, 8));
-		meter.setToolTipText("Average input level over the last 100 ms.");
+		tip(meter, "micAverage");
 		meter.getAccessibleContext().setAccessibleName("Microphone level in dBFS");
 		level.setPreferredSize(new Dimension(58, level.getFontMetrics(level.getFont()).getHeight()));
 		level.setHorizontalAlignment(JLabel.RIGHT);
@@ -69,7 +69,7 @@ final class RecordingAudioPanel extends JPanel {
 			option.setOpaque(false);
 			setup.add(option);
 		}
-		effects.setToolTipText("<html>Save game sound events.<br>Music and desktop audio are excluded.</html>");
+		tip(effects, "soundCapture");
 		effects.addActionListener(e -> plugin.setRecordGameSounds(effects.isSelected()));
 		record.addActionListener(e -> {
 			boolean on = record.isSelected();
@@ -96,11 +96,10 @@ final class RecordingAudioPanel extends JPanel {
 		picker.setMaximumSize(new Dimension(Integer.MAX_VALUE, devices.getPreferredSize().height));
 		setup.add(picker);
 		refresh.addActionListener(e -> mic.refreshDevices());
-		test.setToolTipText("<html>Hear the same 16 kHz mono audio<br>used in clips. The test stays local.</html>");
+		tip(test, "micTest");
 		test.addActionListener(e -> {
 			if (check.active()) { plugin.cancelMicTest(); } else if (JOptionPane.showConfirmDialog(this,
-				"Speak for three seconds, then listen back.\nThe test audio stays local.\n"
-					+ "Mic audio in recordings and clips pauses during the test.",
+				help("audioTestConfirm"),
 				"Test microphone?", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
 				if (isShowing()) plugin.testMicrophone();
 			}
@@ -111,7 +110,7 @@ final class RecordingAudioPanel extends JPanel {
 		setup.add(result);
 		var timing = new JLabel("Mic shift (ms)");
 		timing.setLabelFor(shift);
-		String tip = "<html>For new recordings and clip buffers.<br>Negative moves voice earlier, positive later.<br>Use 0 to reset.</html>";
+		String tip = help("micTiming");
 		timing.setToolTipText(tip);
 		shift.setToolTipText(tip);
 		shift.addChangeListener(e -> { if (!updating) { plugin.setMicTiming((int) shift.getValue()); } });

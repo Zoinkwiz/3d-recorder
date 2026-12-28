@@ -60,7 +60,7 @@ public class ClipPanelTest
 				links.asking(file.name, ClipLinks.Screen.ASK, false);
 				when(plugin.linkState(file.name)).thenReturn(links.state(file.name, 0));
 				panel.showUploads();
-				assertNotNull(find(panel, JLabel.class, EmbertideConfig.UPLOAD_WARNING));
+				assertNotNull(find(panel, JLabel.class, EmbertidePanel.help("warnUpload")));
 				assertNotNull(find(panel, JButton.class, "What gets shared?"));
 				assertNull(find(panel, JCheckBox.class, "Include microphone audio"));
 				find(panel, JCheckBox.class, "Remember choice").setSelected(true);

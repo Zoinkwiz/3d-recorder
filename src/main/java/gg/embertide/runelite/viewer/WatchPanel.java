@@ -1,10 +1,9 @@
 package gg.embertide.runelite.viewer;
 
 import java.awt.*;
-import java.awt.event.ActionListener;
+import static gg.embertide.runelite.EmbertidePanel.*;
 import java.util.function.Consumer;
 import javax.swing.*;
-import javax.swing.text.DefaultCaret;
 import static net.runelite.client.ui.ColorScheme.*;
 import static java.awt.BorderLayout.*;
 import static javax.swing.BorderFactory.createEmptyBorder;
@@ -18,40 +17,43 @@ final class WatchPanel extends JPanel {
 	private final JTextArea status = text("");
 	private View view;
 	private final JButton window, restart, play, back, next, death, reset;
-	private final JCheckBox hits, creator, loop, mute, effects;
+	private final JCheckBox hits, gameInterface, clicks, creator, loop, mute, effects;
 	private final JComponent[] controls;
 	private final JLabel damage = new JLabel();
-	private final JLabel restore = new JLabel("<html>Double-click the replay<br>to show controls again.</html>");
+	private final JLabel restore = new JLabel(help("reopen"));
 	private final JSlider seek = new JSlider(0, 10000, 0);
 	private static final double[] RATES = {.25, .5, 1, 2, 4};
 	private final JComboBox<String> speed = new JComboBox<>(new String[]{"0.25×", "0.5×", "1×", "2×", "4×"});
 	private final JSlider game = new JSlider(0, 100), voice = new JSlider(0, 100);
 	private final JSlider delay = new JSlider(-PlaybackMix.MAX_DELAY_MS, PlaybackMix.MAX_DELAY_MS);
 	private final JPanel gameRow = level("Game", game, "Game effect volume",
-		"<html>Turn down replay effects without<br>changing your in-game volume.</html>");
+		help("game"));
 	private final JPanel voiceRow = level("Voice", voice, "Recorded voice volume",
-		"<html>Adjust the recorded microphone<br>for this review session.</html>");
+		help("voiceLevel"));
 	private final JPanel delayRow = level("Sync", delay, "Voice sync in milliseconds",
-		"<html>Move the voice earlier (-) or later (+).<br>Use the arrow keys for 1 ms steps.<br>This leaves the recording unchanged.</html>");
+		help("sync"));
 	private final JLabel time = new JLabel("0:00 / 0:00");
 	private boolean updating;
 	private double duration;
 
 	WatchPanel(Viewer viewer, PlaybackMix mix) {
-		play = button("Play", e -> viewer.toggle());
-		restart = button("Restart", e -> viewer.seek(0));
-		back = button("-1 tick", e -> viewer.step(false));
-		next = button("+1 tick", e -> viewer.step(true));
-		death = button("Review death", e -> viewer.reviewDeath());
-		reset = button("Reset audio", e -> {
+		play = button("Play", () -> viewer.toggle());
+		restart = button("Restart", () -> viewer.seek(0));
+		back = button("-1 tick", () -> viewer.step(false));
+		next = button("+1 tick", () -> viewer.step(true));
+		death = button("Review death", () -> viewer.reviewDeath());
+		reset = button("Reset audio", () -> {
 			setLevels(PlaybackMix.DEFAULT);
 			viewer.mix(PlaybackMix.DEFAULT);
 		});
-		window = button("", e -> {
+		window = button("", () -> {
 			if (view == View.CLOSED) viewer.showWindow();
 			else viewer.clear();
 		});
 		hits = option("Hits and prayers", viewer::hitsplats);
+		Consumer<Boolean> screen = ignored -> screenChanged(viewer);
+		gameInterface = option("Show game interface", screen);
+		clicks = option("Show clicks", screen);
 		creator = option("Hide replay controls", viewer::creator);
 		loop = option("Loop", viewer::loop);
 		loop.setSelected(true);
@@ -71,23 +73,25 @@ final class WatchPanel extends JPanel {
 		file.setMinimumSize(new Dimension(0, file.getFontMetrics(file.getFont()).getHeight()));
 		speed.setSelectedIndex(2);
 		seek.setOpaque(false);
-		hits.setToolTipText("<html>Show recorded hits, your HP and<br>overhead prayers in local replays.<br>Unavailable for party replays.</html>");
+		tip(hits, "hits");
 		damage.setForeground(BRAND_ORANGE);
 		restore.setForeground(LIGHT_GRAY_COLOR);
 		restore.setVisible(false);
-		creator.setToolTipText("<html>Hide the replay frame, controls<br>and combat labels. Double-click the<br>scene to bring them back.</html>");
-		death.setToolTipText("<html>Replay the last three ticks<br>before the fatal hit or death.</html>");
+		tip(gameInterface, "interface");
+		tip(clicks, "clicks");
+		tip(creator, "hideControls");
+		tip(death, "death");
 		fullWidth(death);
-		back.setToolTipText("Pause and go to the previous game tick.");
-		next.setToolTipText("Pause and go to the next game tick.");
+		tip(back, "back");
+		tip(next, "next");
 		mute.setVisible(false);
 		effects.setVisible(false);
-		effects.setToolTipText("<html>Play recorded effects using<br>RuneLite’s sound settings.</html>");
-		reset.setToolTipText("<html>Restore both levels to 100% and<br>voice sync to 0 ms. Keep your<br>mute and game effects choices.</html>");
+		tip(effects, "effects");
+		tip(reset, "reset");
 		setLevels(mix);
-		JTextArea hint = text("Shift-drag to centre what you want to watch. Release Shift, then drag to orbit that point. Scroll to zoom. Reset view follows your player again. Drag the title to move the window or its corner to resize. With controls hidden, Alt-drag to move the window.");
+		JTextArea hint = text(help("camera"));
 		hint.setVisible(false);
-		var camera = button("Camera controls", e -> hint.setVisible(!hint.isVisible()));
+		var camera = button("Camera controls", () -> hint.setVisible(!hint.isVisible()));
 		camera.setHorizontalAlignment(JButton.LEFT);
 		window.setHorizontalAlignment(JButton.RIGHT);
 		camera.setForeground(BRAND_ORANGE);
@@ -100,7 +104,7 @@ final class WatchPanel extends JPanel {
 		tools.add(camera, WEST);
 		tools.add(window, CENTER);
 		for (var c : new JComponent[]{file, seek, time, pair(play, restart), pair(back, next), pair(speed, loop),
-			death, hits, damage, creator, restore,
+			death, hits, damage, gameInterface, clicks, creator, restore,
 			effects, gameRow, mute, voiceRow, delayRow, reset, tools, hint}) {
 			c.setAlignmentX(LEFT_ALIGNMENT);
 			if (c instanceof JPanel) player.add(Box.createVerticalStrut(5));
@@ -113,7 +117,7 @@ final class WatchPanel extends JPanel {
 		status.setVisible(false);
 		status.setBorder(createEmptyBorder(5, 0, 6, 0));
 		add(status);
-		var load = button("Open recording…", e -> viewer.choose(this));
+		var load = button("Open recording…", () -> viewer.choose(this));
 		fullWidth(load);
 		load.setAlignmentX(LEFT_ALIGNMENT);
 		add(load);
@@ -132,10 +136,8 @@ final class WatchPanel extends JPanel {
 		c.setMaximumSize(new Dimension(Integer.MAX_VALUE, c.getPreferredSize().height));
 	}
 
-	private static JButton button(String text, ActionListener action) {
-		var button = new JButton(text);
-		button.addActionListener(action);
-		return button;
+	private void screenChanged(Viewer viewer) {
+		viewer.screen(gameInterface.isSelected(), clicks.isSelected());
 	}
 
 	private static JCheckBox option(String text, Consumer<Boolean> action) {
@@ -170,11 +172,20 @@ final class WatchPanel extends JPanel {
 		updating = false;
 	}
 
+	void screen(boolean hasInterface, boolean hasClicks, boolean showInterface, boolean showClicks, boolean clean) {
+		display(gameInterface, hasInterface, showInterface, clean);
+		display(clicks, hasClicks, showClicks, clean);
+	}
+
+	private static void display(JCheckBox option, boolean available, boolean selected, boolean clean) {
+		option.setVisible(available);
+		option.setSelected(selected);
+		option.setEnabled(!clean);
+	}
+
 	void review(boolean hasDeath, boolean hasHits, boolean showHits, boolean clean, String hit) {
 		death.setVisible(hasDeath);
-		hits.setVisible(hasHits);
-		hits.setSelected(showHits);
-		hits.setEnabled(!clean);
+		display(hits, hasHits, showHits, clean);
 		creator.setSelected(clean);
 		restore.setVisible(clean && creator.isVisible());
 
@@ -269,18 +280,8 @@ final class WatchPanel extends JPanel {
 			@Override
 			public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
 		};
-		area.setLineWrap(true);
-		area.setWrapStyleWord(true);
-		area.setEditable(false);
-
-		((DefaultCaret) area.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
-		area.setFocusable(false);
-		area.setOpaque(false);
 		area.setFont(new JLabel().getFont());
-		area.setForeground(LIGHT_GRAY_COLOR);
-		area.setAlignmentX(LEFT_ALIGNMENT);
 		area.setColumns(20);
-		area.setBorder(createEmptyBorder());
-		return area;
+		return wrap(area);
 	}
 }

@@ -2,13 +2,15 @@ package gg.embertide.runelite;
 
 import com.google.gson.*;
 import java.util.*;
+import java.util.Collection;
 import java.util.List;
-import java.util.function.Function;
+import java.util.function.*;
 import net.runelite.api.*;
 import net.runelite.api.clan.*;
 import net.runelite.api.widgets.*;
 import static net.runelite.api.gameval.InterfaceID.*;
 import static gg.embertide.runelite.RowNumbers.ints;
+import static gg.embertide.runelite.OsrsCapture.fields;
 
 // Filter sensitive widgets before capturing a delta.
 final class WidgetRows {
@@ -35,60 +37,85 @@ final class WidgetRows {
 		for (int g = PVP_ARENA_LEGACYDUEL_OPTIONS; g <= PVP_ARENA_1V1_INFO; g++) NO_TEXT.add(g);
 	}
 
-	private static final int KIND = 0, PARENT = 1, HIDDEN = 2, X = 3, Y = 4, W = 5, H = 6, COLOR = 7, ALPHA = 8, FILLED = 9, FONT = 10,
-		ALIGN_X = 11, ALIGN_Y = 12, LINE_H = 13, SHADOW = 14, SPRITE = 15, TILE = 16, FLIP_H = 17, FLIP_V = 18, ITEM = 19, QTY = 20, QTY_MODE = 21,
-		MODEL_TYPE = 22, MODEL = 23, ANIM = 24, ZOOM = 25, ROT_X = 26, ROT_Y = 27, ROT_Z = 28, SCROLL_X = 29, SCROLL_Y = 30, SCROLLABLE = 31,
-		SLOTS = 32;
-	private static final int TEXTS = 1 << WidgetType.TEXT | 1 << WidgetType.IF1_TOOLTIP, ALL = -1;
-
-	private static final class Field {
-		final String key;
-		final int[] slots;
-		final int empty, types;
-		final boolean flag;
-		int gate = -1;
-
-		Field(String key, int empty, int types, boolean flag, int... slots) {
-			this.key = key;
-			this.empty = empty;
-			this.types = types;
-			this.flag = flag;
-			this.slots = slots;
-		}
-
-		Field gate(int slot) {
-			gate = slot;
-			return this;
-		}
+	// The field order only depends on type. Changes of type start a fresh component.
+	private static final class Comp {
+		final int[] values = new int[20];
+		int type, stamp;
+		String raw;
 	}
 
-	private static final Field[] FIELDS = {
-		new Field("parent", -1, ALL, false, PARENT),
-		new Field("hidden", 0, ALL, true, HIDDEN),
-		new Field("at", Integer.MIN_VALUE, ALL, false, X, Y, W, H),
-		new Field("color", 0, TEXTS | 1 << WidgetType.RECTANGLE | 1 << WidgetType.LINE | 1 << WidgetType.TEXT_INVENTORY, false, COLOR),
-		new Field("alpha", 0, ALL, false, ALPHA),
-		new Field("filled", 0, 1 << WidgetType.RECTANGLE, true, FILLED),
-		new Field("font", -1, TEXTS | 1 << WidgetType.TEXT_INVENTORY, false, FONT),
-		new Field("align", 0, TEXTS, false, ALIGN_X, ALIGN_Y, LINE_H),
-		new Field("shadow", 0, TEXTS | 1 << WidgetType.TEXT_INVENTORY, true, SHADOW),
-		new Field("sprite", -1, 1 << WidgetType.GRAPHIC, false, SPRITE),
-		new Field("tile", 0, 1 << WidgetType.GRAPHIC, true, TILE),
-		new Field("flip", 0, 1 << WidgetType.GRAPHIC, false, FLIP_H, FLIP_V),
-		new Field("item", -1, ALL, false, ITEM, QTY, QTY_MODE),
-		new Field("model", -1, 1 << WidgetType.MODEL, false, MODEL, MODEL_TYPE),
-		new Field("anim", -1, 1 << WidgetType.MODEL, false, ANIM),
-		new Field("zoom", 0, 1 << WidgetType.MODEL, false, ZOOM),
-		new Field("rot", 0, 1 << WidgetType.MODEL, false, ROT_X, ROT_Y, ROT_Z),
-		new Field("scroll", 0, 1 << WidgetType.LAYER, false, SCROLL_X, SCROLL_Y).gate(SCROLLABLE),
-	};
+	// Reuse storage until a component changes. Allocate JSON only for actual deltas.
+	private static final class Delta {
+		Comp next = new Comp(), old;
+		JsonObject row;
+		int id, slot;
 
-	private static final class Comp {
-		final int[] v = new int[SLOTS];
-		String raw;
-		int stamp;
+		JsonObject data() {
+			if (row == null) row = key(id, false);
+			return row;
+		}
 
-		boolean same(Comp o) { return Arrays.equals(v, o.v) && Objects.equals(raw, o.raw); }
+		// Advance every slot in a vector, even when an earlier value changed.
+		boolean changed(int value, int initial) {
+			next.values[slot] = value;
+			int before = old == null ? initial : old.values[slot];
+			slot++;
+			return value != before;
+		}
+
+		void number(String key, int value, int initial) {
+			if (changed(value, initial)) data().addProperty(key, value);
+		}
+
+		void flag(String key, boolean value) {
+			if (changed(value ? 1 : 0, 0)) data().addProperty(key, value);
+		}
+
+		void triple(String key, int a, int b, int c, int initial) {
+			if (changed(a, initial) | changed(b, 0) | changed(c, 0)) data().add(key, ints(a, b, c));
+		}
+
+		void read(Widget w) {
+			int type = next.type;
+			int x = w.getRelativeX(), y = w.getRelativeY(), width = w.getWidth(), height = w.getHeight();
+			if ((changed(x, 0) | changed(y, 0) | changed(width, 0) | changed(height, 0)) || old == null) {
+				data().add("at", ints(x, y, width, height));
+			}
+			boolean text = type == WidgetType.TEXT || type == WidgetType.IF1_TOOLTIP;
+			boolean inventory = type == WidgetType.TEXT_INVENTORY;
+			next.raw = text ? w.getText() : null;
+			if (text || inventory || type == WidgetType.RECTANGLE || type == WidgetType.LINE) number("color", w.getTextColor(), 0);
+			number("alpha", w.getOpacity(), 0);
+			if (type == WidgetType.RECTANGLE) flag("filled", w.isFilled());
+			if (text || inventory) {
+				number("font", w.getFontId(), -1);
+				if (text) triple("align", w.getXTextAlignment(), w.getYTextAlignment(), w.getLineHeight(), 0);
+				flag("shadow", w.getTextShadowed());
+			}
+			if (type == WidgetType.GRAPHIC) {
+				number("sprite", w.getSpriteId(), -1);
+				flag("tile", w.getSpriteTiling());
+				int h = w.isFlippedHorizontally() ? 1 : 0, v = w.isFlippedVertically() ? 1 : 0;
+				if (changed(h, 0) | changed(v, 0)) data().add("flip", ints(h, v));
+			}
+			if (type == WidgetType.GRAPHIC || type == WidgetType.MODEL || inventory) {
+				int item = w.getItemId();
+				triple("item", item, item < 0 ? 0 : w.getItemQuantity(), item < 0 ? 0 : w.getItemQuantityMode(), -1);
+			}
+			if (type == WidgetType.MODEL) {
+				int model = w.getModelId(), kind = w.getModelType();
+				if (changed(model, -1) | changed(kind, 0)) data().add("model", ints(model, kind));
+				number("anim", w.getAnimationId(), -1);
+				number("zoom", w.getModelZoom(), 0);
+				triple("rot", w.getRotationX(), w.getRotationY(), w.getRotationZ(), 0);
+			}
+			if (type == WidgetType.LAYER) {
+				int sx = w.getScrollX(), sy = w.getScrollY();
+				if ((changed(sx, 0) | changed(sy, 0)) || old == null && (w.getScrollWidth() > width || w.getScrollHeight() > height)) {
+					data().add("scroll", ints(sx, sy));
+				}
+			}
+		}
 	}
 
 	private static final class Group {
@@ -99,10 +126,35 @@ final class WidgetRows {
 	private final Map<Integer, Group> groups = new HashMap<>();
 	private final Set<Integer> behind = new LinkedHashSet<>();
 	private final Map<Integer, Comp> changes = new HashMap<>();
-	private Comp scratch = new Comp();
+	private Delta delta = new Delta();
 	private Map<String, String> names;
 	private int stamp;
 	private int[] canvas;
+
+	void reset() {
+		canvas = null;
+		// Keep the IDs so clips spanning the reset also see groups that closed.
+		groups.replaceAll((id, group) -> null);
+	}
+
+	List<JsonObject> close() {
+		List<JsonObject> rows = new ArrayList<>();
+		closeMissing(Set.of(), rows);
+		canvas = null;
+		behind.clear();
+		changes.clear();
+		delta = new Delta();
+		names = null;
+		return rows;
+	}
+
+	private void closeMissing(Set<Integer> open, List<JsonObject> rows) {
+		for (var g : new ArrayList<>(groups.keySet())) {
+			if (open.contains(g)) continue;
+			groups.remove(g);
+			rows.add(fields("group", g, "closed", true));
+		}
+	}
 
 	List<JsonObject> changed(Client client, Function<String, String> standIn, Function<String, String> known) {
 		names = null;
@@ -121,24 +173,12 @@ final class WidgetRows {
 		int[] screen = {client.getCanvasWidth(), client.getCanvasHeight(), client.isResized() ? 1 : 0};
 		if (!Arrays.equals(screen, canvas)) {
 			canvas = screen;
-			var row = new JsonObject();
-			row.add("canvas", ints(screen[0], screen[1]));
-			row.addProperty("resizable", screen[2] == 1);
-			row.addProperty("rel", true);
-			rows.add(row);
+			rows.add(fields("canvas", ints(screen[0], screen[1]), "resizable", screen[2] == 1, "rel", true));
 		}
-		for (var g : new ArrayList<>(groups.keySet())) {
-			if (!open.containsKey(g)) {
-				groups.remove(g);
-				var row = new JsonObject();
-				row.addProperty("group", g);
-				row.addProperty("closed", true);
-				rows.add(row);
-			}
-		}
+		closeMissing(open.keySet(), rows);
 		behind.retainAll(open.keySet());
-		List<Integer> order = new ArrayList<>(behind);
-		for (var g : open.keySet()) { if (!behind.contains(g)) { order.add(g); } }
+		var order = new LinkedHashSet<>(behind);
+		order.addAll(open.keySet());
 		for (var g : order) {
 			var at = open.get(g);
 			var was = groups.get(g);
@@ -160,25 +200,32 @@ final class WidgetRows {
 			now.comps.keySet().removeAll(gone);
 			now.comps.putAll(changes);
 			groups.put(g, now);
-			for (int from = 0; from < Math.max(1, found.size()); from += PER_ROW) {
-				var row = new JsonObject();
-				row.addProperty("group", g);
-				if (whole && from == 0) {
-					row.addProperty("whole", true);
-					row.addProperty("parent", at[0]);
-					row.addProperty("mode", at[1]);
-					if (OPEN_ONLY.contains(g)) row.addProperty("withheld", true);
-					if (NO_TEXT.contains(g)) row.addProperty("no_text", true);
-					if (capped) row.addProperty("capped", true);
-				}
-				var list = new JsonArray();
-				for (int k = from; k < Math.min(found.size(), from + PER_ROW); k++) list.add(found.get(k));
-				if (list.size() > 0) row.add("c", list);
-				if (from + PER_ROW < found.size()) row.addProperty("more", true);
-				rows.add(row);
+			var first = whole ? fields("group", g, "whole", true, "parent", at[0], "mode", at[1]) : fields("group", g);
+			if (whole) {
+				if (OPEN_ONLY.contains(g)) first.addProperty("withheld", true);
+				if (NO_TEXT.contains(g)) first.addProperty("no_text", true);
+				if (capped) first.addProperty("capped", true);
 			}
+			pages(first, found, rows::add);
 		}
 		return rows;
+	}
+
+	static void pages(JsonObject first, Collection<JsonObject> components, Consumer<JsonObject> emit) {
+		var row = first;
+		var list = new JsonArray();
+		for (var component : components) {
+			if (list.size() == PER_ROW) {
+				row.add("c", list);
+				row.addProperty("more", true);
+				emit.accept(row);
+				row = fields("group", first.get("group"), "dimension", first.get("dimension"));
+				list = new JsonArray();
+			}
+			list.add(component);
+		}
+		if (list.size() > 0) row.add("c", list);
+		emit.accept(row);
 	}
 
 	static boolean secretOpen(Client client) {
@@ -221,83 +268,34 @@ final class WidgetRows {
 
 	private void compare(Client client, int g, Widget w, int id, Comp old, List<JsonObject> found, boolean whole,
 		boolean dynamic, Function<String, String> standIn, Function<String, String> known) {
-		Comp c = scratch;
-		int[] v = c.v;
-		int type = w.getType();
-		v[KIND] = type;
-		int parent = dynamic ? -1 : w.getParentId();
-		v[PARENT] = parent >= 0 && parent >>> 16 == g ? parent & 0xffff : -1;
-		v[HIDDEN] = w.isHidden() ? 1 : 0;
-		if (v[HIDDEN] == 1 && old != null && old.v[KIND] == type) {
-			System.arraycopy(old.v, HIDDEN + 1, v, HIDDEN + 1, SLOTS - HIDDEN - 1);
-			c.raw = old.raw;
-		} else {
-			read(w, type, v);
-			c.raw = (TEXTS >> type & 1) == 1 ? w.getText() : null;
-		}
-		c.stamp = stamp;
+		Delta d = delta;
+		Comp next = d.next;
+		next.stamp = stamp;
+		next.type = w.getType();
 		if (old != null) old.stamp = stamp;
-		boolean all = whole || old == null || old.v[KIND] != type;
-		if (!all && c.same(old)) return;
-		scratch = new Comp();
-		changes.put(id, c);
-		JsonObject e = key(id, false);
-		int before = e.size();
-		if (all) e.addProperty("type", type);
-		for (var f : FIELDS) {
-			if ((f.types >> type & 1) == 0) continue;
-			boolean write = false;
-			for (int i = 0; i < f.slots.length; i++) {
-				int slot = f.slots[i];
-				write |= !all ? v[slot] != old.v[slot] : f.gate >= 0 ? v[f.gate] == 1 : f.empty == Integer.MIN_VALUE || v[slot] != (i == 0 ? f.empty : 0);
-			}
-			if (!write) continue;
-			if (f.flag) { e.addProperty(f.key, v[f.slots[0]] == 1); }
-			else if (f.slots.length == 1) { e.addProperty(f.key, v[f.slots[0]]); } else {
-				var a = new JsonArray();
-				for (int slot : f.slots) a.add(v[slot]);
-				e.add(f.key, a);
+		d.old = whole || old == null || old.type != next.type ? null : old;
+		d.row = null;
+		d.slot = 0;
+		d.id = id;
+		if (d.old == null) d.data().addProperty("type", next.type);
+		int parent = dynamic ? -1 : w.getParentId();
+		d.number("parent", parent >= 0 && parent >>> 16 == g ? parent & 0xffff : -1, -1);
+		boolean hidden = w.isHidden();
+		d.flag("hidden", hidden);
+		if (hidden && d.old != null) {
+			System.arraycopy(old.values, d.slot, next.values, d.slot, next.values.length - d.slot);
+			next.raw = old.raw;
+		} else {
+			d.read(w);
+			if (!NO_TEXT.contains(g) && next.raw != null && (d.old == null ? !next.raw.isEmpty() : !next.raw.equals(old.raw))) {
+				d.data().addProperty("text", scrub(client, next.raw, standIn, known));
 			}
 		}
-		if (!NO_TEXT.contains(g) && c.raw != null && (all ? !c.raw.isEmpty() : !c.raw.equals(old.raw))) {
-			e.addProperty("text", scrub(client, c.raw, standIn, known));
+		if (d.row != null) found.add(d.row);
+		if (d.row != null || old == null || !Objects.equals(next.raw, old.raw)) {
+			changes.put(id, next);
+			d.next = new Comp();
 		}
-		if (e.size() > before) found.add(e);
-	}
-
-	private static void read(Widget w, int type, int[] v) {
-		v[X] = w.getRelativeX();
-		v[Y] = w.getRelativeY();
-		v[W] = w.getWidth();
-		v[H] = w.getHeight();
-		boolean layer = type == WidgetType.LAYER;
-		v[SCROLL_X] = layer ? w.getScrollX() : 0;
-		v[SCROLL_Y] = layer ? w.getScrollY() : 0;
-		v[SCROLLABLE] = layer && (w.getScrollWidth() > v[W] || w.getScrollHeight() > v[H] || v[SCROLL_X] != 0 || v[SCROLL_Y] != 0) ? 1 : 0;
-		boolean text = (TEXTS >> type & 1) == 1, inventory = type == WidgetType.TEXT_INVENTORY;
-		boolean graphic = type == WidgetType.GRAPHIC, model = type == WidgetType.MODEL, rect = type == WidgetType.RECTANGLE;
-		v[COLOR] = text || inventory || rect || type == WidgetType.LINE ? w.getTextColor() : 0;
-		v[ALPHA] = w.getOpacity();
-		v[FILLED] = rect && w.isFilled() ? 1 : 0;
-		v[FONT] = text || inventory ? w.getFontId() : -1;
-		v[ALIGN_X] = text ? w.getXTextAlignment() : 0;
-		v[ALIGN_Y] = text ? w.getYTextAlignment() : 0;
-		v[LINE_H] = text ? w.getLineHeight() : 0;
-		v[SHADOW] = (text || inventory) && w.getTextShadowed() ? 1 : 0;
-		v[SPRITE] = graphic ? w.getSpriteId() : -1;
-		v[TILE] = graphic && w.getSpriteTiling() ? 1 : 0;
-		v[FLIP_H] = graphic && w.isFlippedHorizontally() ? 1 : 0;
-		v[FLIP_V] = graphic && w.isFlippedVertically() ? 1 : 0;
-		v[ITEM] = graphic || model || inventory ? w.getItemId() : -1;
-		v[QTY] = v[ITEM] < 0 ? 0 : w.getItemQuantity();
-		v[QTY_MODE] = v[ITEM] < 0 ? 0 : w.getItemQuantityMode();
-		v[MODEL_TYPE] = model ? w.getModelType() : 0;
-		v[MODEL] = model ? w.getModelId() : -1;
-		v[ANIM] = model ? w.getAnimationId() : -1;
-		v[ZOOM] = model ? w.getModelZoom() : 0;
-		v[ROT_X] = model ? w.getRotationX() : 0;
-		v[ROT_Y] = model ? w.getRotationY() : 0;
-		v[ROT_Z] = model ? w.getRotationZ() : 0;
 	}
 
 	private static JsonObject key(int id, boolean gone) {

@@ -16,6 +16,7 @@ import okhttp3.HttpUrl;
 
 // Filter a copy before hashing. Consent belongs to one upload, including retries.
 final class ClipShare {
+	private static final ResourceBundle MESSAGES = ResourceBundle.getBundle("gg.embertide.runelite.sharing", Locale.ROOT);
 	static final String API = "https://api.embertide.gg";
 	static final String SITE = "https://embertide.gg";
 	static final String POSTER_PATTERN = "[a-z0-9]{1,8}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]{64,512}";
@@ -131,9 +132,9 @@ final class ClipShare {
 			try {
 				Answer answer = sender.send(method, url, headers, body);
 				if (answer.status < 500 || attempt == TRIES) return answer;
-				last = new IOException("Embertide did not take the clip (" + answer.status + ").");
+				last = new IOException(refusal("", answer.status));
 			} catch (IOException e) {
-				last = new IOException("Embertide could not be reached. Check your connection and try again.", e);
+				last = new IOException(MESSAGES.getString("offline"), e);
 
 				if (url.endsWith("/complete")) completionAsked = true;
 			}
@@ -222,17 +223,17 @@ final class ClipShare {
 				var request = include.microphone ? Map.of("client_id", id, "card", card, "voice_included", true) : target;
 				shared = asDevice("/media/guest/shares", request, ShareResponse.class);
 				if (!archive.recordingId.equals(shared.recordingId) || empty(shared.generation) || empty(shared.token)) {
-					throw new IOException("The service gave no matching share link.");
+					throw failure("unmatched");
 				}
 				if (!shared.confirmsVoice(include.microphone)) {
-					throw new IOException("Microphone sharing was not confirmed. Try again without microphone audio.");
+					throw failure("voiceRefused");
 				}
 				expires = expiry(shared.expiresAt);
 			} catch (IOException e) {
 				try { asDevice("/media/guest/uploads/" + archive.uploadId + "/abort", new Empty(), Empty.class); }
 				catch (IOException cleanup) { e.addSuppressed(cleanup); }
 				if (include.microphone && e instanceof Refusal && "media_invalid_request".equals(((Refusal) e).code)) {
-					throw new IOException("Microphone sharing is unavailable. Try again without microphone audio.", e);
+					throw new IOException(MESSAGES.getString("voiceUnavailable"), e);
 				}
 				throw e;
 			}
@@ -266,7 +267,7 @@ final class ClipShare {
 	static final class Guest { final String id, preview, owner; }
 
 	synchronized Guest party(byte[] file) throws IOException {
-		if (devices != null || connected) throw new IOException("Party sharing requires a separate guest device.");
+		if (devices != null || connected) throw failure("guestDevice");
 		return guest(new Card("Party replay", "party.e4d", null), file, ignored -> { });
 	}
 
@@ -296,7 +297,7 @@ final class ClipShare {
 		PreviewGrant grant = read(answer, PreviewGrant.class);
 		if (!id.equals(grant.recordingId) || !"archive".equals(grant.part)
 			|| grant.expiresIn == null || grant.expiresIn < 1 || grant.expiresIn > 60 || empty(grant.url)) {
-			throw new IOException("Unexpected preview read grant.");
+			throw failure("previewGrant");
 		}
 		return grant;
 	}
@@ -333,7 +334,7 @@ final class ClipShare {
 			ShareGrant grant = read(answer, ShareGrant.class);
 			if (empty(grant.recordingId) || (link.recordingId != null && !link.recordingId.equals(grant.recordingId))
 				|| grant.copy == null || empty(grant.copy.url)) {
-				throw new IOException("Unexpected share read grant.");
+				throw failure("shareGrant");
 			}
 			return link.asShare(grant.recordingId, expiry(grant.expiresAt));
 		} catch (Refusal e) {
@@ -347,7 +348,7 @@ final class ClipShare {
 
 	private static long expiry(Long seconds) throws IOException {
 		if (seconds == null || seconds < 1 || seconds > Long.MAX_VALUE/1000) {
-			throw new IOException("Embertide did not return a valid link expiry.");
+			throw failure("invalidExpiry");
 		}
 		return seconds*1000;
 	}
@@ -387,7 +388,7 @@ final class ClipShare {
 		var parsed = HttpUrl.parse(url);
 		if (parsed == null || !parsed.isHttps() || parsed.port() != 443 || !STORAGE_HOSTS.contains(parsed.host())
 			|| !parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty()) {
-			throw new IOException("The service gave an upload address that is not Embertide's.");
+			throw failure("wrongHost");
 		}
 		return parsed.toString();
 	}
@@ -395,7 +396,7 @@ final class ClipShare {
 	private static final class Empty {}
 
 	private static final class ConnectionChanged extends IOException {
-		ConnectionChanged() { super("The account connection changed. Try uploading again."); }
+		ConnectionChanged() { super(MESSAGES.getString("connectionChanged")); }
 	}
 
 	private UploadResponse begin(String kind, Map<String, ?> target, byte[] file) throws IOException {
@@ -408,7 +409,7 @@ final class ClipShare {
 			}
 			throw e;
 		}
-		if ("already_uploaded".equals(begun.status)) throw new IOException("This clip already has a link.");
+		if ("already_uploaded".equals(begun.status)) throw failure("linked");
 		if (empty(begun.recordingId) || empty(begun.uploadId)) throw new IOException("The upload did not start.");
 		return begun;
 	}
@@ -420,7 +421,7 @@ final class ClipShare {
 			byte[] part = Arrays.copyOfRange(file, at, Math.min(file.length, at + PART));
 			var ask = Map.of("part_number", number, "sha256", Base64.getEncoder().encodeToString(sha256(part)));
 			SignedPart signed = asDevice(path + "/parts", ask, SignedPart.class);
-			if (empty(signed.url)) throw new IOException("The service gave no upload address.");
+			if (empty(signed.url)) throw failure("noAddress");
 			String address = storage(signed.url);
 			Map<String, String> headers = signed.headers == null ? Map.of() : signed.headers;
 			Answer stored = patiently("PUT", address, headers, part);
@@ -444,7 +445,7 @@ final class ClipShare {
 	ClipLinks.Kept removeGuestLink(ClipLinks.Kept link) throws IOException {
 		if (remove(link.recordingId, link.ownerKey)) return null;
 		var visible = checkLink(link);
-		if (visible != null && visible.ownerKey != null) throw new IOException("This link is still on. Try again.");
+		if (visible != null && visible.ownerKey != null) throw failure("stillOn");
 		return visible;
 	}
 
@@ -464,10 +465,10 @@ final class ClipShare {
 	synchronized Status status() throws IOException {
 		StatusResponse status = asDevice("/media/guest/devices/status", new Empty(), StatusResponse.class);
 		if (status.connected == null || !status.connected.isJsonPrimitive() || !status.connected.getAsJsonPrimitive().isBoolean()) {
-			throw new IOException("Could not confirm this game's Embertide connection. Try again.");
+			throw failure("noConnection");
 		}
 		if (status.connected.getAsBoolean() && (status.usedBytes == null || status.quotaBytes == null)) {
-			throw new IOException("The service gave no account storage details.");
+			throw failure("noQuota");
 		}
 		connected = status.connected.getAsBoolean();
 		return new Status(connected, connected ? status.usedBytes : 0, connected ? status.quotaBytes : 0, status.expiresAt*1000);
@@ -496,7 +497,7 @@ final class ClipShare {
 			if (device == null) {
 				Answer created = patiently("POST", API + "/media/guest/devices", JSON, bytes(Map.of("game", "osrs")));
 				DeviceResponse registration = read(created, DeviceResponse.class);
-				if (empty(registration.deviceToken)) throw new IOException("The service gave this client no key.");
+				if (empty(registration.deviceToken)) throw failure("noKey");
 				device = registration.deviceToken;
 				connected = false;
 				if (devices != null) devices.save(device);
@@ -536,24 +537,12 @@ final class ClipShare {
 		throw new Refusal("", answer.status);
 	}
 
+	private static IOException failure(String key) { return new IOException(MESSAGES.getString(key)); }
+
 	static String refusal(String code, int status) {
-		switch (code) {
-			case "guest_limit_reached":
-			case "daily_limit_reached":
-				return "You have made as many links as one day allows. Try again tomorrow.";
-			case "guest_capacity_reached":
-				return "Embertide is not taking new clips right now. Try again later.";
-			case "file_too_large":
-				return "This clip is too big to share.";
-			case "quota_exceeded":
-				return "Your Embertide account is full. Remove recordings from it or disconnect to upload as a guest.";
-			case "not_a_recording":
-				return "This file is not a recording.";
-			case "device_already_connected":
-				return "This game is already connected to an Embertide account.";
-			default:
-				return "Embertide did not take the clip (" + (code.isEmpty() ? String.valueOf(status) : code) + ").";
-		}
+		String key = "refusal." + ("guest_limit_reached".equals(code) ? "daily_limit_reached" : code);
+		if (MESSAGES.containsKey(key)) return MESSAGES.getString(key);
+		return "Embertide did not take the clip (" + (code.isEmpty() ? String.valueOf(status) : code) + ").";
 	}
 
 	private byte[] bytes(Object object) {

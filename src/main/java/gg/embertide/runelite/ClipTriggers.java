@@ -10,7 +10,7 @@ final class ClipTriggers {
 	private static final int PVP_SECONDS = 300;
 
 	@RequiredArgsConstructor
-	static final class Trigger implements Window {
+	static final class Trigger {
 		final String reason, title, fileTag;
 
 		final List<PluginClipResults.Request> requests = new ArrayList<>();
@@ -22,16 +22,11 @@ final class ClipTriggers {
 		public boolean separate() { return PVP_KILL.equals(reason); }
 
 		JsonObject metadata(double at, int after) {
-			var clip = new JsonObject();
-			clip.addProperty("reason", reason);
-			clip.addProperty("title", title);
-			clip.addProperty("at_s", at);
-			clip.addProperty("after_s", after);
-			return clip;
+			return OsrsCapture.fields("reason", reason, "title", title, "at_s", at, "after_s", after);
 		}
 	}
 
-	static final class Wanted implements Window {
+	static final class Wanted {
 		final boolean deaths, drops, levels, pets, kills, pvpKills, plugins, manual;
 		final long dropValue;
 
@@ -53,11 +48,6 @@ final class ClipTriggers {
 		public int beforeSeconds(int beforeS) { return pvpKills ? Math.max(beforeS, PVP_SECONDS) : beforeS; }
 
 		boolean any() { return manual || hasTriggers(); }
-	}
-
-	interface Window {
-		default int beforeSeconds(int configured) { return configured; }
-		default boolean separate() { return false; }
 	}
 
 	private ClipTriggers() {}

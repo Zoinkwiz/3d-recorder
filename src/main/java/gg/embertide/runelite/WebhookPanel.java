@@ -1,5 +1,6 @@
 package gg.embertide.runelite;
 
+import static gg.embertide.runelite.EmbertidePanel.help;
 import java.awt.*;
 import java.awt.Component;
 import java.util.*;
@@ -19,9 +20,7 @@ final class WebhookPanel extends JPanel {
 	WebhookPanel(ClipWebhooks routes) {
 		super(new BorderLayout(0, 10));
 		this.routes = routes;
-		add(new JLabel("<html>Send watch links for new clips after you upload them.<br>"
-			+ "Use <b>Upload every clip</b> in settings for automatic uploads.<br>"
-			+ "Closing RuneLite or disabling this plugin clears all destinations.</html>"), BorderLayout.NORTH);
+		add(new JLabel(help("introWebhook")), BorderLayout.NORTH);
 		list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
 		add(list, BorderLayout.CENTER);
 		add.addActionListener(event -> prompt());
@@ -72,9 +71,7 @@ final class WebhookPanel extends JPanel {
 			kinds.add(choice);
 		}
 		Object[] message = {"HTTPS webhook URL", address, "Choose which clips to share", kinds,
-			"Only use a destination you trust. It receives your IP address and\n"
-				+ "the watch link. Anyone with the link can view and forward it.\n"
-				+ "Viewers can hear microphone audio you include in the upload."};
+			help("warnWebhook")};
 		try {
 			while (JOptionPane.showOptionDialog(this, message, "Add a webhook for this session",
 				JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null,
@@ -88,8 +85,7 @@ final class WebhookPanel extends JPanel {
 						return;
 					}
 				} finally { Arrays.fill(url, '\0'); }
-				JOptionPane.showMessageDialog(this, "Choose at least one trigger and a new public HTTPS URL.\n"
-					+ "Use port 443 and leave out usernames, passwords and fragments.", "Check webhook", JOptionPane.WARNING_MESSAGE);
+				JOptionPane.showMessageDialog(this, help("invalidWebhook"), "Check webhook", JOptionPane.WARNING_MESSAGE);
 			}
 		} finally { address.setText(""); }
 	}

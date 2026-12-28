@@ -82,14 +82,14 @@ final class ClipBuffers {
 
 	boolean resumeHop(String account) {
 		if (history == null || !history.belongsTo(account)) {
-			stop("logged out");
+			stop();
 			return false;
 		}
 		hopping = false;
 		long now = nanos.getAsLong();
 		history.resume(hopStartedNanos, now);
 		if (now - hopStartedNanos >= LongClips.SECOND * MAX_CLIP_S) {
-			stop("hop timeout");
+			stop();
 			return false;
 		}
 		return running();
@@ -103,7 +103,7 @@ final class ClipBuffers {
 		this.wanted = wanted;
 		long now = nanos.getAsLong();
 		if (!can || wanted == null || !wanted.any()) {
-			stop("clips off");
+			stop();
 			return null;
 		}
 
@@ -123,7 +123,7 @@ final class ClipBuffers {
 
 	void clipKey() { all(c -> c.clipMark(0)); }
 
-	CompletableFuture<Void> stop(String why) {
+	CompletableFuture<Void> stop() {
 		if (history != null) history.stop(nanos.getAsLong());
 		writing.removeIf(CompletableFuture::isDone);
 		history = null;
@@ -132,7 +132,6 @@ final class ClipBuffers {
 		historyS = -1;
 		hopping = false;
 		lastReason = "";
-		return writing.isEmpty() ? CompletableFuture.completedFuture(null)
-			: CompletableFuture.allOf(writing.toArray(new CompletableFuture<?>[0]));
+		return CompletableFuture.allOf(writing.toArray(new CompletableFuture<?>[0]));
 	}
 }

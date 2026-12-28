@@ -8,6 +8,9 @@ import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.util.List;
+import net.runelite.client.util.Filepath;
 import org.junit.Before;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -80,7 +83,7 @@ public class FloatingOverlayTest
 		ReplayHit hit = ReplayHit.read(0, new com.google.gson.JsonParser().parse("{'amount':15}").getAsJsonObject());
 		ReplayHit.Marker marker = new ReplayHit.Marker(hit, new FloatingFrame.Instance(null, 0, 0, 0, 0), 0);
 		marker.project(raster);
-		overlay.display(session, frame, "", java.util.List.of(marker));
+		overlay.display(session, frame, "", List.of(marker), null, 0);
 		paint();
 		int base = frame.getRGB(0, 0);
 		assertEquals(base, screen.getRGB(x + w / 2, y + 26 + (h - 58) / 2));
@@ -101,6 +104,28 @@ public class FloatingOverlayTest
 		verifyNoInteractions(viewer);
 		overlay.mouseClicked(new MouseEvent(source, MouseEvent.MOUSE_CLICKED, 0, 0, x + w - 14, y + 10, 2, false, MouseEvent.BUTTON1));
 		verify(viewer).creator(false);
+	}
+
+	@Test
+	public void recordedScreenTracksTheRenderedFrameAndNeverCarriesOver() throws Exception
+	{
+		Filepath file = mock(Filepath.class);
+		when(file.isFile()).thenReturn(true);
+		when(file.openInputStream()).thenReturn(new ByteArrayInputStream(ViewerTest.screenRows(false, true)));
+		ReplayScreen recorded = new RecordingReader().read(file).screen;
+		BufferedImage frame = new BufferedImage(704, 396, BufferedImage.TYPE_INT_RGB);
+		overlay.display(session, frame, "", List.of(), recorded, 1.25);
+		overlay.update(2, 5, true);
+		paint();
+		verify(viewer).paintScreen(same(recorded), any(Graphics2D.class), eq(w), eq(h - 58), eq(1.25));
+		overlay.appearance(true, false);
+		paint();
+		overlay.appearance(false, false);
+		long next = overlay.open();
+		overlay.display(next, frame, "");
+		overlay.display(session, frame, "", List.of(), recorded, 2);
+		paint();
+		verifyNoMoreInteractions(viewer);
 	}
 
 	@Test

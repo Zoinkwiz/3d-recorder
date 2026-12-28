@@ -23,6 +23,8 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 	private boolean open, playing;
 	private boolean creator, showHits;
 	private List<ReplayHit.Marker> hits = List.of();
+	private ReplayScreen screen;
+	private double frameTime;
 	private double elapsed, duration;
 	private String timestamp = "", notice = "";
 	private Point location, pointer, start;
@@ -57,6 +59,7 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 		open = false;
 		image = null;
 		hits = List.of();
+		screen = null;
 		bounds.setBounds(0, 0, 0, 0);
 		drag = null;
 	}
@@ -76,14 +79,17 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 	}
 
 	synchronized BufferedImage display(long token, BufferedImage rendered, String message) {
-		return display(token, rendered, message, List.of());
+		return display(token, rendered, message, List.of(), null, 0);
 	}
 
-	synchronized BufferedImage display(long token, BufferedImage rendered, String message, List<ReplayHit.Marker> markers) {
+	synchronized BufferedImage display(long token, BufferedImage rendered, String message, List<ReplayHit.Marker> markers,
+		ReplayScreen recorded, double time) {
 		if (!open || token != session) return null;
 		BufferedImage previous = image;
 		image = rendered;
 		hits = markers;
+		screen = recorded != null && (recorded.hasInterface() || recorded.hasClicks()) ? recorded : null;
+		frameTime = time;
 		notice = message;
 		return previous;
 	}
@@ -131,10 +137,13 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 			int top = creator ? 0 : HEADER;
 			int height = creator ? h : h - BAR - HEADER;
 			g.drawImage(image, 0, top, w, height, null);
-			if (!creator && showHits && !hits.isEmpty()) {
+			if (!creator && (screen != null || showHits && !hits.isEmpty())) {
 				Graphics2D scene = (Graphics2D) g.create(0, top, w, height);
 				try {
-					for (int i = hits.size() - 1; i >= 0; i--) hits.get(i).paint(scene, w, height);
+					if (showHits) {
+						for (int i = hits.size() - 1; i >= 0; i--) hits.get(i).paint(scene, w, height);
+					}
+					if (screen != null) viewer.paintScreen(screen, scene, w, height, frameTime);
 				} finally { scene.dispose(); }
 			}
 		}

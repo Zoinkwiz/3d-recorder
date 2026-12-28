@@ -1,5 +1,6 @@
 package gg.embertide.runelite;
 
+import static gg.embertide.runelite.EmbertidePanel.help;
 import gg.embertide.runelite.viewer.*;
 import java.io.IOException;
 import java.util.*;
@@ -106,7 +107,7 @@ final class PartyReplay {
 	void share(Audience confirmed, Filepath file) {
 		if (closed || current != null) return;
 		if (confirmed == null || confirmed.peers.isEmpty() || members() != confirmed) {
-			show(Stage.NOTICE, "The party changed. Check your members and share again.");
+			show(Stage.NOTICE, help("partyChanged"));
 			return;
 		}
 		Session s = new Session(confirmed, UUID.randomUUID().toString(), confirmed.local, viewer.selection());
@@ -121,7 +122,7 @@ final class PartyReplay {
 				else client.execute(() -> hosted(s));
 			} catch (Exception e) {
 				client.execute(() -> {
-					if (current == s) finish("Could not share this clip. Check your connection and the 32 MiB limit.");
+					if (current == s) finish(help("partyShareError"));
 				});
 			}
 		});
@@ -132,13 +133,13 @@ final class PartyReplay {
 		var upload = s.upload;
 		Audience now = members();
 		if (!present(s) || now == null || !now.peers.equals(s.guests.keySet()) || !viewer.openParty(upload.clip, s.selection, true)) {
-			finish("Party or replay changed. No invitation sent.");
+			finish(help("partyReplaced"));
 			return;
 		}
 		s.clip = upload.clip;
-		show(Stage.HOST, "Hosting a party replay. Your timeline leads. Each viewer controls their camera.");
+		show(Stage.HOST, help("partyHost"));
 		if (sendClock(s, INVITE)) toast.accept("Replay shared with your party");
-		else finish("Could not send the invitation. Check your party connection.");
+		else finish(help("partyOffline"));
 	}
 
 	void watch(View expected, boolean follow) {
@@ -173,7 +174,7 @@ final class PartyReplay {
 		if (current != s || view.stage != Stage.WAITING) return;
 		s.request = null;
 		s.downloading = false;
-		show(Stage.INVITED, "Could not open this replay. Retry while the host is sharing.");
+		show(Stage.INVITED, help("partyRetry"));
 	}
 
 	void receive(EmbertideReplayMessage m) {
@@ -190,7 +191,7 @@ final class PartyReplay {
 			if (name == null || !name.matches("[A-Za-z0-9 _\u00a0-]{1,12}")) name = "A party member";
 			current = new Session(group, m.session, sender, viewer.selection());
 			nextInvite = now + 3000;
-			show(Stage.INVITED, name + " shared a replay. Watch alone or follow their timeline. Watching downloads the scene from media.embertide.gg, a service outside RuneLite that receives your IP address.");
+			show(Stage.INVITED, name + help("partyInvite"));
 			toast.accept("Party replay available in Embertide");
 			chat.accept(name + " shared a party replay.", " Open the Embertide panel to watch.");
 		}
@@ -244,7 +245,7 @@ final class PartyReplay {
 			client.execute(() -> {
 				var guest = s.guests.get(sender);
 				if (!present(s) || guest == null || party.getMemberById(sender) == null || !viewer.showing(s.clip)) return;
-				if (!send(reply)) finish("Lost the party connection. Sharing stopped.");
+				if (!send(reply)) finish(help("partyLost"));
 				else if (reply.op == GRANT) guest.granted = true;
 			});
 		});
@@ -264,7 +265,7 @@ final class PartyReplay {
 					if (!present(s) || s.request != request || view.stage != Stage.WAITING) return;
 					s.request = null;
 					if (!viewer.openParty(clip, s.selection, s.follow)) {
-						finish("Replay changed or logged out. Invitation closed.");
+						finish(help("partyClosed"));
 						return;
 					}
 					s.clip = clip;
@@ -286,7 +287,7 @@ final class PartyReplay {
 		s.follow = follow;
 		s.controls = viewer.controls();
 		show(follow ? Stage.FOLLOWING : Stage.SOLO, follow
-			? "Following the host. Scrub or pause to take control." : "Watching independently. Your camera stays yours.");
+			? help("partyFollow") : help("partySolo"));
 	}
 
 	private boolean signal(Session s, int op) {
@@ -337,7 +338,7 @@ final class PartyReplay {
 
 		for (var guest : s.guests.values()) {
 			if (guest.followUntil <= now) continue;
-			if (!sendClock(s, SYNC)) finish("Lost the party connection. Sharing stopped.");
+			if (!sendClock(s, SYNC)) finish(help("partyLost"));
 			return;
 		}
 	}
@@ -390,6 +391,6 @@ final class PartyReplay {
 	private void remove(Session s) {
 		if (!s.removing.compareAndSet(false, true)) return;
 		try { media.remove(s.upload); }
-		catch (IOException e) { toast.accept("Temporary replay cleanup failed. It expires in 7 days."); }
+		catch (IOException e) { toast.accept(help("partyCleanup")); }
 	}
 }

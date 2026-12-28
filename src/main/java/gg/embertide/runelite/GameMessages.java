@@ -2,40 +2,41 @@ package gg.embertide.runelite;
 
 import com.google.gson.JsonObject;
 import java.util.regex.*;
+import static java.util.regex.Pattern.compile;
 import lombok.RequiredArgsConstructor;
 import net.runelite.api.ChatMessageType;
 import net.runelite.client.util.Text;
 
 // Derive milestones from game messages only.
 final class GameMessages {
-	@RequiredArgsConstructor(access = lombok.AccessLevel.PACKAGE)
+	@RequiredArgsConstructor
 	static final class Match {
 		final String kind;
 		final JsonObject fields;
 	}
 
 	private static final int MAX_NAME = 64;
-	private static final Pattern KILL_COUNT = Pattern.compile(
+	private static final Pattern KILL_COUNT = compile(
 		"Your (?!.* lap count is: )(?:completion count for |subdued |completed )?((?:[A-Z]|herbiboar).*?) (?:(?:kill|harvest|completion|chest|success) )?count is: ([\\d,]+)\\.?");
-	private static final Pattern PERSONAL_BEST = Pattern.compile(
+	private static final Pattern PERSONAL_BEST = compile(
 		"(?:.*\\s)?(?:[Dd]uration|[Tt]ime): ([\\d:.]+) \\(new personal best\\)\\.?(?:\\s.*)?");
-	private static final Pattern PET_FOLLOWER = Pattern.compile("You have a funny feeling like you're being followed\\.?");
-	private static final Pattern PET_BACKPACK = Pattern.compile("You feel something weird sneaking into your backpack\\.?");
-	private static final Pattern PET_DUPLICATE = Pattern.compile("You have a funny feeling like you would have been followed\\.*");
-	private static final Pattern COLLECTION_LOG = Pattern.compile("New item added to your collection log: (.+?)\\.?");
-	private static final Pattern VALUABLE_DROP = Pattern.compile("Valuable drop: (?:([\\d,]+) x )?(.+?) \\(([\\d,]+) coins\\)\\.?");
-	private static final Pattern UNTRADEABLE_DROP = Pattern.compile("Untradeable drop: (?:([\\d,]+) x )?(.+?)\\.?");
-	private static final Pattern CLUE_COMPLETE = Pattern.compile(
+	private static final Pattern PET_FOLLOWER = compile("You have a funny feeling like you're being followed\\.?");
+	private static final Pattern PET_BACKPACK = compile("You feel something weird sneaking into your backpack\\.?");
+	private static final Pattern PET_DUPLICATE = compile("You have a funny feeling like you would have been followed\\.*");
+	private static final Pattern COLLECTION_LOG = compile("New item added to your collection log: (.+?)\\.?");
+	private static final Pattern VALUABLE_DROP = compile("Valuable drop: (?:([\\d,]+) x )?(.+?) \\(([\\d,]+) coins\\)\\.?");
+	private static final Pattern UNTRADEABLE_DROP = compile("Untradeable drop: (?:([\\d,]+) x )?(.+?)\\.?");
+	private static final Pattern CLUE_COMPLETE = compile(
 		"You have completed ([\\d,]+) (beginner|easy|medium|hard|elite|master) Treasure Trails?\\.?");
-	private static final Pattern COMBAT_TASK = Pattern.compile(
+	private static final Pattern COMBAT_TASK = compile(
 		"(?:CA_ID:\\d+\\|)?Congratulations, you've completed an? (easy|medium|hard|elite|master|grandmaster) combat task(?::.*)?\\.?");
-	private static final Pattern SLAYER_TASK = Pattern.compile(
+	private static final Pattern SLAYER_TASK = compile(
 		"You've completed ([\\d,]+) (?:(?:Wildy|Wilderness) )?tasks?(?: and received ([\\d,]+) points?)?(?:[,;].*)?\\.?");
-	private static final Pattern QUEST_COMPLETE = Pattern.compile("Congratulations, you've completed a quest: (.+?)\\.?");
-	private static final Pattern DIARY_COMPLETE = Pattern.compile(
+	private static final Pattern QUEST_COMPLETE = compile("Congratulations, you've completed a quest: (.+?)\\.?");
+	private static final Pattern DIARY_COMPLETE = compile(
 		"Congratulations! You have completed all of the (easy|medium|hard|elite) tasks in the (.+?) area\\..*");
-	private static final Pattern SUPERIOR = Pattern.compile("A superior foe has appeared\\.*");
-	private static final Pattern OWN_DEATH = Pattern.compile("Oh dear, you are dead!");
+	private static final Pattern SUPERIOR = compile("A superior foe has appeared\\.*");
+	private static final Pattern OWN_DEATH = compile("Oh dear, you are dead!");
 
 	private GameMessages() {
 	}
@@ -79,13 +80,7 @@ final class GameMessages {
 	}
 
 	private static Match found(String kind, Object... fields) {
-		var f = new JsonObject();
-		for (int i = 0; i < fields.length; i += 2) {
-			Object value = fields[i + 1];
-			if (value instanceof String) { f.addProperty((String) fields[i], (String) value); }
-			else if (value != null) { f.addProperty((String) fields[i], (Number) value); }
-		}
-		return new Match(kind, f);
+		return new Match(kind, OsrsCapture.fields(fields));
 	}
 
 	private static long quantity(String value) { return value == null ? 1 : number(value); }

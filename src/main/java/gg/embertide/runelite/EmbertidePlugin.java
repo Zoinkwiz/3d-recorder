@@ -1,9 +1,9 @@
 package gg.embertide.runelite;
 
+import static gg.embertide.runelite.EmbertidePanel.help;
 import com.google.gson.Gson;
 import com.google.inject.Provides;
-import gg.embertide.runelite.ClipLinks.Kind;
-import gg.embertide.runelite.ClipLinks.Screen;
+import gg.embertide.runelite.ClipLinks.*;
 import gg.embertide.runelite.viewer.*;
 import java.awt.*;
 import java.io.*;
@@ -77,7 +77,7 @@ public class EmbertidePlugin extends Plugin {
 
 		List<SavedFile> clips = List.of();
 		boolean hasClearedClips;
-		List<ClipLinks.Kept> linksOnly = List.of();
+		List<Kept> linksOnly = List.of();
 		SavedFile pin;
 		boolean canClip;
 		Keybind clipHotkey;
@@ -88,39 +88,26 @@ public class EmbertidePlugin extends Plugin {
 		long usedBytes, quotaBytes;
 	}
 
-	@Inject
-	private Client client;
-	@Inject
-	private ClientThread clientThread;
-	@Inject
-	private ClientToolbar clientToolbar;
-	@Inject
-	private EventBus eventBus;
-	@Inject
-	private Viewer viewer;
+	@Inject private Client client;
+	@Inject private ClientThread clientThread;
+	@Inject private ClientToolbar clientToolbar;
+	@Inject private EventBus eventBus;
+	@Inject private Viewer viewer;
 	@Inject private PartyService partyService;
 	@Inject private WSClient partySocket;
 	private volatile PartyReplay partyReplay;
 	private ExecutorService partyWorker;
 	private volatile ExecutorService clipAssembler;
-	@Inject
-	private EmbertideConfig config;
-	@Inject
-	private Gson gson;
-	@Inject
-	private ScheduledExecutorService executor;
+	@Inject private EmbertideConfig config;
+	@Inject private Gson gson;
+	@Inject private ScheduledExecutorService executor;
 	private volatile ScheduledExecutorService network;
-	@Inject
-	private ItemManager itemManager;
-	@Inject
-	private ChatMessageManager chatMessageManager;
+	@Inject private ItemManager itemManager;
+	@Inject private ChatMessageManager chatMessageManager;
 	private final ClipChat clipChat = new ClipChat();
-	@Inject
-	private KeyManager keyManager;
-	@Inject
-	private OverlayManager overlayManager;
-	@Inject
-	private OkHttpClient okHttpClient;
+	@Inject private KeyManager keyManager;
+	@Inject private OverlayManager overlayManager;
+	@Inject private OkHttpClient okHttpClient;
 	private volatile ClipShare clipShare;
 	private final ClipLinks links = new ClipLinks();
 	private String removingLocal;
@@ -257,7 +244,7 @@ public class EmbertidePlugin extends Plugin {
 		});
 		var assembly = clipAssembler;
 		clientThread.invoke(() -> {
-			clips.stop("plugin stopped").whenComplete((ignored, error) -> { if (assembly != null) assembly.shutdown(); });
+			clips.stop().whenComplete((ignored, error) -> { if (assembly != null) assembly.shutdown(); });
 			endCapture("plugin stopped", false);
 			pvpKills.reset();
 		});
@@ -327,6 +314,8 @@ public class EmbertidePlugin extends Plugin {
 		});
 	}
 
+	private Player player() { return client.getLocalPlayer(); }
+
 	private boolean inGame() { return client.getGameState() == GameState.LOGGED_IN; }
 
 	@Subscribe
@@ -355,7 +344,7 @@ public class EmbertidePlugin extends Plugin {
 				else if (sceneChanged()) changeScene();
 				break;
 			case LOGIN_SCREEN:
-				clips.stop("logged out");
+				clips.stop();
 				continuing = false;
 				endCapture("logged out", config.openStudioOnLogout());
 
@@ -365,7 +354,7 @@ public class EmbertidePlugin extends Plugin {
 			case CONNECTION_LOST:
 
 				if (event.getGameState() == GameState.HOPPING) { clips.beginHop(); }
-				else { clips.stop("logged out"); }
+				else { clips.stop(); }
 				endCapture("logged out", false);
 				if (series != null && heldSince < 0) {
 					heldSince = nanos.getAsLong();
@@ -449,7 +438,7 @@ public class EmbertidePlugin extends Plugin {
 	}
 
 	private OsrsCapture clipCapture(Recorder buffer, Map<String, String> names) {
-		var me = client.getLocalPlayer();
+		var me = player();
 		var view = client.getTopLevelWorldView();
 		if (me == null || view == null) return null;
 		if (sceneIdentity == null) sceneIdentity = SceneIdentity.of(view);
@@ -465,8 +454,7 @@ public class EmbertidePlugin extends Plugin {
 		var into = recordingFolder();
 		if (into == null) return null;
 
-		var who = client.getLocalPlayer();
-		String stem = fileStem(who == null ? null : who.getName(), "clip-" + fileTag);
+		String stem = fileStem(playerName(), "clip-" + fileTag);
 		return new MccrFileRecorder(gson, into, () -> stem, executor);
 	}
 
@@ -497,17 +485,17 @@ public class EmbertidePlugin extends Plugin {
 	public void onOverheadTextChanged(OverheadTextChanged event) {
 		var actor = event.getActor();
 		if (!config.recordOverheadText() || !(actor instanceof NPC) || !config.trackNpcs()) return;
-		forSceneCaptures(c -> c.overhead(actor, event.getOverheadText(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.overhead(actor, event.getOverheadText(), player()));
 	}
 
 	@Subscribe
 	public void onHitsplatApplied(HitsplatApplied event) {
-		forSceneCaptures(c -> c.hitsplat(event.getActor(), event.getHitsplat(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.hitsplat(event.getActor(), event.getHitsplat(), player()));
 	}
 
 	@Subscribe
 	public void onProjectileMoved(ProjectileMoved event) {
-		forSceneCaptures(c -> c.projectile(event.getProjectile(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.projectile(event.getProjectile(), player()));
 	}
 
 	private boolean recordSounds() { return config.recordGameSounds() && (viewer == null || !viewer.playingEffect()); }
@@ -515,21 +503,21 @@ public class EmbertidePlugin extends Plugin {
 	@Subscribe
 	public void onSoundEffectPlayed(SoundEffectPlayed event) {
 		if (!recordSounds()) return;
-		forSceneCaptures(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), null, null, null, client.getLocalPlayer()));
+		forSceneCaptures(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), null, null, null, player()));
 	}
 
 	@Subscribe
 	public void onAreaSoundEffectPlayed(AreaSoundEffectPlayed event) {
 		if (!recordSounds()) return;
-		forSceneCaptures(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), event.getSceneX(), event.getSceneY(), event.getRange(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.sound(event.getSoundId(), event.getDelay(), event.getSource(), event.getSceneX(), event.getSceneY(), event.getRange(), player()));
 	}
 
 	@Subscribe
 	public void onActorDeath(ActorDeath event) {
 		if (clips.running() && enabled && loggedIn && config.clipPvpKills()) {
-			pvpKills.died(event.getActor(), client.getLocalPlayer(), nanos.getAsLong());
+			pvpKills.died(event.getActor(), player(), nanos.getAsLong());
 		}
-		forSceneCaptures(c -> c.actorDied(event.getActor(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.actorDied(event.getActor(), player()));
 	}
 
 	@Subscribe
@@ -540,7 +528,7 @@ public class EmbertidePlugin extends Plugin {
 
 	@Subscribe
 	public void onMenuOptionClicked(MenuOptionClicked event) {
-		forSceneCaptures(c -> c.click(event.getMenuEntry(), client.getLocalPlayer()));
+		forSceneCaptures(c -> c.click(event.getMenuEntry(), player()));
 	}
 
 	@Subscribe
@@ -550,7 +538,7 @@ public class EmbertidePlugin extends Plugin {
 
 	@Subscribe
 	public void onChatMessage(ChatMessage event) {
-		var me = client.getLocalPlayer();
+		var me = player();
 		if (me == null) return;
 		forAllCaptures(c -> chatMessage(c, event, me));
 	}
@@ -658,7 +646,7 @@ public class EmbertidePlugin extends Plugin {
 		enabled = false;
 		pvpKills.reset();
 		stopSharingAndListening();
-		event.waitFor(clips.stop("client closed"));
+		event.waitFor(clips.stop());
 		event.waitFor(endCapture("client closed", false));
 	}
 
@@ -772,11 +760,11 @@ public class EmbertidePlugin extends Plugin {
 		var files = new ArrayList<>(saved);
 		var text = new StringBuilder();
 		if (microphoneCheck.active()) {
-			text.append("Mic test in progress. Your test stays out of clips and recordings.\n\n");
+			text.append(help("micTesting"));
 		} else if (microphone.status() == Microphone.Status.RETRYING) {
-			text.append("Mic disconnected. Retrying automatically.\n\n");
+			text.append(help("micRetry"));
 		} else if (microphone.failed()) {
-			text.append("Microphone unavailable. Check input permissions and toggle Record microphone to retry.\n\n");
+			text.append(help("micUnavailable"));
 		} else if (microphone.listening()) {
 			text.append(current == null ? "Microphone on for clips.\n\n" : "Microphone on.\n\n");
 		}
@@ -785,16 +773,16 @@ public class EmbertidePlugin extends Plugin {
 			boolean recover = saveFailed(pending);
 			boolean resume = resumes();
 			text.append(handingOff ? "Saving your recording." + (resume ? " Recording resumes after it is saved." : "")
-				: recover ? "Recording paused. The unsaved part is kept as a .partial file.\n\n"
+				: recover ? help("queueRecover")
 					+ pending.recorder().error() + "\n\nRetry saving, or discard it."
 
 				: stopped || (!loggedIn && READY.equals(notice)) ? "" : notice);
 			boolean in = loggedIn;
 			if (in && !stopped && !recover && !handingOff && config.fightsOnly() && fight == null) {
-				text.append("\n\nRecording starts when one of your bosses is near.");
+				text.append(help("recordBoss"));
 			}
 			if (!in) {
-				text.append(resume ? "\n\nLog in to the game to start recording." : "\n\nAfter you log in to the game, press Start recording.");
+				text.append(resume ? help("resumeRecord") : help("startRecord"));
 			}
 			return withClips(new PanelState(handingOff ? "Saving…" : "Not recording", text.toString().trim(), "", files, handingOff && resume,
 				in && !recover && (pending == null || handingOff), !config.loginChoiceMade()));
@@ -894,7 +882,7 @@ public class EmbertidePlugin extends Plugin {
 			|| modified == null || !modified.equals(path.getLastModifiedTime())) {
 			throw new IOException("File changed or unavailable. Reopen the list.");
 		}
-		ClipLinks.State state;
+		State state;
 		synchronized (links) {
 			state = linkState(name);
 			if (state.pending()) throw new IOException("Finish the upload or cancel it first.");
@@ -928,7 +916,7 @@ public class EmbertidePlugin extends Plugin {
 	private void clipCompleted(ClipTriggers.Trigger trigger, Recorder file, ClipBuffers.Saved finished) {
 		if (file == null) {
 			clipResults.saveFailed(trigger);
-			if (enabled) toast.notice("Could not save clip. Check available history and disk space.");
+			if (enabled) toast.notice(help("clipFailure"));
 			return;
 		}
 
@@ -965,7 +953,7 @@ public class EmbertidePlugin extends Plugin {
 	private void shareClip(String name, String title, boolean auto, boolean replace) {
 		var from = folder;
 		if (!enabled || from == null || name == null) return;
-		ClipLinks.State existing;
+		State existing;
 		SavedFile selected;
 		synchronized (links) {
 			selected = savedFile(name);
@@ -1055,7 +1043,7 @@ public class EmbertidePlugin extends Plugin {
 		if ("clipManual".equals(key) && !on) {
 			clientThread.invoke(() -> {
 				if (new ClipTriggers.Wanted(config).any()) return;
-				clips.stop("clips off");
+				clips.stop();
 				if (capture == null && !microphoneCheck.active()) microphone.enable(false);
 			});
 		}
@@ -1081,7 +1069,7 @@ public class EmbertidePlugin extends Plugin {
 				links.uploading(name, percent);
 				toast.hold("Uploading clip… " + percent + "%");
 			});
-		var kept = new ClipLinks.Kept(name, title, seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey,
+		var kept = new Kept(name, title, seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey,
 			hasMicrophone, include.microphone);
 		if (local != null && local.path != null) kept.subfolder = RecordingFolders.relative(from, local.path.getParent());
 		links.ready(kept);
@@ -1186,10 +1174,10 @@ public class EmbertidePlugin extends Plugin {
 		}
 		accountStatus = null;
 		connectingUntil = 0;
-		toast.notice("Disconnected. Remove it from Connected games on embertide.gg too.");
+		toast.notice(help("disconnectGame"));
 	}
 
-	ClipLinks.Kept keptLink(String name) { return links.kept(name); }
+	Kept keptLink(String name) { return links.kept(name); }
 
 	void saveToAccount(String name) {
 		var link = links.kept(name);
@@ -1206,7 +1194,7 @@ public class EmbertidePlugin extends Plugin {
 				if (saved != null) {
 					links.checked(link, saved);
 					keepLinks(from);
-					toast.notice("This link is still on. Turn it off in your account.");
+					toast.notice(help("linkActive"));
 					return;
 				}
 				links.forget(name);
@@ -1233,7 +1221,7 @@ public class EmbertidePlugin extends Plugin {
 		say("Could not upload " + title + ": ", why);
 	}
 
-	ClipLinks.State linkState(String name) { return links.state(name, System.currentTimeMillis()); }
+	State linkState(String name) { return links.state(name, System.currentTimeMillis()); }
 
 	void openLink(String name) {
 		var state = linkState(name);
@@ -1254,7 +1242,7 @@ public class EmbertidePlugin extends Plugin {
 		int generation = uiGeneration;
 		toast.hold("Checking link…");
 		onNetwork(() -> {
-			ClipLinks.Kept checked;
+			Kept checked;
 			try { checked = share(from).checkLink(link); } catch (IOException | RuntimeException e) {
 				links.cancel(name);
 				toast.notice("Could not check the link. Try again.");
@@ -1484,6 +1472,11 @@ public class EmbertidePlugin extends Plugin {
 		return names;
 	}
 
+	private String playerName() {
+		var who = player();
+		return who == null ? null : who.getName();
+	}
+
 	static String fileStem(String playerName, String boss) {
 		String who = slug(playerName);
 		String what = slug(boss);
@@ -1510,7 +1503,7 @@ public class EmbertidePlugin extends Plugin {
 
 	private void beginCapture() {
 		if (!wantsRecording() || capture != null || pendingSave != null || handingOff || folder == null) return;
-		var me = client.getLocalPlayer();
+		var me = player();
 		var view = client.getTopLevelWorldView();
 		if (view == null || me == null) return;
 		sceneIdentity = SceneIdentity.of(view);
@@ -1523,8 +1516,7 @@ public class EmbertidePlugin extends Plugin {
 		}
 
 		Recorder recorder = new MccrFileRecorder(gson, recordingFolder(), () -> {
-			var who = client.getLocalPlayer();
-			return fileStem(who == null ? null : who.getName(), config.fightsOnly() ? fight : null);
+			return fileStem(playerName(), config.fightsOnly() ? fight : null);
 		}, executor);
 		var next = new OsrsCapture(client, recorder, config, dimension, me.getName(), client.getWorld(),
 			series, nextPart++, pseudonyms, config.chunkMinutes()*60.0);
@@ -1578,7 +1570,7 @@ public class EmbertidePlugin extends Plugin {
 				notice = current.recorder().state() == Recorder.State.IDLE
 					? "Recording cancelled before the first scene." : "Recording saved.";
 			} else {
-				notice = "Recording paused: retry saving or discard the unsaved recording.";
+				notice = help("savePaused");
 				log.warn("Could not save recording", throwable);
 			}
 			handingOff = false;

@@ -13,8 +13,10 @@ public final class RowTypes {
 	public static final String HEAD_ICONS = "osrs.head_icons", PRAYERS = "osrs.prayers";
 	public static final String HIT = "osrs.hit";
 
+	public static final Set<String> REPLAY_SCREEN = Set.of(InterfaceRows.INVENTORY, InterfaceRows.EQUIPMENT,
+		InterfaceRows.LAYOUT, WidgetRows.TYPE, "osrs.click", "osrs.camera");
 	public static final Set<String> NOT_SHOWN_IN_GAME = Set.of(HEAD_ICONS, PRAYERS, "osrs.boss_hp", "osrs.vitals",
-		"osrs.inventory", "osrs.equipment", "osrs.spellbook", "osrs.interface", "osrs.widgets", "osrs.chatbox", "osrs.click");
+		"osrs.spellbook", "osrs.chatbox");
 
 	private RowTypes() {
 	}

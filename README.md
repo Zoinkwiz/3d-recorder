@@ -232,10 +232,16 @@ tab to play that lead-up again, or **Restart** to see the whole clip.
   of the inventory and prayer book. The panel shows incoming damage and your recorded HP
   when available. This is off by default and unavailable for party
   replays. The numbers come from the saved file.
-- **Hide replay controls** hides the floating window's title, controls, notices
-  and combat labels. The camera gestures still work. Alt-drag the scene to
-  move it. Double-click the scene or untick **Hide replay controls** to bring
-  the controls back.
+- **Show game interface** shows recorded windows and side tabs, including
+  inventory and bank items. **Show clicks** marks where you clicked on the
+  original game screen. The marks stay at those screen positions if you turn
+  the replay camera. Each option appears on **Watch** only when a local file
+  has the corresponding data. Both start on and can be switched off separately.
+  The switches change only what you see during playback.
+- **Hide replay controls** hides the floating window's title, controls, notices,
+  combat labels, recorded interface and click marks. The camera gestures still
+  work. Alt-drag the scene to move it. Double-click the scene or untick
+  **Hide replay controls** to bring the controls back.
 
 ### Watch with your RuneLite party
 
@@ -267,8 +273,12 @@ the host's window also ends sharing. The size limit is 32 MiB per file.
 ## What the plugin shows in game
 
 The floating window plays saved recordings. It shows the recorded figures,
-effects such as level-up fireworks, scenery and ground. It leaves out prayers,
-health bars, interfaces, chat and clicks. The plugin adds no information
+effects such as level-up fireworks, scenery and ground. For local recordings,
+it draws recorded interface panels with sprites and item icons from RuneLite.
+Older files with only the side tab and item slots use a simple inventory or
+equipment grid. The floating window leaves out chat, the minimap picture,
+3D interface models, overhead prayer icons and health bars. Party replays and
+thumbnails omit the interface and clicks. The plugin adds no information
 about live players or NPCs. For older recordings that missed scenery under
 bridges, the viewer can fill gaps from the local map when the game revision
 matches the recording. This applies only outside instances.
@@ -306,7 +316,8 @@ You can turn off NPCs, other players, overhead text, your chat, and drops and
 milestones in the plugin's settings.
 
 **Record the game interface** is off until you turn it on. With it on, the
-plugin also records what your own interface shows, so Studio can draw it:
+plugin also saves the following parts of your interface. Studio can use
+all of them. The floating window shows the panels described above.
 
 - Your inventory and the items you wear.
 - Your active prayers and your spellbook.
@@ -327,7 +338,7 @@ login and welcome screens are never recorded.
 **Record your clicks** is off until you turn it on. With it on, the plugin
 also records each menu option you choose (like Chop down Tree), where you
 clicked on the game screen, the tile you clicked or walked to, and the game
-tick, so Studio can show your clicks.
+tick, so the floating window and Studio can show your clicks.
 It never records what you type, never names another player (a click on one
 points at their unnamed figure), leaves out what you click in the chatbox,
 private chat and social screens, and records nothing while the bank PIN is
@@ -670,7 +681,7 @@ Under **Always clip** in the plugin settings, you can choose how uploads work.
   **Upload without interface** on clips with a microphone track) removes the
   recorded inventory, equipment panel, spellbook, open windows (including
   your bank), chatbox and clicks from the upload. Both choices keep your
-  character name and any public chat you recorded.
+  character name, recorded active prayers and any public chat you recorded.
 - **Remember choice** saves your answer under **Include my interface** and
   turns off the interface question. It leaves **Always ask before uploading**
   alone. Automatic uploads use **Include my interface** when you skip

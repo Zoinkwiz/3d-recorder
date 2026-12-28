@@ -6,6 +6,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import static java.lang.Math.*;
 import static gg.embertide.runelite.OsrsCapture.PLAYER;
+import static gg.embertide.runelite.OsrsCapture.fields;
 import static gg.embertide.runelite.RowTypes.*;
 
 // Rebuild the scene and interface at the cut and trim voice at sample boundaries.
@@ -29,7 +30,7 @@ final class ClipWindow {
 	private final PackedRows packed;
 	private final List<byte[]> lines = new ArrayList<>();
 	private final double duration;
-	private final Map<String, JsonObject> latest = new LinkedHashMap<>();
+	private final Map<String, JsonObject> latest = new LinkedHashMap<>(), screen = new LinkedHashMap<>();
 	private final Map<Integer, Widgets> widgets = new LinkedHashMap<>();
 	private final Map<String, JsonElement> motion = new LinkedHashMap<>();
 	private long plain;
@@ -63,8 +64,7 @@ final class ClipWindow {
 		meta.addProperty("duration", duration);
 		header.add("clip", trigger.metadata(seconds(at - start), after));
 		packed = new PackedRows(new RowEncoder(gson, true));
-		JsonObject scope = scope();
-		write("mccr.capture_start", 0, scope, PLAYER);
+		write("mccr.capture_start", 0, scope(), PLAYER);
 		for (var part : parts) {
 			double offset = seconds(part.from - start);
 			if (part != first) {
@@ -88,10 +88,7 @@ final class ClipWindow {
 	private static String dimension(JsonObject header) { return header.getAsJsonObject("spatial").get("dimension").getAsString(); }
 
 	private JsonObject scope() {
-		var scope = new JsonObject();
-		scope.addProperty("scope", "recording");
-		scope.addProperty("dimension", session.dimension);
-		return scope;
+		return fields("scope", "recording", "dimension", session.dimension);
 	}
 
 	private static double seconds(long nanos) { return round(nanos/100000.0)/10000.0; }
@@ -107,6 +104,8 @@ final class ClipWindow {
 		if (MICROPHONE.equals(type)) {
 			if (!trimAudio(payload, offset)) return;
 			microphone = true;
+		} else if (time <= 0 && openingInterface(type, row, payload)) {
+			return;
 		} else if (time < 0) {
 			switch (type) {
 				case LIFECYCLE:
@@ -132,44 +131,72 @@ final class ClipWindow {
 						motion.put(sample.getAsJsonArray().get(0).getAsString(), sample);
 					}
 					return;
-				case WidgetRows.TYPE:
-					if (payload.has("group")) {
-						int id = payload.get("group").getAsInt();
-						if (payload.has("closed")) { widgets.remove(id); } else {
-							if (payload.has("whole")) widgets.put(id, new Widgets(payload));
-							if (widgets.containsKey(id)) widgets.get(id).update(payload);
-						}
-						return;
-					}
-					latest.put(type, row);
-					return;
 				case POSITION: case POSES: case APPEARANCE: case "osrs.npc_variant":
 				case "osrs.camera": case "osrs.environment": case "osrs.skybox": case "osrs.vitals":
-				case "osrs.audio": case "osrs.boss_hp": case InterfaceRows.INVENTORY: case InterfaceRows.EQUIPMENT:
-				case InterfaceRows.PRAYERS: case InterfaceRows.SPELLBOOK: case InterfaceRows.LAYOUT:
+				case "osrs.audio": case "osrs.boss_hp":
 					latest.put(type + "/" + user, row);
 					return;
 				default: return;
 			}
 		}
-		if (time >= 0 && (!latest.isEmpty() || !widgets.isEmpty() || !motion.isEmpty())) flushStart();
+		if (time > 0 && (!screen.isEmpty() || !widgets.isEmpty())) flushInterface();
+		if (time >= 0 && (!latest.isEmpty() || !motion.isEmpty())) flushScene();
 		write(type, max(0, time), payload, user);
 	}
 
+	// A click can arrive before an opt-out at the same timestamp. Fold the entire first
+	// instant into the screen state before writing any inventory or window from the lead-in.
+	private boolean openingInterface(String type, JsonObject row, JsonObject payload) {
+		switch (type) {
+			case WidgetRows.TYPE:
+				if (!payload.has("group")) {
+					screen.put(type, row);
+					return true;
+				}
+				int id = payload.get("group").getAsInt();
+				if (payload.has("closed")) widgets.remove(id);
+				else {
+					if (payload.has("whole")) widgets.put(id, new Widgets(payload));
+					if (widgets.containsKey(id)) widgets.get(id).update(payload);
+				}
+				return true;
+			case InterfaceRows.INVENTORY: case InterfaceRows.EQUIPMENT: case InterfaceRows.PRAYERS:
+			case InterfaceRows.SPELLBOOK: case InterfaceRows.LAYOUT:
+				if (InterfaceRows.LAYOUT.equals(type) && payload.has("closed")) {
+					screen.clear();
+					widgets.clear();
+				} else screen.put(type, row);
+				return true;
+			default: return false;
+		}
+	}
+
 	private void flushStart() {
-		for (var row : latest.values()) {
+		flushScene();
+		flushInterface();
+	}
+
+	private void flushRows(Map<String, JsonObject> rows) {
+		for (var row : rows.values()) {
 			write(row.get("type").getAsString(), 0, row.getAsJsonObject("payload"), row.get("user_id").getAsString());
 		}
-		latest.clear();
-		for (var group : widgets.values()) group.emit(this);
+		rows.clear();
+	}
+
+	private void flushInterface() {
+		flushRows(screen);
+		for (var group : widgets.values()) {
+			WidgetRows.pages(group.first, group.components.values(), row -> write(WidgetRows.TYPE, 0, row, PLAYER));
+		}
 		widgets.clear();
+	}
+
+	private void flushScene() {
+		flushRows(latest);
 		if (!motion.isEmpty()) {
 			var samples = new JsonArray();
 			for (var sample : motion.values()) samples.add(sample);
-			var payload = new JsonObject();
-			payload.addProperty("dimension", session.dimension);
-			payload.add("samples", samples);
-			write(MOTION, 0, payload, PLAYER);
+			write(MOTION, 0, fields("dimension", session.dimension, "samples", samples), PLAYER);
 			motion.clear();
 		}
 	}
@@ -189,25 +216,13 @@ final class ClipWindow {
 			for (var entry : payload.getAsJsonArray("c")) {
 				var item = entry.getAsJsonObject();
 				int id = item.get("k").getAsInt() << 12 | (item.has("d") ? item.get("d").getAsInt() + 1 : 0);
-				if (item.has("gone")) { components.remove(id); } else if (item.has("type")) { components.put(id, item); } else if (components.containsKey(id)) { item.entrySet().forEach(e -> components.get(id).add(e.getKey(), e.getValue())); }
-			}
-		}
-
-		void emit(ClipWindow window) {
-			JsonObject row = first;
-			for (var component : components.values()) {
-				if (!row.has("c")) row.add("c", new JsonArray());
-				if (row.getAsJsonArray("c").size() == WidgetRows.PER_ROW) {
-					row.addProperty("more", true);
-					window.write(WidgetRows.TYPE, 0, row, PLAYER);
-					row = new JsonObject();
-					row.add("group", first.get("group"));
-					row.add("dimension", first.get("dimension"));
-					row.add("c", new JsonArray());
+				if (item.has("gone")) components.remove(id);
+				else if (item.has("type")) components.put(id, item);
+				else {
+					var current = components.get(id);
+					if (current != null) item.entrySet().forEach(e -> current.add(e.getKey(), e.getValue()));
 				}
-				row.getAsJsonArray("c").add(component);
 			}
-			window.write(WidgetRows.TYPE, 0, row, PLAYER);
 		}
 	}
 

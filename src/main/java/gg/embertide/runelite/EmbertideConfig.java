@@ -59,7 +59,7 @@ public interface EmbertideConfig extends Config {
 
 	@ConfigItem(keyName="recordClicks", name="Record your clicks",
 		description="Save menu choices, targets, click positions<br>"
-			+ "and game ticks for Studio. Skip typing,<br>other players' names and all clicks while<br>"
+			+ "and game ticks for replays. Skip typing,<br>other players' names and all clicks while<br>"
 			+ "the bank PIN screen is open.",
 		position=7)
 	default boolean recordClicks() { return false; }
@@ -114,14 +114,6 @@ public interface EmbertideConfig extends Config {
 	String RECORDING_GUIDE=ClipShare.SITE + "/what-the-plugin-records";
 	String SHARING_GUIDE=RECORDING_GUIDE + "#sharing-clips";
 	String PARTY_GUIDE=RECORDING_GUIDE + "#sharing-with-party";
-	String UPLOAD_WARNING="Uploading sends your clip, its title, filename and your IP address to embertide.gg. "
-		+ "RuneLite does not run this site. Anyone with the link can watch your gameplay and see your character name "
-		+ "and any public chat you recorded. Chat apps can cache the clip thumbnail.";
-
-	String CONNECT_WARNING="Connecting sends your IP address to embertide.gg and links this game to your account. "
-		+ "RuneLite does not run this site. Clips you upload are saved to your account. Anyone with a clip link "
-		+ "can watch your gameplay and see your character name and any public chat you recorded. "
-		+ "Chat apps can cache the clip thumbnail.";
 
 	@ConfigItem(keyName="clipShareAgreed", name="Upload agreed", description="", hidden=true)
 	default boolean clipShareAgreed() { return false; }
