@@ -66,7 +66,7 @@ final class ClipLinks {
 			this(name, title, seconds, url, expiresAt, recordingId, ownerKey, false, false);
 		}
 
-		String ownLink() { return ownerKey == null ? url : url + "&key=" + ownerKey; }
+		String ownLink() { return ReplayLink.savePage(url, ownerKey); }
 
 		Kept asShare(String id, long expiry) {
 			if (ownerKey == null && id.equals(recordingId) && expiresAt == expiry) return this;

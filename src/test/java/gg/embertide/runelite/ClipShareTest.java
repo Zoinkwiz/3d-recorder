@@ -103,7 +103,7 @@ public class ClipShareTest
 			case API + "uploads":
 				assertEquals(Set.of("kind", "bytes", "target", "content_sha256"), request.keySet());
 				uploads.add(request);
-				return new ClipShare.Answer(200, "{\"status\":\"uploading\",\"recording_id\":\"r\",\"upload_id\":\"u\"}");
+				return new ClipShare.Answer(200, "{\"status\":\"uploading\",\"recording_id\":\"" + GUEST_ID + "\",\"upload_id\":\"u\"}");
 			case API + "uploads/u/parts":
 				assertEquals(1, request.get("part_number").getAsInt());
 				assertEquals(Base64.getEncoder().encodeToString(ClipShare.sha256(file)), request.get("sha256").getAsString());
@@ -117,9 +117,9 @@ public class ClipShareTest
 				assertEquals(uploads.get(0).get("target"), request);
 				if (voice)
 				{
-					return new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\",\"expires_at\":253402214400,\"voice_included\":true}");
+					return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"expires_at\":253402214400,\"voice_included\":true}");
 				}
-				return new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\",\"expires_at\":85}");
+				return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"expires_at\":85}");
 			default:
 				throw new AssertionError("Unexpected request");
 		}
@@ -187,7 +187,7 @@ public class ClipShareTest
 		assertTrue(target.get("client_id").getAsString().startsWith("clip-"));
 		assertEquals(gson.fromJson("{\"game\":\"osrs\",\"source\":\"runelite-clip\",\"title\":\"My clip\",\"filename\":\"clip.gz\",\"duration_seconds\":17.625}",
 			JsonObject.class), target.get("card"));
-		String prefix = ClipShare.SITE + "/replay/r#claim=";
+		String prefix = ClipShare.SITE + "/r/gAAAAAAAAQACAAAAAAAAAAQ";
 		assertTrue(link.url.startsWith(prefix));
 		assertFalse(link.url.contains(link.ownerKey));
 		assertEquals(ClipShare.hex(ClipShare.sha256(link.url.substring(prefix.length()).getBytes(UTF_8))), target.get("preview_token_hash").getAsString());
@@ -212,8 +212,8 @@ public class ClipShareTest
 		JsonObject copy = uploads.get(1);
 		assertEquals("share_copy", copy.get("kind").getAsString());
 		assertEquals(JsonNull.INSTANCE, copy.get("content_sha256"));
-		assertEquals(gson.fromJson("{\"recording_id\":\"r\",\"generation\":\"g\"}", JsonObject.class), copy.get("target"));
-		assertEquals(ClipShare.SITE + "/watch/?share=share", link.url);
+		assertEquals(gson.fromJson("{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\"}", JsonObject.class), copy.get("target"));
+		assertEquals(ClipShare.SITE + "/r/s" + VIEWER, link.url);
 		assertEquals(85000, link.expiresAt);
 		assertNull(link.ownerKey);
 	}
@@ -227,32 +227,17 @@ public class ClipShareTest
 		String screen = "{\"type\":\"osrs.chatbox\"}\n";
 		String original = HEADER + screen + VOICE + END;
 		byte[] local = framed(original, new byte[]{1, 2, 3});
-		List<String> preview = new ArrayList<>();
-		ClipShare guest = new ClipShare((method, url, headers, body) ->
-		{
-			if (url.equals(API + "uploads"))
-			{
-				respond(method, url, headers, body);
-				return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"upload_id\":\"u\"}");
-			}
-			if (!url.startsWith(ClipShare.SITE)) { return respond(method, url, headers, body); }
-			assertEquals(1, completions);
-			assertEquals(ClipShare.SITE + "/api/recordings/" + GUEST_ID + "/poster", url);
-			assertEquals("POST", method);
-			assertEquals(Map.of("content-type", "application/json", "Origin", ClipShare.SITE), headers);
-			JsonObject request = gson.fromJson(new String(body, UTF_8), JsonObject.class);
-			assertEquals(Set.of("token"), request.keySet());
-			preview.add(request.get("token").getAsString());
-			return new ClipShare.Answer(200, "{\"poster\":\"" + POSTER + "\"}");
-		}, gson);
+		ClipShare guest = new ClipShare(this::respond, gson);
 		// The fake compares the exact compressed bytes and part checksums on the wire.
 		file = framed(HEADER + END, jpeg);
 		ClipShare.Link link = guest.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(false, false), jpeg, percent -> {});
-		assertEquals(1, preview.size());
-		assertTrue(link.url.equals(ClipShare.SITE + "/replay/" + GUEST_ID + "?poster=" + POSTER + "#claim=" + preview.get(0)));
+		assertTrue(link.url.startsWith(ClipShare.SITE + "/r/pAAAAAAAAQACAAAAAAAAAAQ"));
+		var preview = ReplayLink.read(link.url);
+		assertEquals(GUEST_ID, preview.id);
+		assertEquals(43, preview.token.length());
 		assertFalse(link.url.contains(link.ownerKey));
 		assertEquals(ClipShare.contentHash(zipped(HEADER + END)), uploads.get(0).get("content_sha256").getAsString());
-		assertEquals(ClipShare.hex(ClipShare.sha256(preview.get(0).getBytes(UTF_8))),
+		assertEquals(ClipShare.hex(ClipShare.sha256(preview.token.getBytes(UTF_8))),
 			uploads.get(0).getAsJsonObject("target").get("preview_token_hash").getAsString());
 
 		uploads.clear();
@@ -261,7 +246,7 @@ public class ClipShareTest
 		ClipShare.Link watch = share.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(false, true), jpeg, percent -> {});
 		assertEquals(3, completions);
 		assertEquals(ClipShare.PERMANENT, watch.expiresAt);
-		assertEquals(ClipShare.SITE + "/watch/?share=share", watch.url);
+		assertEquals(ClipShare.SITE + "/r/s" + VIEWER, watch.url);
 		assertEquals(ClipShare.contentHash(zipped(HEADER + VOICE + END)), uploads.get(0).get("content_sha256").getAsString());
 		assertArrayEquals(framed(original, new byte[]{1, 2, 3}), local);
 	}
@@ -274,7 +259,7 @@ public class ClipShareTest
 		for (byte[] image : new byte[][]{null, new byte[0], new byte[56 * 1024 - 15]})
 		{
 			ClipShare.Link link = share.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(true, true), image, percent -> {});
-			assertTrue(link.url.startsWith(ClipShare.SITE + "/replay/r#claim="));
+			assertTrue(link.url.startsWith(ClipShare.SITE + "/r/gAAAAAAAAQACAAAAAAAAAAQ"));
 		}
 		assertEquals(3, completions);
 	}
@@ -284,40 +269,24 @@ public class ClipShareTest
 	{
 		assertFalse(share.status().connected);
 		paired = true;
-		assertEquals(ClipShare.SITE + "/watch/?share=share", share.share(file, "Boss", "clip.gz"));
+		assertEquals(ClipShare.SITE + "/r/s" + VIEWER, share.share(file, "Boss", "clip.gz"));
 		paired = false;
-		assertTrue(share.share(file, "Boss", "next.gz").startsWith(ClipShare.SITE + "/replay/r#claim="));
+		assertTrue(share.share(file, "Boss", "next.gz").startsWith(ClipShare.SITE + "/r/gAAAAAAAAQACAAAAAAAAAAQ"));
 		assertEquals(3, checks);
 		assertEquals(3, completions);
 	}
 
 	@Test
-	public void unavailableOrInvalidPosterNeverBreaksACompletedUpload() throws IOException
-	{
-		byte[] jpeg = new byte[56 * 1024 - 16];
-		file = framed(HEADER + END, jpeg);
-		String valid = "{\"poster\":\"" + POSTER + "\"}";
-		ClipShare.Answer[] replies = {null, new ClipShare.Answer(503, valid), new ClipShare.Answer(302, valid),
-			new ClipShare.Answer(200, "[]"), new ClipShare.Answer(200, "{}"), new ClipShare.Answer(200, "invalid"),
-			new ClipShare.Answer(200, " ".repeat(1024) + valid), new ClipShare.Answer(200, valid.replace(POSTER, "bogus")),
-			new ClipShare.Answer(200, valid.replace(POSTER, POSTER + "&key=private"))};
-		List<String> attempts = new ArrayList<>();
-		for (ClipShare.Answer reply : replies)
-		{
-			ClipShare client = new ClipShare((method, url, headers, body) ->
-			{
-				if (!url.equals(ClipShare.SITE + "/api/recordings/r/poster")) { return respond(method, url, headers, body); }
-				attempts.add(url);
-				if (reply == null) { throw new IOException("Connection lost"); }
-				return reply;
-			}, gson);
-			ClipShare.Link link = client.upload(zipped(HEADER + END), "Boss", "clip.e4d", 2,
-				new ClipShare.Parts(false, false), jpeg, percent -> {});
-			assertTrue(link.url.startsWith(ClipShare.SITE + "/replay/r#claim="));
-			assertFalse(link.url.contains(link.ownerKey));
-		}
-		assertEquals(replies.length, attempts.size());
-		assertEquals(replies.length, completions);
+	public void compactGuestLinkKeepsTheSaveKeyOffTheViewingPage() {
+		String link = ReplayLink.guest(RECORDING, VIEWER, false);
+		assertEquals(PREVIEW + "&key=private", ReplayLink.savePage(link, "private"));
+		assertEquals(link, ReplayLink.savePage(link, null));
+		assertNull(ReplayLink.read(link + "#key=private"));
+		assertEquals(WATCH, ReplayLink.savePage(WATCH, "private"));
+		assertEquals("https://example.org", ReplayLink.savePage("https://example.org", "private"));
+		assertNull(ReplayLink.read(link + "?share=second"));
+		assertNull(ReplayLink.read(ClipShare.SITE + "/r/g" + "x".repeat(65)));
+		assertNull(ReplayLink.read(ClipShare.SITE + "/r/s" + "x".repeat(31)));
 	}
 
 	@Test
@@ -347,12 +316,12 @@ public class ClipShareTest
 			}
 			if (url.equals(API + "shares"))
 			{
-				return new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\",\"expires_at\":253402214400}");
+				return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"expires_at\":253402214400}");
 			}
 			return respond(method, url, headers, body);
 		}, gson);
 		ClipShare.Link link = client.upload(file, "Boss", "clip.gz", 12, ignored -> {});
-		assertEquals(ClipShare.SITE + "/watch/?share=share", link.url);
+		assertEquals(ClipShare.SITE + "/r/s" + VIEWER, link.url);
 		assertEquals(ClipShare.PERMANENT, link.expiresAt);
 		assertEquals(2, checks);
 		assertEquals(2, completions);
@@ -401,6 +370,11 @@ public class ClipShareTest
 		}, gson);
 		ClipLinks.Kept guest = kept(PREVIEW);
 		assertEquals(guest, client.checkLink(guest));
+		for (boolean withImage : new boolean[] {false, true}) {
+			var compact = kept(ReplayLink.guest(RECORDING, VIEWER, withImage));
+			assertEquals(compact, client.checkLink(compact));
+			assertNull(client.checkLink(kept(ReplayLink.guest(GUEST_ID, VIEWER, withImage))));
+		}
 		paired = true;
 		ClipLinks.Kept saved = client.checkLink(guest);
 		assertEquals(PREVIEW, saved.url);
@@ -444,6 +418,7 @@ public class ClipShareTest
 			return new ClipShare.Answer(200, "{\"recording_id\":\"" + RECORDING
 				+ "\",\"copy\":{\"url\":\"signed\"},\"expires_at\":253402214400}");
 		}, gson);
+		assertEquals(ReplayLink.share(VIEWER), client.checkLink(kept(ReplayLink.share(VIEWER))).url);
 		ClipLinks.Kept saved = client.checkLink(kept(WATCH));
 		assertEquals(WATCH, saved.url);
 		assertEquals(ClipShare.PERMANENT, saved.expiresAt);
@@ -497,10 +472,10 @@ public class ClipShareTest
 			assertFalse(headers.containsKey("x-device-token"));
 			JsonObject request = gson.fromJson(new String(body, UTF_8), JsonObject.class);
 			assertEquals(Set.of("recording_id", "part", "preview_token"), request.keySet());
-			assertEquals("r", request.get("recording_id").getAsString());
+			assertEquals(GUEST_ID, request.get("recording_id").getAsString());
 			assertEquals("archive", request.get("part").getAsString());
 			assertTrue(guest.preview.equals(request.get("preview_token").getAsString()));
-			return new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"part\":\"archive\",\"expires_in\":60,\"url\":\"" + STORAGE + "\"}");
+			return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"part\":\"archive\",\"expires_in\":60,\"url\":\"" + STORAGE + "\"}");
 		}, gson);
 		assertEquals(STORAGE, host.partyRead(guest));
 		assertEquals(0, checks);
@@ -513,14 +488,14 @@ public class ClipShareTest
 	@Test
 	public void partyGrantMustMatchTheRequestedArchiveAndHaveAShortExpiry()
 	{
-		ClipShare.Guest guest = new ClipShare.Guest("r", "preview", "owner");
+		ClipShare.Guest guest = new ClipShare.Guest(GUEST_ID, "preview", "owner");
 		for (String fields : List.of(
 			"\"recording_id\":\"other\",\"part\":\"archive\",\"expires_in\":60",
-			"\"recording_id\":\"r\",\"part\":\"other\",\"expires_in\":60",
-			"\"recording_id\":\"r\",\"part\":\"archive\",\"expires_in\":61",
-			"\"recording_id\":\"r\",\"part\":\"archive\",\"expires_in\":0",
-			"\"recording_id\":\"r\",\"part\":\"archive\",\"expires_in\":-1",
-			"\"recording_id\":\"r\",\"part\":\"archive\""))
+			"\"recording_id\":\"" + GUEST_ID + "\",\"part\":\"other\",\"expires_in\":60",
+			"\"recording_id\":\"" + GUEST_ID + "\",\"part\":\"archive\",\"expires_in\":61",
+			"\"recording_id\":\"" + GUEST_ID + "\",\"part\":\"archive\",\"expires_in\":0",
+			"\"recording_id\":\"" + GUEST_ID + "\",\"part\":\"archive\",\"expires_in\":-1",
+			"\"recording_id\":\"" + GUEST_ID + "\",\"part\":\"archive\""))
 		{
 			ClipShare client = new ClipShare((method, url, headers, body) ->
 				new ClipShare.Answer(200, "{\"url\":\"" + STORAGE + "\"," + fields + "}"), gson);
@@ -556,7 +531,7 @@ public class ClipShareTest
 			if (++completions == 1) { throw new IOException("Connection lost"); }
 			return new ClipShare.Answer(404, "{\"error\":\"upload_not_found\"}");
 		}, gson);
-		assertTrue(client.share(file, "Boss", "clip.gz").startsWith(ClipShare.SITE + "/replay/r#claim="));
+		assertTrue(client.share(file, "Boss", "clip.gz").startsWith(ClipShare.SITE + "/r/gAAAAAAAAQACAAAAAAAAAAQ"));
 		assertEquals(2, completions);
 		assertThrows(IOException.class, () -> client.share(file, "Boss", "clip.gz"));
 		assertEquals(3, completions);
@@ -654,9 +629,9 @@ public class ClipShareTest
 	public void refusesToSendAudioIfTheServiceDoesNotConfirmVoice() throws IOException
 	{
 		for (ClipShare.Answer refusal : List.of(new ClipShare.Answer(400, "{\"error\":\"media_invalid_request\"}"),
-			new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\",\"voice_included\":\"true\"}"),
-			new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\",\"voice_included\":false}"),
-			new ClipShare.Answer(200, "{\"recording_id\":\"r\",\"generation\":\"g\",\"token\":\"share\"}")))
+			new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"voice_included\":\"true\"}"),
+			new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"voice_included\":false}"),
+			new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\"}")))
 		{
 			List<String> calls = new ArrayList<>();
 			ClipShare older = new ClipShare((method, url, headers, body) ->

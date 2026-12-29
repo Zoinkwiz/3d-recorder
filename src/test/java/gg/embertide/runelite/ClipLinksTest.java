@@ -11,7 +11,7 @@ import org.junit.Test;
 
 public class ClipLinksTest
 {
-	private static final String URL = "https://embertide.gg/replay/example#claim=preview";
+	private static final String URL = ClipShare.SITE + "/replay/00000000-0000-4000-8000-000000000001#claim=" + "v".repeat(43);
 	private final Gson gson = new Gson();
 	private final ClipLinks links = new ClipLinks();
 
