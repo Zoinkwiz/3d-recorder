@@ -3,7 +3,6 @@ package gg.embertide.runelite;
 import com.google.gson.Gson;
 import gg.embertide.runelite.viewer.PartyClip;
 import java.io.*;
-import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 import net.runelite.client.util.Filepath;
@@ -14,13 +13,12 @@ class PartyMedia {
 	private static final Pattern ARCHIVE=Pattern.compile("/embertide-studio/rec/(" + UUID + ")/" + UUID + "\\.mccr\\.gz");
 	private final Gson gson;
 	private final ClipShare guest;
-	private final OkHttpClient downloads;
+	private final ClipHttp http;
 
-	PartyMedia(Gson gson, ClipShare guest, OkHttpClient client){
+	PartyMedia(Gson gson, ClipShare guest, ClipHttp http){
 		this.gson=gson;
 		this.guest=guest;
-		this.downloads=client.newBuilder().followRedirects(false).followSslRedirects(false)
-			.cookieJar(CookieJar.NO_COOKIES).cache(null).callTimeout(45,TimeUnit.SECONDS).build();
+		this.http=http;
 	}
 
 	static final class Upload {
@@ -77,7 +75,7 @@ class PartyMedia {
 		if(size > PartyClip.MAX_BYTES) throw new IOException("Clip exceeds 32 MiB.");
 		Request request=new Request.Builder().url(archive(fields[2])).header("Accept-Encoding","identity")
 			.cacheControl(new CacheControl.Builder().noStore().build()).build();
-		try (Response response=downloads.newCall(request).execute()){
+		try (Response response=http.download(request)){
 			ResponseBody body=response.body();
 			if(response.code()!=200 || body == null || (body.contentLength()>=0 && body.contentLength() != size)){
 				throw new IOException("Clip unavailable.");

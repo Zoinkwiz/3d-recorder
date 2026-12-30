@@ -34,7 +34,6 @@ import net.runelite.client.ui.*;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.*;
 import net.runelite.http.api.loottracker.LootRecordType;
-import okhttp3.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.StandardCopyOption.*;
 
@@ -107,7 +106,7 @@ public class EmbertidePlugin extends Plugin {
 	private final ClipChat clipChat=new ClipChat();
 	@Inject private KeyManager keyManager;
 	@Inject private OverlayManager overlayManager;
-	@Inject private OkHttpClient okHttpClient;
+	@Inject private ClipHttp http;
 	private volatile ClipShare clipShare;
 	private final ClipLinks links=new ClipLinks();
 	private String removingLocal;
@@ -190,7 +189,7 @@ public class EmbertidePlugin extends Plugin {
 
 	@Override
 	protected void startUp(){
-		webhooks=new ClipWebhooks(okHttpClient);
+		webhooks=new ClipWebhooks(http.webhooks());
 		enabled=true;
 		clipAssembler=Executors.newSingleThreadExecutor(daemon("clip assembly"));
 		network=Executors.newSingleThreadScheduledExecutor(daemon("uploads"));
@@ -201,7 +200,7 @@ public class EmbertidePlugin extends Plugin {
 		viewer.onDelete(this::deleteRecording);
 		eventBus.register(viewer);
 		partyWorker=Executors.newSingleThreadExecutor(daemon("party clips"));
-		partyReplay=new PartyReplay(partyService, viewer, new PartyMedia(gson, new ClipShare(this::send, gson), okHttpClient),
+		partyReplay=new PartyReplay(partyService, viewer, new PartyMedia(gson, new ClipShare(http, gson), http),
 			partyWorker, clientThread::invokeLater, toast::notice, this::clipNotice, System::currentTimeMillis);
 		partySocket.registerMessage(EmbertideReplayMessage.class);
 		keyManager.registerKeyListener(hotkey);
@@ -1137,7 +1136,7 @@ public class EmbertidePlugin extends Plugin {
 					} catch(IOException e){ log.warn("Could not keep this game's Embertide key",e); }
 				}
 			};
-			clipShare=share=new ClipShare(this::send, gson, devices);
+			clipShare=share=new ClipShare(http, gson, devices);
 		}
 		return share;
 	}
@@ -1331,19 +1330,6 @@ public class EmbertidePlugin extends Plugin {
 			draft.moveTo(kept, REPLACE_EXISTING, ATOMIC_MOVE);
 		} catch(IOException | RuntimeException e){
 			log.warn("Could not keep the clip links",e);
-		}
-	}
-
-	private ClipShare.Answer send(String method, String url, Map<String, String> headers, byte[] body) throws IOException {
-		var request = new Request.Builder().url(url).headers(Headers.of(headers))
-			.method(method, body == null ? null : RequestBody.create(null, body));
-		var direct=okHttpClient.newBuilder().cache(null).followRedirects(false).followSslRedirects(false).build();
-		Call call=direct.newCall(request.build());
-		if ("HEAD".equals(method)) call.timeout().timeout(4, TimeUnit.SECONDS);
-		try (Response response=call.execute()){
-			var answer = response.body();
-			return new ClipShare.Answer(response.code(), "HEAD".equals(method)
-				? response.header("X-Clip-Preview") : answer == null ? "" : answer.string());
 		}
 	}
 

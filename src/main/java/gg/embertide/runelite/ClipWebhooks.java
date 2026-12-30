@@ -2,13 +2,10 @@ package gg.embertide.runelite;
 
 import com.google.gson.JsonObject;
 import java.io.IOException;
-import java.net.*;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.function.Consumer;
 import okhttp3.*;
-import okhttp3.Authenticator;
-import okhttp3.EventListener;
 import okio.BufferedSink;
 
 final class ClipWebhooks {
@@ -38,21 +35,7 @@ final class ClipWebhooks {
 	private final Map<Call, Route> running=new IdentityHashMap<>();
 	private final Call.Factory calls;
 
-	ClipWebhooks(OkHttpClient client){ this((Call.Factory) isolated(client)); }
-
 	ClipWebhooks(Call.Factory calls){ this.calls=calls; }
-
-	static OkHttpClient isolated(OkHttpClient client){
-		var builder=client.newBuilder();
-		builder.interceptors().clear();
-		builder.networkInterceptors().clear();
-		return builder.eventListener(EventListener.NONE).dispatcher(new Dispatcher()).connectionPool(new ConnectionPool())
-			.proxy(Proxy.NO_PROXY).authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
-			.cookieJar(CookieJar.NO_COOKIES).cache(null).followRedirects(false).followSslRedirects(false)
-			.retryOnConnectionFailure(false).callTimeout(10,TimeUnit.SECONDS).connectTimeout(5,TimeUnit.SECONDS)
-			.readTimeout(5,TimeUnit.SECONDS).writeTimeout(5,TimeUnit.SECONDS)
-			.dns(host -> publicAddresses(Dns.SYSTEM.lookup(host))).build();
-	}
 
 	synchronized boolean add(String url, Set<String> reasons){
 		if(endpoints.size() >= LIMIT || reasons == null || reasons.isEmpty()
@@ -169,37 +152,23 @@ final class ClipWebhooks {
 		}
 	}
 
+	// Check the literal authority before OkHttp can normalize escapes, slashes or empty credentials.
+	private static final Pattern HTTPS=Pattern.compile("(?i)https://([a-z0-9.-]{1,253})(?::443)?(?=[/?]|\\z)");
+	private static final Pattern INVALID=Pattern.compile("[\\p{Cc}\\p{Z}#\\\\<>\"{}|^`]|%(?![0-9a-fA-F]{2})");
+
 	private static HttpUrl endpoint(String url){
-		if(url == null || url.length()>2048) return null;
-		URI uri;
-		try { uri=URI.create(url); } catch(IllegalArgumentException e){ return null; }
-		if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getRawUserInfo() != null
-			|| uri.getRawFragment() != null || (uri.getPort()!=-1 && uri.getPort()!=443)) return null;
+		if(url==null || url.length()>2048 || INVALID.matcher(url).find()) return null;
+		var authority=HTTPS.matcher(url);
+		if(!authority.lookingAt()) return null;
 		var parsed=HttpUrl.parse(url);
-		if(parsed == null || !parsed.host().equalsIgnoreCase(uri.getHost())) return null;
+		if(parsed==null || !parsed.isHttps() || parsed.port()!=443
+			|| !parsed.host().equalsIgnoreCase(authority.group(1))) return null;
 		String host=parsed.host();
-		if(host.length()>253 || !host.matches("[a-z0-9.-]+\\.[a-z][a-z0-9-]*")
+		if(!host.matches(".*\\.[a-z][a-z0-9-]*")
 			|| host.matches(".*\\.(?:localhost|localdomain|local|internal|lan|home|arpa|onion)")) return null;
-		return parsed;
-	}
-
-	static List<InetAddress> publicAddresses(List<InetAddress> addresses) throws UnknownHostException {
-		if(addresses.isEmpty()) throw new UnknownHostException();
-		for(var address : addresses){
-			var bytes=address.getAddress();
-			int first=bytes[0] & 255, second=bytes[1] & 255, third=bytes[2] & 255;
-			if(bytes.length==4){
-				if(address.isSiteLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
-					|| first==0 || first>=224 || (first==100 && second>=64 && second<128)
-					|| (first==192 && ((second==0 && (third==0 || third==2)) || (second==88 && third==99)))
-					|| (first==198 && (second==18 || second==19 || (second==51 && third==100)))
-					|| (first==203 && second==0 && third==113)) throw new UnknownHostException();
-			}
-
-			else if(first<0x20 || first>0x3f || (first==0x20 && second==2)
-				|| (first==0x20 && second==1 && (third<2 || (third==0xd && (bytes[3] & 255)==0xb8)))
-				|| (first==0x3f && second==0xff && third<16)) throw new UnknownHostException();
+		for(String label : host.split("\\.")){
+			if(label.isEmpty() || label.length()>63 || label.startsWith("-") || label.endsWith("-")) return null;
 		}
-		return addresses;
+		return parsed;
 	}
 }

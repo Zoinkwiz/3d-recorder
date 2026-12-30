@@ -186,11 +186,12 @@ public class ClipDeliveryTest
 	@Test
 	public void httpReadsTheHeadHeaderAndPreservesUploadContentType() throws Exception
 	{
-		set("okHttpClient", new OkHttpClient.Builder().addInterceptor(chain -> {
+		var http = new ClipHttp(new OkHttpClient.Builder().addInterceptor(chain -> {
 			Request request = chain.request();
 			if (request.method().equals("HEAD"))
 			{
 				assertNull(request.body());
+				assertEquals(TimeUnit.SECONDS.toNanos(4), chain.call().timeout().timeoutNanos());
 				assertNull(request.header("Authorization"));
 				assertNull(request.header("Cookie"));
 			}
@@ -204,11 +205,9 @@ public class ClipDeliveryTest
 				.code(200).message("OK").header("X-Clip-Preview", "ready")
 				.body(ResponseBody.create(null, "{}")).build();
 		}).build());
-		var send = EmbertidePlugin.class.getDeclaredMethod("send", String.class, String.class, Map.class, byte[].class);
-		send.setAccessible(true);
-		var probe = (ClipShare.Answer) send.invoke(plugin, "HEAD", ClipShare.SITE + "/embed/r/s" + TOKEN, Map.of(), null);
+		var probe = http.send("HEAD", ClipShare.SITE + "/embed/r/s" + TOKEN, Map.of(), null);
 		assertEquals("ready", probe.body);
-		var post = (ClipShare.Answer) send.invoke(plugin, "POST", ClipShare.SITE + "/api/recordings/" + ID + "/poster",
+		var post = http.send("POST", ClipShare.SITE + "/api/recordings/" + ID + "/poster",
 			Map.of("content-type", "application/json"), new byte[2]);
 		assertEquals("{}", post.body);
 	}

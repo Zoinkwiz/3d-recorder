@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import javax.swing.JButton;
@@ -157,13 +158,14 @@ public class PartyReplayTest
 		when(file.openInputStream()).thenAnswer(c -> new ByteArrayInputStream(bytes.toByteArray()));
 		OkHttpClient http = new OkHttpClient.Builder().addInterceptor(chain -> {
 			downloads++;
+			assertEquals(TimeUnit.SECONDS.toNanos(45), chain.call().timeout().timeoutNanos());
 			assertTrue(URL.equals(chain.request().url().toString()));
 			byte[] copy = archive.clone();
 			if (corrupt) copy[copy.length - 1] ^= 1;
 			return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("OK")
 				.code(200).body(ResponseBody.create(null, copy)).build();
 		}).build();
-		media = new PartyMedia(wire, new ClipShare(this::api, wire), http);
+		media = new PartyMedia(wire, new ClipShare(this::api, wire), new ClipHttp(http));
 		host = new Peer(1, Runnable::run);
 		guest = new Peer(2, Runnable::run);
 	}
