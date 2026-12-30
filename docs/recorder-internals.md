@@ -13,7 +13,7 @@ the local player's kill counter changing. Counting once per open window would
 multiply the same kill.
 
 `ClipBuffers` uses one rolling history for short and long saves. The first
-event names the clip and chooses webhook routes. Later events can extend
+event names the clip. Later events can extend
 the tail, except credited PvP kills, which have independent windows.
 Use the clip marker when seeking to the event. Hops and overlapping events
 can extend the wall-clock length.
@@ -134,7 +134,7 @@ Test hardware latency separately.
 `ClipShare` discovers optional content locally. Filter a fresh copy before
 hashing it. An unattended upload omits voice, and a remembered interface choice
 does not grant voice permission. A returned watch link can reach anyone with
-the URL. Keep raw file access, link publication and webhook delivery separate.
+the URL. Keep raw file access and link publication separate.
 Party replay has its own restricted row set. Check both sender and reader
 when adding a new row type.
 

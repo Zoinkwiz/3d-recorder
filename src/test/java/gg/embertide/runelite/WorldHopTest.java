@@ -911,17 +911,9 @@ public class WorldHopTest
 	}
 
 	@Test
-	public void approvedUploadRepliesAndSendsOnlyToMatchingHooksEvenIfClipboardIsBusy() throws Exception
+	public void approvedUploadRepliesEvenIfClipboardIsBusy() throws Exception
 	{
 		EventBus bus = requestBus();
-		List<okhttp3.Request> sent = new ArrayList<>();
-		ClipWebhooks routes = new ClipWebhooks(request -> {
-			sent.add(request);
-			throw new IllegalStateException("webhook unavailable");
-		});
-		assertTrue(routes.add("https://hooks.example.org/manual", java.util.Set.of("clip_key")));
-		assertTrue(routes.add("https://hooks.example.org/plugins", java.util.Set.of("plugin")));
-		set("webhooks", routes);
 		set("network", executor);
 		plugin.clipboard = url -> { throw new IllegalStateException("clipboard busy"); };
 		when(config.clipShareEvery()).thenReturn(true);
@@ -931,11 +923,10 @@ public class WorldHopTest
 		when(folder.openOutputStream()).thenReturn(new ByteArrayOutputStream());
 		List<String> uploadSteps = new ArrayList<>();
 		fakeGuestUploads(uploadSteps, new ArrayList<>());
-		bus.post(new PluginMessage("3d-recorder", "clip", Map.of("requestId", "pb", "webhook", "https://other.example.org")));
+		bus.post(new PluginMessage("3d-recorder", "clip", Map.of("requestId", "pb")));
 		tick(2);
 		tick(6);
 		assertEquals("saved", replies.get(0).get("status"));
-		assertTrue(sent.isEmpty());
 		assertTrue(uploadSteps.isEmpty());
 		assertEquals(ClipLinks.Kind.ASKING, plugin.linkState("clip.e4d").kind);
 		plugin.answerLink("clip.e4d", "Plugin clip", false, false, false);
@@ -947,11 +938,6 @@ public class WorldHopTest
 		plugin.shareLastClip();
 		assertEquals(ClipLinks.Kind.READY, plugin.linkState("clip.e4d").kind);
 		assertEquals(1, java.util.Collections.frequency(uploadSteps, "PUT"));
-		assertEquals(1, sent.size());
-		assertEquals("/plugins", sent.get(0).url().encodedPath());
-		okio.Buffer body = new okio.Buffer();
-		sent.get(0).body().writeTo(body);
-		assertEquals(Map.of("content", replies.get(1).get("url")), gson.fromJson(body.readUtf8(), Map.class));
 		assertEquals(2, replies.size());
 	}
 

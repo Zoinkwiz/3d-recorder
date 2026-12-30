@@ -480,22 +480,6 @@ public class ClipPanelTest
 	}
 
 	@Test
-	public void webhookListHidesTheSecretAndLetsYouStopSharing() throws Exception
-	{
-		ClipWebhooks routes = new ClipWebhooks(request -> { throw new AssertionError("Unexpected network call"); });
-		routes.add("https://hooks.example.org/hidden-path?key=hidden-query", java.util.Set.of("plugin", "death"));
-		SwingUtilities.invokeAndWait(() -> {
-			WebhookPanel panel = new WebhookPanel(routes);
-			assertNotNull(find(panel, JLabel.class, "hooks.example.org"));
-			assertNotNull(find(panel, JLabel.class, "Deaths, Other plugins"));
-			assertNull(find(panel, JLabel.class, "hidden-"));
-			press(panel, "Remove");
-			assertNull(routes.plan("plugin"));
-			assertNotNull(find(panel, JLabel.class, "No webhooks enabled"));
-		});
-	}
-
-	@Test
 	public void pinnedLocalRecordingIsFirstOnBothTabsAndCannotBeUploaded() throws Exception
 	{
 		EmbertidePlugin plugin = mock(EmbertidePlugin.class);

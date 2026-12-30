@@ -22,12 +22,7 @@ public class ClipDeliveryTest
 	private final EmbertidePlugin plugin = new EmbertidePlugin();
 	private final ClipLinks links = new ClipLinks();
 	private final List<String> copied = new ArrayList<>();
-	private final List<Request> posted = new ArrayList<>();
 	private final Queue<Runnable> scheduled = new ArrayDeque<>();
-	private final ClipWebhooks hooks = new ClipWebhooks(request -> {
-		posted.add(request);
-		return mock(Call.class);
-	});
 	private long now;
 
 	private void set(String name, Object value) throws Exception
@@ -49,17 +44,12 @@ public class ClipDeliveryTest
 		set("config", mock(EmbertideConfig.class));
 		set("links", links);
 		set("network", worker);
-		set("webhooks", hooks);
-		assertTrue(hooks.add("https://hooks.example.org/clip", Set.of("kill")));
 		plugin.clipboard = copied::add;
 		plugin.nanos = () -> now;
 	}
 
 	private void start(String name, String url, ClipShare share) throws Exception
 	{
-		var saved = new EmbertidePlugin.SavedFile(name, 10, "Boss");
-		saved.delivery = hooks.plan(name.equals("dink") ? "dink" : "kill");
-		set("savedClips", List.of(saved));
 		var kept = new ClipLinks.Kept(name, "Boss", 10, url, ClipShare.PERMANENT, ID, "never-send-this");
 		set("latestUpload", name);
 		links.preparing(kept);
@@ -81,13 +71,12 @@ public class ClipDeliveryTest
 	}
 
 	@Test
-	public void theFirstCopyAndWebhookWaitForAPlayableMovie() throws Exception
+	public void theFirstCopyWaitsForAPlayableMovie() throws Exception
 	{
 		start("file", WATCH, states("pending", "error", "pending", "ready"));
 		for (int i = 0; i < 3; i++)
 		{
 			assertTrue(copied.isEmpty());
-			assertTrue(posted.isEmpty());
 			var state = plugin.linkState("file");
 			assertEquals(ClipLinks.Kind.PREPARING, state.kind);
 			assertTrue(state.pending());
@@ -97,18 +86,13 @@ public class ClipDeliveryTest
 			scheduled.remove().run();
 		}
 		assertEquals(List.of(WATCH), copied);
-		assertEquals(1, posted.size());
 		assertEquals(ClipLinks.Kind.READY, plugin.linkState("file").kind);
 		assertTrue(scheduled.isEmpty());
 	}
 
 	@Test
-	public void dinkVideoWaitsForCompactGuestAndRoutesOnceAcrossOverlaps() throws Exception
+	public void dinkVideoWaitsForCompactGuestPreview() throws Exception
 	{
-		assertTrue(hooks.add("https://hooks.example.org/dink", Set.of("dink", "death")));
-		assertEquals(1, hooks.destinations(hooks.plan("death", true)));
-		assertEquals(2, hooks.destinations(hooks.plan("kill", true)));
-		assertEquals(1, hooks.destinations(hooks.plan("dink")));
 		var url = ReplayLink.guest(ID, TOKEN, true);
 		start("dink", url, new ClipShare((method, endpoint, headers, body) -> {
 			assertEquals("HEAD", method);
@@ -116,7 +100,6 @@ public class ClipDeliveryTest
 			return new ClipShare.Answer(200, "ready");
 		}, new Gson()));
 		assertEquals(List.of(url), copied);
-		assertEquals(1, posted.size());
 	}
 
 	@Test
@@ -131,7 +114,6 @@ public class ClipDeliveryTest
 			return new ClipShare.Answer(200, "ready");
 		}, new Gson()));
 		assertEquals(List.of(url), copied);
-		assertEquals(1, posted.size());
 	}
 
 	@Test
@@ -142,7 +124,6 @@ public class ClipDeliveryTest
 		scheduled.remove().run();
 		start("failed", WATCH, states("still"));
 		assertTrue(copied.isEmpty());
-		assertTrue(posted.isEmpty());
 		assertTrue(scheduled.isEmpty());
 		for (String name : List.of("timeout", "failed")) assertEquals(WATCH, plugin.linkState(name).url);
 	}
@@ -153,15 +134,13 @@ public class ClipDeliveryTest
 		start("optout", WATCH, null);
 		start("disabled", WATCH, new ClipShare((method, url, headers, body) -> new ClipShare.Answer(404, "off"), new Gson()));
 		assertEquals(List.of(WATCH, WATCH), copied);
-		assertEquals(2, posted.size());
 		assertTrue(scheduled.isEmpty());
 	}
 
 	@Test
-	public void oldSiteWithoutEitherEndpointStillPostsANewReplay() throws Exception
+	public void oldSiteWithoutEitherEndpointStillCopiesANewReplay() throws Exception
 	{
 		var paths = new ArrayList<String>();
-		assertTrue(hooks.add("https://hooks.example.org/dink", Set.of("dink")));
 		start("dink", WATCH, new ClipShare((method, url, headers, body) -> {
 			assertEquals("HEAD", method);
 			paths.add(url.substring(ClipShare.SITE.length()));
@@ -169,7 +148,6 @@ public class ClipDeliveryTest
 		}, new Gson()));
 		assertEquals(List.of("/embed/r/s" + TOKEN, "/embed/status"), paths);
 		assertEquals(List.of(WATCH), copied);
-		assertEquals(1, posted.size());
 	}
 
 	@Test
@@ -179,7 +157,6 @@ public class ClipDeliveryTest
 		start("missing", WATCH, new ClipShare((method, url, headers, body) ->
 			url.endsWith("/embed/status") ? new ClipShare.Answer(200, "on") : new ClipShare.Answer(404, null), new Gson()));
 		assertTrue(copied.isEmpty());
-		assertTrue(posted.isEmpty());
 		assertTrue(scheduled.isEmpty());
 	}
 
@@ -232,7 +209,6 @@ public class ClipDeliveryTest
 		links.endUploads();
 		assertEquals(ClipLinks.Kind.NONE, plugin.linkState("waiting").kind);
 		scheduled.remove().run();
-		assertTrue(posted.isEmpty());
 		assertTrue(copied.isEmpty());
 	}
 }

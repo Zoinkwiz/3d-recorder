@@ -214,7 +214,7 @@ public interface EmbertideConfig extends Config {
 	default boolean clipPvpKills(){ return false; }
 
 	@ConfigItem(keyName="clipDink", name="Clip Dink notifications", position=7, section=CLIPS,
-		description="Send separate replay links via Webhooks.",
+		description="Save clips for supported gameplay notifications from Dink.",
 		warning="Plugins can imitate Dink. Upload every clip applies. Use Always ask before uploading to review.")
 	default boolean clipDink() { return false; }
 

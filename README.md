@@ -3,8 +3,7 @@
 Record your gameplay as a 3D replay and [watch it in RuneLite](#watch-in-runelite).
 Move the camera freely, [save clips](#how-to-make-a-clip) and
 [watch together with your RuneLite party](#watch-with-your-runelite-party).
-You can also [review game sounds and voice](#game-sounds-and-microphone) in RuneLite
-and [send watch links to webhooks](#send-watch-links-to-webhooks).
+You can also [review game sounds and voice](#game-sounds-and-microphone) in RuneLite.
 
 You can record and watch replays in RuneLite without an Embertide account
 or any additional software.
@@ -145,8 +144,7 @@ files you saved previously.
 To hear your microphone on the website, press **Upload** on a saved clip
 and tick **Include microphone audio**. The box appears only on clips with
 a microphone track and starts unchecked every time. Anyone with the link
-can hear the audio, including people who get the link from a webhook or
-another plugin. Get permission before sharing other people's voices.
+can hear the audio. Get permission before sharing other people's voices.
 
 The choice applies to that upload only. **Remember choice** saves only
 your interface setting. Automatic uploads without confirmation and
@@ -413,27 +411,22 @@ always press **Save clip**.
 
 The title is **PvP kill**. The trigger uses neither chat nor the opponent's
 name. The usual recording settings and upload choices apply, including
-**Upload every clip**. Select **PvP kills** separately for each webhook
-that should receive these links.
+**Upload every clip**.
 
 ### Clips from Dink
 
 1. Configure the gameplay notifications you want in Dink. In the recorder,
    turn on **Always clip → Clip Dink notifications**. The recorder listens
    for Dink events while you are logged in. No relay or file access is needed.
-2. To post a separate replay in Discord, choose **Record → Webhooks… → Add
-   webhook…**, enter the destination and select **Dink events**. You can use
-   the same channel as Dink. Enable sharing for this RuneLite session.
-3. Upload the saved clip, or use **Upload every clip**. **Always ask before
-   uploading** still waits for approval. The replay is a separate message
-   with the watch link. Dink retains control of its own message.
+2. Upload the saved clip, or use **Upload every clip**. **Always ask before
+   uploading** still waits for approval. Use **Copy link** to share the
+   replay yourself. Dink retains control of its own message.
 
 Loot, levels, deaths, pets, kills, achievements, quests, clues, Slayer,
 speedruns, League milestones and other gameplay events are supported.
 The recorder ignores Dink's text, chat, login, bank, trade and external
 plugin notifications. Other plugins can imitate Dink events. A ten-second
-cooldown groups bursts. When an event joins a clip already being saved,
-Dink destinations also receive that link, once per matching destination.
+cooldown groups bursts. An event can extend a clip already being saved.
 
 ### Clips from other plugins
 
@@ -620,45 +613,6 @@ microphone audio. Add `--positions` to include movement.
 ```sh
 python3 examples/read_clip.py "clip.e4d" > timeline.jsonl
 ```
-
-### Send watch links to webhooks
-
-1. On the **Record** tab, choose **Webhooks… → Add webhook…**.
-2. Enter a public HTTPS webhook URL, select the triggers it should receive
-   and choose **Enable sharing**. For example, send boss kills to one
-   destination and clips requested by plugins to another. You can set up
-   four destinations. Overlapping triggers use the first one plus any Dink event.
-3. Upload a new matching clip. To do this automatically, turn on **Upload
-   every clip**. **Always ask before uploading** still waits for your
-   approval. By itself, adding a webhook never starts an upload.
-
-For a clan Discord channel, each player who wants to share their own deaths
-can enable **Your deaths** in **Always clip** and select only **Deaths** for
-that webhook. Keep **Always ask before uploading** on to review each upload.
-A webhook routes the links from your uploads. It does not start recordings
-for other players or limit which clips **Upload every clip** uploads.
-
-The plugin copies the same `https://embertide.gg/r/<code>` watch link it
-sends to Discord. The code grants viewing access. The save key stays on
-the original computer. Earlier watch links keep their original expiry.
-
-Each matching webhook receives one JSON POST containing
-`{"content":"<watch link>"}` after the first successful upload. For clips
-with video previews, the plugin waits until Embertide can serve the video.
-If the preview fails or takes longer than a minute, the link stays in the
-panel and the plugin skips the webhook. You can still choose **Copy link**
-to share it yourself. Copying a link, sharing with your party or opening
-an older recording never sends another webhook.
-
-Only use destinations you trust. The destination receives your IP address
-and the link. Anyone with the link can watch, hear any microphone audio
-you included and pass it on. The webhook receives no file, owner key or
-account details. Other plugins cannot supply a webhook URL through a clip
-request.
-
-Choose **Remove** to stop sending to a destination, including for clips
-waiting to upload. Webhook URLs stay in memory for this RuneLite session.
-Disabling the plugin or closing RuneLite clears them.
 
 ## Privacy
 

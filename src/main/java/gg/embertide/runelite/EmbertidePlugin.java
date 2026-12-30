@@ -61,7 +61,6 @@ public class EmbertidePlugin extends Plugin {
 			path=file;
 			return this;
 		}
-		transient volatile ClipWebhooks.Delivery delivery;
 
 		SavedFile(String name, double seconds, String title){ this(name,seconds,title,false); }
 
@@ -120,7 +119,6 @@ public class EmbertidePlugin extends Plugin {
 	private final MicrophoneChoice microphoneChoice=new MicrophoneChoice();
 	private final MicrophoneCheck microphoneCheck=new MicrophoneCheck();
 	private Object pendingCheck;
-	private volatile ClipWebhooks webhooks;
 	Consumer<String> clipboard=url -> Toolkit.getDefaultToolkit().getSystemClipboard()
 		.setContents(new java.awt.datatransfer.StringSelection(url), null);
 
@@ -190,7 +188,6 @@ public class EmbertidePlugin extends Plugin {
 
 	@Override
 	protected void startUp(){
-		webhooks=new ClipWebhooks(http.webhooks());
 		enabled=true;
 		clipAssembler=Executors.newSingleThreadExecutor(daemon("clip assembly"));
 		network=Executors.newSingleThreadScheduledExecutor(daemon("uploads"));
@@ -660,12 +657,7 @@ public class EmbertidePlugin extends Plugin {
 		links.endUploads();
 		stopMicrophone();
 		clipResults.clear();
-		var routes=webhooks;
-		webhooks=null;
-		if(routes != null) routes.clear();
 	}
-
-	ClipWebhooks webhooks(){ return webhooks; }
 
 	private synchronized void prepareFolder(){
 		if(preparingFolder || folder != null) return;
@@ -932,8 +924,6 @@ public class EmbertidePlugin extends Plugin {
 		String name=fileName(file,title);
 		var savedClip=new SavedFile(name, finished.seconds, title, finished.microphone);
 		if(file instanceof MccrFileRecorder) savedClip.at(((MccrFileRecorder) file).path());
-		var routes=webhooks;
-		if (routes != null) savedClip.delivery = routes.plan(trigger.reason, trigger.includesDink);
 		savedClips.add(savedClip);
 		Filepath path=file.state() == Recorder.State.COMPLETE ? savedClip.path : null;
 		clipResults.saved(trigger,name,finished.id,path);
@@ -1121,22 +1111,7 @@ public class EmbertidePlugin extends Plugin {
 		clipResults.uploaded(name,link);
 		if ("ready".equals(state) || "off".equals(state)) {
 			if (name.equals(latestUpload)) copyLink(link.url, kept.title);
-			notifyWebhooks(name, link.url);
 		} else if (name.equals(latestUpload)) toast.notice(help("previewDelay"));
-	}
-
-	private void notifyWebhooks(String name, String url){
-		var routes=webhooks;
-		if(!enabled || routes == null) return;
-		for(var clip : savedClips){
-			if(!clip.name.equals(name)) continue;
-			var delivery=clip.delivery;
-			clip.delivery=null;
-			routes.send(delivery, url, ok -> {
-				if(!ok && routes == webhooks) toast.notice("Clip uploaded. Webhook failed.");
-			});
-			return;
-		}
 	}
 
 	private synchronized ClipShare share(Filepath from){

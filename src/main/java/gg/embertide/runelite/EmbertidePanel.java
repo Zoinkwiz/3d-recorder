@@ -39,7 +39,6 @@ public final class EmbertidePanel extends PluginPanel {
 	private String confirming;
 	private PartyReplay.Audience confirmed;
 	private final JLabel accountText=new JLabel();
-	private final JLabel webhookStatus=new JLabel();
 	private final JButton accountAction;
 	private String accountShown="";
 	private String deleting, expanded;
@@ -145,11 +144,6 @@ public final class EmbertidePanel extends PluginPanel {
 			if(accountShown.startsWith("connected")){ plugin.disconnectAccount(); } else if(accountShown.startsWith("guest") && agreesToConnect()){ plugin.connectAccount(); }
 		});
 		foot.add(ends(accountText,accountAction));
-		foot.add(ends(webhookStatus, link("Webhooks…", () -> {
-			WebhookPanel.show(this, plugin.webhooks());
-			drawn="";
-			render();
-		})));
 		record.add(foot,SOUTH);
 
 		var display=transparent(new BorderLayout());
@@ -264,10 +258,6 @@ public final class EmbertidePanel extends PluginPanel {
 		status.setVisible(!state.text.isEmpty());
 		showRecover(plugin.canRecover());
 		drawAccount(state);
-		var routes=plugin.webhooks();
-		int count=routes == null ? 0 : routes.routes().size();
-		webhookStatus.setText(count==0 ? "Off" : count+(count==1 ? " destination" : " destinations"));
-		webhookStatus.setForeground(count==0 ? LIGHT_GRAY_COLOR : BRAND_ORANGE);
 		drawFiles(state);
 	}
 
@@ -638,12 +628,6 @@ public final class EmbertidePanel extends PluginPanel {
 			more.getAccessibleContext().setAccessibleName(more.getToolTipText());
 		}
 		card.add(ends(links(open,primary), more));
-		var routes=plugin.webhooks();
-		int destinations=routes == null ? 0 : routes.destinations(file.delivery);
-		if(destinations>0 && !ready){
-			card.add(words("Uploading sends this link to " + destinations+(destinations==1 ? " webhook." : " webhooks."),
-				BRAND_ORANGE));
-		}
 		if(kind != NONE){
 			var meta=new JLabel(linkWords(state,now));
 			meta.setAlignmentX(LEFT_ALIGNMENT);
