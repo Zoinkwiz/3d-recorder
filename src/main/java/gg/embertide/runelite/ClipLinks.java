@@ -140,8 +140,11 @@ final class ClipLinks {
 		working.put(link.name, new State(Kind.PREPARING, 100, null, 0, null));
 	}
 
-	synchronized void endPreviews() {
+	synchronized void endUploads() {
 		working.values().removeIf(s -> s.kind == Kind.PREPARING);
+		for(String name : new ArrayList<>(working.keySet())){
+			if(working.get(name).kind==Kind.UPLOADING) cancel(name);
+		}
 	}
 
 	synchronized void ready(Kept link){

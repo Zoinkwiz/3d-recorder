@@ -169,7 +169,10 @@ public class ClipWebhooksTest
 		for (String url : List.of("http://example.org", "https://localhost", "https://host.local", "https://a.internal",
 			"https://127.0.0.1", "https://2130706433", "https://[::1]", "https://example.org:123",
 			"https://user:password@example.org", "https://@example.org", HOOK + "#fragment", HOOK + "\n",
-			"https:///example.org", "https://example.org/" + "a".repeat(2048)))
+			"https:///example.org", "https://example.org/" + "a".repeat(2048),
+			"https://example.org:443@other.org", "https://example.org\\@other.org", "https://%65xample.org/hook",
+			"https://bad..example.org", "https://-bad.example.org", "https://bad-.example.org", "https://.example.org",
+			"https://example.org/a b", "https://example.org/%zz", "https://example.org/\t", HOOK + "#"))
 		{
 			assertFalse(url, hooks.add(url, reasons));
 		}
@@ -180,6 +183,14 @@ public class ClipWebhooksTest
 		for (int i = 1; i < ClipWebhooks.LIMIT; i++) assertTrue(hooks.add(HOOK + i, reasons));
 		assertFalse(hooks.add(HOOK + "extra", reasons));
 		assertTrue(calls.isEmpty());
+	}
+
+	@Test
+	public void acceptsExplicitHttpsAndPreservesEncodedWebhookParameters()
+	{
+		assertTrue(hooks.add("HTTPS://Hooks.Example.org:443/post%20here?key=a%23b%40c", Set.of("kill")));
+		hooks.send(hooks.plan("kill"), GUEST, completed::add);
+		assertEquals("https://hooks.example.org/post%20here?key=a%23b%40c", calls.get(0).request().url().toString());
 	}
 
 	@Test
@@ -208,7 +219,7 @@ public class ClipWebhooksTest
 	{
 		OkHttpClient source = new OkHttpClient.Builder().addInterceptor(chain -> { throw new AssertionError(); })
 			.addNetworkInterceptor(chain -> { throw new AssertionError(); }).build();
-		OkHttpClient client = ClipWebhooks.isolated(source);
+		OkHttpClient client = new ClipHttp(source).webhooks();
 		assertTrue(client.interceptors().isEmpty());
 		assertTrue(client.networkInterceptors().isEmpty());
 		assertEquals(1, source.interceptors().size());
@@ -232,14 +243,14 @@ public class ClipWebhooksTest
 	{
 		// Numeric literals only. No resolver or HTTP requests are used in these tests.
 		List<InetAddress> addresses = List.of(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("2606:4700::1111"));
-		assertSame(addresses, ClipWebhooks.publicAddresses(addresses));
-		assertThrows(UnknownHostException.class, () -> ClipWebhooks.publicAddresses(List.of()));
+		assertSame(addresses, ClipHttp.publicAddresses(addresses));
+		assertThrows(UnknownHostException.class, () -> ClipHttp.publicAddresses(List.of()));
 		for (String ip : List.of("0.0.0.0", "127.0.0.1", "10.0.0.1", "169.254.169.254", "192.168.0.1", "172.31.0.1",
 			"100.64.0.1", "198.19.0.1", "192.0.2.1", "224.0.0.1", "240.0.0.1", "::1", "fc00::1", "fe80::1",
 			"::ffff:127.0.0.1", "2001:db8::1", "2002:7f00:1::1", "64:ff9b::1", "ff00::1"))
 		{
 			InetAddress invalid = InetAddress.getByName(ip);
-			assertThrows(ip, UnknownHostException.class, () -> ClipWebhooks.publicAddresses(List.of(addresses.get(0), invalid)));
+			assertThrows(ip, UnknownHostException.class, () -> ClipHttp.publicAddresses(List.of(addresses.get(0), invalid)));
 		}
 	}
 }

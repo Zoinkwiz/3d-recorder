@@ -102,6 +102,34 @@ public class MicrophoneInputsTest
 	}
 
 	@Test
+	public void switchingDuringBackoffOpensTheSelectedDeviceImmediately() throws Exception
+	{
+		TargetDataLine line = mock(TargetDataLine.class);
+		when(line.isOpen()).thenReturn(true);
+		AtomicInteger attempts = new AtomicInteger();
+		Microphone mic = new Microphone(System::nanoTime, new Microphone.Input()
+		{
+			public TargetDataLine line() throws LineUnavailableException
+			{
+				attempts.incrementAndGet();
+				throw new LineUnavailableException();
+			}
+			public Map<String, Microphone.Input> devices() { return Map.of("Desk", () -> line); }
+		}, 300, 30_000);
+		try
+		{
+			mic.enable(true);
+			await(() -> mic.status() == Status.RETRYING);
+			mic.select("Desk");
+			await(mic::listening);
+			verify(line).start();
+			assertEquals(1, attempts.get());
+		}
+		finally { mic.enable(false); }
+		verify(line, timeout(2000)).close();
+	}
+
+	@Test
 	public void quietSamplesKeepTheInputOpenAndMeterUsesSignedRms() throws Exception
 	{
 		TargetDataLine line = mock(TargetDataLine.class);

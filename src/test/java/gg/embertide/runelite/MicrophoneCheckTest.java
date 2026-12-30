@@ -7,7 +7,9 @@ import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
-import javax.sound.sampled.Clip;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import javax.sound.sampled.SourceDataLine;
 import javax.sound.sampled.TargetDataLine;
 import net.runelite.client.util.Filepath;
 import org.junit.Test;
@@ -36,23 +38,32 @@ public class MicrophoneCheckTest
 			Thread.sleep(3);
 			return Microphone.BYTES;
 		});
-		Clip speaker = mock(Clip.class);
+		SourceDataLine speaker = mock(SourceDataLine.class);
 		byte[][] played = new byte[1][];
-		doAnswer(call -> {
+		AtomicInteger written = new AtomicInteger();
+		when(speaker.getBufferSize()).thenReturn(Microphone.BYTES);
+		when(speaker.available()).thenReturn(0, Microphone.BYTES);
+		when(speaker.write(any(), anyInt(), anyInt())).thenAnswer(call -> {
 			assertEquals(Microphone.Status.OFF, mic.status());
 			assertNull(mic.poll());
-			played[0] = call.getArgument(1);
+			played[0] = call.getArgument(0);
+			assertEquals(written.get(), (int) call.getArgument(1));
+			int size = call.getArgument(2);
+			assertTrue(size > 0 && size <= Microphone.BYTES);
 			assertEquals(48, played[0][0]);
 			assertEquals(48, played[0][played[0].length - 1]);
-			return null;
-		}).when(speaker).open(eq(Microphone.FORMAT), any(), eq(0), eq(96_000));
-		when(speaker.getFramePosition()).thenReturn(48_000);
+			int accepted = Math.min(size, 2400);
+			written.addAndGet(accepted);
+			return accepted;
+		});
 		MicrophoneCheck check = new MicrophoneCheck(() -> speaker);
 		check.start(mic);
 		check.start(mic);
 		await(check);
 		verify(line, timeout(2000)).close();
+		verify(speaker).open(Microphone.FORMAT, Microphone.BYTES);
 		verify(speaker).start();
+		assertEquals(96_000, written.get());
 		verify(speaker).close();
 		assertEquals("Mic level OK", check.message());
 		assertNotNull(check.advice());
@@ -98,17 +109,43 @@ public class MicrophoneCheckTest
 			return Microphone.BYTES;
 		});
 		Microphone mic = new Microphone(System::nanoTime, () -> line);
-		Clip speaker = mock(Clip.class);
+		SourceDataLine speaker = mock(SourceDataLine.class);
 		MicrophoneCheck check = new MicrophoneCheck(() -> speaker);
 		check.start(mic);
 		verify(speaker, timeout(2000)).start();
 		check.cancel();
 		await(check);
+		verify(speaker).flush();
 		verify(speaker).close();
 		assertEquals("", check.message());
 		assertNull(check.advice());
 		assertEquals(Microphone.Status.OFF, mic.status());
 		assertNull(mic.poll());
+	}
+
+	@Test
+	public void cancellingWhileTheDeviceOpensDiscardsTheCheck() throws Exception
+	{
+		TargetDataLine line = mock(TargetDataLine.class);
+		CountDownLatch opening = new CountDownLatch(1), proceed = new CountDownLatch(1);
+		doAnswer(call -> {
+			opening.countDown();
+			proceed.await(3, TimeUnit.SECONDS);
+			return null;
+		}).when(line).open(any(), anyInt());
+		Microphone mic = new Microphone(System::nanoTime, () -> line);
+		MicrophoneCheck.Output output = mock(MicrophoneCheck.Output.class);
+		MicrophoneCheck check = new MicrophoneCheck(output);
+		check.start(mic);
+		assertTrue(opening.await(2, TimeUnit.SECONDS));
+		check.cancel();
+		proceed.countDown();
+		await(check);
+		verify(line, timeout(2000)).close();
+		verify(line, never()).start();
+		verifyNoInteractions(output);
+		assertEquals("", check.message());
+		assertEquals(Microphone.Status.OFF, mic.status());
 	}
 
 	@Test
