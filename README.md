@@ -64,8 +64,8 @@ a new file in the same recording. Logging out ends it.
 
 ## Game sounds
 
-**Record game effects** is on by default. The file saves the game's
-sound effect IDs, their timing and your volume settings. Turn the setting
+In the plugin settings, **Record game effects** is on by default. The file
+saves sound effect IDs, timing and volume settings. Turn the setting
 off to leave these out. On the **Watch** tab, tick **Play game effects**
 to hear effects from any clip that contains sound events. Adjust **Game**
 to change the playback volume for this session. **Reset audio** returns
