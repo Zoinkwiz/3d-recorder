@@ -9,7 +9,7 @@ final class ClipLinks {
 	static final String FILE = "clip-links.json";
 	static final int KEPT = 50;
 
-	enum Kind { NONE, CHECKING, ASKING, UPLOADING, READY, EXPIRED, VERIFYING, UNAVAILABLE, FAILED }
+	enum Kind { NONE, CHECKING, ASKING, UPLOADING, PREPARING, READY, EXPIRED, VERIFYING, UNAVAILABLE, FAILED }
 
 	enum Screen { ASK, INCLUDE, OMIT }
 
@@ -29,7 +29,7 @@ final class ClipLinks {
 		}
 
 		boolean pending() {
-			return kind == Kind.VERIFYING || kind == Kind.CHECKING || kind == Kind.ASKING || kind == Kind.UPLOADING;
+			return kind == Kind.VERIFYING || kind == Kind.CHECKING || kind == Kind.ASKING || kind == Kind.UPLOADING || kind == Kind.PREPARING;
 		}
 
 		boolean permanent() { return expiresAt >= ClipShare.PERMANENT; }
@@ -135,6 +135,15 @@ final class ClipLinks {
 		working.put(name, new State(kind, 0, null, 0, reason));
 	}
 
+	synchronized void preparing(Kept link) {
+		ready(link);
+		working.put(link.name, new State(Kind.PREPARING, 100, null, 0, null));
+	}
+
+	synchronized void endPreviews() {
+		working.values().removeIf(s -> s.kind == Kind.PREPARING);
+	}
+
 	synchronized void ready(Kept link) {
 		working.remove(link.name);
 		kept.remove(link.name);
@@ -173,15 +182,9 @@ final class ClipLinks {
 			if (!row.has("seconds") || row.get("seconds").isJsonNull()
 				|| !row.has("expires_at") || row.get("expires_at").isJsonNull()) { continue; }
 			try {
+				if (!row.has("title") || row.get("title").isJsonNull()) row.add("title", row.get("name"));
 				Kept link = gson.fromJson(row, Kept.class);
 				if (link.name == null || link.url == null || !link.url.startsWith("https://") || !Double.isFinite(link.seconds)) { continue; }
-				if (link.title == null) {
-					var titled = new Kept(link.name, link.name, link.seconds, link.url, link.expiresAt,
-						link.recordingId, link.ownerKey, link.hasMicrophone, link.voiceIncluded);
-					titled.subfolder = link.subfolder;
-					titled.hidden = link.hidden;
-					link = titled;
-				}
 				ready(link);
 			} catch (RuntimeException e) { /* Left out. */ }
 		}

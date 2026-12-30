@@ -1,14 +1,25 @@
 package gg.embertide.runelite;
 
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 final class PluginClipRequests {
 	private static final long COOLDOWN = TimeUnit.SECONDS.toNanos(10);
-	private long last = Long.MIN_VALUE;
+	private long last = Long.MIN_VALUE, lastDink = Long.MIN_VALUE;
+
+	private static final ResourceBundle DINK = ResourceBundle.getBundle(
+		"gg.embertide.runelite.dink", Locale.ROOT);
+
+	synchronized ClipTriggers.Trigger dink(String event, long now) {
+		if (event == null || !DINK.containsKey(event) || !ready(lastDink, now)) return null;
+		lastDink = now;
+		return new ClipTriggers.Trigger(ClipTriggers.DINK, DINK.getString(event));
+	}
+
+	private boolean ready(long at, long now) { return at == Long.MIN_VALUE || now - at >= COOLDOWN; }
 
 	synchronized ClipTriggers.Trigger accept(Map<String, Object> data, long now) {
-		if (last != Long.MIN_VALUE && now - last < COOLDOWN) return null;
+		if (!ready(last, now)) return null;
 		last = now;
 
 		var title = data.get("title");

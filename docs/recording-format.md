@@ -8,6 +8,10 @@ tool's adapter.
 
 ## Try the reader
 
+The [public E4D guide and offline JavaScript reader](https://github.com/embertide-inc/e4d)
+include synthetic examples and tests. The [OSRS guide](https://github.com/embertide-inc/e4d/blob/main/OSRS.md)
+explains how to read positions and hits.
+
 From the plugin repository, run the [example reader](../examples/read_clip.py)
 with Python 3.9 or newer. It uses only the standard library and works offline.
 Use a completed recording or clip you have permission to read.
@@ -275,3 +279,12 @@ The [capture code](../src/main/java/gg/embertide/runelite/OsrsCapture.java)
 defines the payloads. The [row encoder](../src/main/java/gg/embertide/runelite/RowEncoder.java)
 applies motion deltas. The [reader tests](../examples/test_read_clip.py)
 generate synthetic files with plain, delta and binary motion.
+
+## Shared clip preview consent
+
+Only the upload copy can carry this request. A gzip FEXTRA subfield named
+`ET` carries the scene JPEG. If previews are enabled but the client cannot
+draw a still, it uses `EV` with a zero-length payload instead. Both let the
+media service queue a silent render after it verifies a shared upload.
+Turning previews off omits both fields. Readers can skip the extra field
+using XLEN. The compressed recording and its checksum are unchanged.

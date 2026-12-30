@@ -543,16 +543,10 @@ public final class EmbertidePanel extends PluginPanel {
 
 	static String linkWords(State state, long now) {
 		switch (state.kind) {
-			case CHECKING: return "Checking clip…";
-			case ASKING: return "Confirm upload";
 			case UPLOADING: return "Uploading " + state.percent + "%";
 			case READY: return state.permanent() ? "Link stays on" :
 				"Link expires in " + state.left(now).replace("less than an hour", "<1 hour").replace(" left", "");
-			case EXPIRED: return "Link may have expired";
-			case VERIFYING: return "Checking link…";
-			case UNAVAILABLE: return "Link unavailable";
-			case FAILED: return "Didn't upload";
-			default: return "";
+			default: return help("link." + state.kind);
 		}
 	}
 

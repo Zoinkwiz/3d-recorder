@@ -114,7 +114,7 @@ final class ClipBuffers {
 		var opened = history.tick(now, afterS, retain);
 		bufferedS = history.running() ? history.available() : -1;
 		historyS = min(beforeS, bufferedS);
-		if (!wanted.plugins || !running()) { pluginRequests = null; }
+		if ((!wanted.plugins && !wanted.dink) || !running()) { pluginRequests = null; }
 		else if (pluginRequests == null) { pluginRequests = new PluginClipRequests(); }
 		return opened;
 	}

@@ -15,7 +15,7 @@ final class ClipWebhooks {
 	static final int LIMIT = 4;
 	private static final int MAX_PENDING = 16;
 	static final List<String> REASONS = List.of("clip_key", "death", "drop", "level", "pet", "collection_log", "kill",
-		ClipTriggers.PVP_KILL, "plugin");
+		ClipTriggers.PVP_KILL, "plugin", ClipTriggers.DINK);
 
 	static final class Route {
 		final String host;
@@ -84,11 +84,13 @@ final class ClipWebhooks {
 		for (var call : new ArrayList<>(running.keySet())) call.cancel();
 	}
 
-	synchronized Delivery plan(String reason) {
+	Delivery plan(String reason) { return plan(reason, false); }
+
+	synchronized Delivery plan(String reason, boolean includesDink) {
 		if (reason == null) return null;
 		List<Route> routes = new ArrayList<>();
 		for (var route : endpoints.keySet()) {
-			if (route.reasons.contains(reason)) routes.add(route);
+			if (route.reasons.contains(reason) || (includesDink && route.reasons.contains(ClipTriggers.DINK))) routes.add(route);
 		}
 		return routes.isEmpty() ? null : new Delivery(routes);
 	}
