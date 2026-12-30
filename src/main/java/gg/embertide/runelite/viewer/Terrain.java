@@ -15,7 +15,15 @@ final class Terrain implements GroundRows.Sink {
 	boolean truncated;
 
 	boolean recorded(){ return !blocks.isEmpty(); }
-	boolean sampled;
+	boolean checkedSamples, sampled;
+
+	// The physical floor under a bridge is distinct from the deck a player stands on.
+	// Never replace explicit paint (including hidden faces) or invent missing heights.
+	boolean missingFloor(int plane, int x, int y){
+		if(plane!=0 || instance || truncated) return false;
+		Block block=block(0,x,y,false);
+		return block != null && block.tiles[index(x,y)] == null && Double.isFinite(physicalSurface(x+.5,y+.5,0));
+	}
 
 	@Override
 	public void tile(int plane, int x, int y, int[] entry){

@@ -226,7 +226,7 @@ final class CacheModels {
 	}
 
 	void snapshotGround(Recording.Scene scene){
-		if(scene.terrain.sampled || scene.terrain.recorded() || scene.ground.isEmpty() || client.getIndexConfig() == null) return;
+		if(scene.terrain.checkedSamples || scene.ground.isEmpty() || client.getIndexConfig() == null) return;
 		SnapshotTerrain.build(scene,
 			id -> floor(underlays, UNDERLAY, id, Definitions::underlay),
 			id -> floor(overlays, OVERLAY, id, Definitions::overlay));

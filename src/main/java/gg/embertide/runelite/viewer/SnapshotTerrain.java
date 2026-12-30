@@ -17,8 +17,10 @@ final class SnapshotTerrain {
 
 	static int build(Recording.Scene scene, IntFunction<Definitions.UnderlayDef> underlays, IntFunction<Definitions.OverlayDef> overlays){
 		Terrain terrain=scene.terrain;
-		if(terrain.sampled || terrain.recorded() || scene.ground.isEmpty()) return 0;
-		terrain.sampled=true;
+		if(terrain.checkedSamples || scene.ground.isEmpty()) return 0;
+		terrain.checkedSamples=true;
+		boolean partial=terrain.recorded();
+		if(partial && scene.ground.values().stream().noneMatch(g -> names(g.material) && terrain.missingFloor(g.plane,g.x,g.y))) return 0;
 
 		Map<Long, int[]> cells=new HashMap<>();
 		for(var g : scene.ground.values()){
@@ -27,13 +29,14 @@ final class SnapshotTerrain {
 			int stored=Integer.parseInt(g.material.substring(g.material.lastIndexOf(':')+1));
 			cells.put(key(g.plane,g.x,g.y), new int[]{overlay ? 1 : 0, stored-1, (int) -round(g.height)});
 		}
-		for(var e : cells.entrySet()){
+		if(!partial) for(var e : cells.entrySet()){
 			int plane=plane(e.getKey()), x=x(e.getKey()), y=y(e.getKey());
 			for(int c=0; c<4; c++) corner(terrain, cells, plane, x+(c==1 || c==2 ? 1 : 0), y+(c>=2 ? 1 : 0));
 		}
 		int added=0;
 		for(var e : cells.entrySet()){
 			int plane=plane(e.getKey()), x=x(e.getKey()), y=y(e.getKey());
+			if(partial && !terrain.missingFloor(plane,x,y)) continue;
 			var cell=e.getValue();
 			int hsl, texture=-1;
 			if(cell[0]==1){
@@ -52,6 +55,7 @@ final class SnapshotTerrain {
 			terrain.tile(plane,x,y,entry);
 			added++;
 		}
+		terrain.sampled=added>0;
 		return added;
 	}
 
