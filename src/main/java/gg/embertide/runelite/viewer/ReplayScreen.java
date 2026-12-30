@@ -3,10 +3,11 @@ package gg.embertide.runelite.viewer;
 import com.google.gson.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.awt.geom.Point2D;
 import java.util.*;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import net.runelite.api.Client;
+import net.runelite.api.SpritePixels;
 import net.runelite.client.game.*;
 import static gg.embertide.runelite.viewer.Recording.*;
 import static gg.embertide.runelite.viewer.ReplayJson.*;
@@ -25,9 +26,11 @@ final class ReplayScreen {
 	}
 
 	private final List<Key<int[]>> inventory=new ArrayList<>(), equipment=new ArrayList<>(), canvases=new ArrayList<>();
-	private final List<Key<Point2D.Double>> clicks=new ArrayList<>();
+	private final List<Key<Click>> clicks=new ArrayList<>();
 	private final List<Variant> panels=new ArrayList<>(), changes=new ArrayList<>();
 	private final ReplayWidgets widgets=new ReplayWidgets();
+	private final Map<Integer, BufferedImage> icons=CacheModels.lru(256);
+	private final Map<SpritePixels, BufferedImage> crosses=CacheModels.lru(8);
 	private int viewportW, viewportH;
 	private int lastChange=-1;
 	private BufferedImage layer;
@@ -101,6 +104,27 @@ final class ReplayScreen {
 		return true;
 	}
 
+	@RequiredArgsConstructor
+	private static final class Click {
+		final int x, y, w, h, cross;
+		final boolean widget;
+	}
+
+	// The two sets of four cross frames are walk (yellow) and target (red).
+	private static int cross(String action){
+		if(action.equals("walk")) return 0;
+		if(action.startsWith("npc_") || action.startsWith("player_") || action.startsWith("game_object_")
+			|| action.startsWith("ground_item_") || action.startsWith("world_entity_")
+			|| action.startsWith("examine_") && !action.equals("examine_item")) return 4;
+		switch(action){
+			case "widget_target_on_npc": case "widget_target_on_player":
+			case "widget_target_on_game_object": case "widget_target_on_ground_item":
+			case "item_use_on_npc": case "item_use_on_player":
+			case "item_use_on_game_object": case "item_use_on_ground_item": return 4;
+			default: return -1;
+		}
+	}
+
 	private void click(double time, JsonObject p){
 		if(clicks.size()>=20000) return;
 		var xy=array(p.get("at"));
@@ -112,19 +136,36 @@ final class ReplayScreen {
 		// Older clicks-only files have a camera viewport. Fixed mode has a smaller 512 by 334 viewport.
 		int w=canvas != null ? canvas[0] : max(FIXED[0],viewportW);
 		int h=canvas != null ? canvas[1] : max(FIXED[1],viewportH);
-		if(x < w && y < h) clicks.add(new Key<>(time, new Point2D.Double((double) x/w, (double) y/h)));
+		if(x>=w || y>=h) return;
+		var value=p.get("action");
+		String action=text(value) ? value.getAsString() : "";
+		int cross=cross(action);
+		boolean widget=cross<0 && (p.has("group") || action.startsWith("cc_op") || action.startsWith("widget_"));
+		clicks.add(new Key<>(time, new Click(x,y,w,h,cross,widget)));
 	}
 
 	void paint(Graphics2D g, int width, int height, double time, boolean showInterface, boolean showClicks,
-		ItemManager items, SpriteManager sprites){
+		ItemManager items, SpriteManager sprites, Client client){
 		var panel=at(panels,time);
 		int index=showInterface && (panel == null || panel.id != CLOSED) ? floor(changes,time) : -1;
-		if(index>=0 && hasInterface()) paintInterface(g, width, height, time, index, items, sprites);
-		if(showClicks) paintClicks(g,width,height,time);
+		boolean visible=index>=0 && hasInterface();
+		if(visible) paintInterface(g,width,height,time,index,items,sprites,client);
+		if(showClicks) paintClicks(g,width,height,time,visible,client);
 	}
 
-	private void paintInterface(Graphics2D g, int width, int height, double time, int index, ItemManager items, SpriteManager sprites){
-		int w=min(width,1280), h=min(height,720);
+	// Keep the recorded canvas proportional and its sidebar against the right edge.
+	private static Rectangle fit(int width, int height, int w, int h){
+		double scale=min((double) width/w, (double) height/h);
+		int dw=max(1,(int) round(w*scale)), dh=max(1,(int) round(h*scale));
+		return new Rectangle(width-dw, (height-dh)/2, dw, dh);
+	}
+
+	private void paintInterface(Graphics2D g, int width, int height, double time, int index, ItemManager items, SpriteManager sprites, Client client){
+		var canvas=at(canvases,time);
+		int[] size=canvas == null ? FIXED : canvas.value;
+		// Lay out text and sprites at recording resolution before shrinking the whole layer.
+		double scale=min(1, min(1920.0/size[0],1080.0/size[1]));
+		int w=max(1,(int) round(size[0]*scale)), h=max(1,(int) round(size[1]*scale));
 		if(layer == null || layer.getWidth() != w || layer.getHeight() != h){
 			layer=new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
 			dirty=true;
@@ -139,25 +180,51 @@ final class ReplayScreen {
 				drawing.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 				drawing.setBackground(new Color(0,true));
 				drawing.clearRect(0,0,w,h);
-				var canvas=at(canvases,time);
-				int[] size=canvas == null ? FIXED : canvas.value;
 				drawing.scale((double) w/size[0], (double) h/size[1]);
 				drawing.setClip(0,0,size[0],size[1]);
-				var art=new Art(items,sprites);
+				var art=new Art(items,sprites,client);
 				if(!widgets.paint(drawing, time, size[2]==1, art)) side(drawing,time,size,art);
 				if(art.missing && ++retries<=3) retryAt=System.nanoTime()+250_000_000L;
 			} finally { drawing.dispose(); }
 		}
-		g.drawImage(layer,0,0,width,height,null);
+		var dest=fit(width,height,size[0],size[1]);
+		g.drawImage(layer,dest.x,dest.y,dest.width,dest.height,null);
 	}
 
-	private void paintClicks(Graphics2D g, int width, int height, double time){
+	private void paintCross(Graphics2D g, Client client, int x, int y, int first, double age){
+		// Round to the recording clock before selecting a 100 ms frame.
+		int frame=min(3,(int) round(age*10000)/1000);
+		var frames=client == null ? null : client.getCrossSprites();
+		if(frames != null && first+frame<frames.length && frames[first+frame] != null){
+			var image=crosses.computeIfAbsent(frames[first+frame], SpritePixels::toBufferedImage);
+			if(image != null){
+				g.drawImage(image,x-image.getWidth()/2,y-image.getHeight()/2,null);
+				return;
+			}
+		}
+		int r=6-frame;
+		for(int stroke=4; stroke>=2; stroke-=2){
+			g.setStroke(new BasicStroke(stroke));
+			g.setColor(stroke==4 ? Color.BLACK : first==0 ? Color.YELLOW : Color.RED);
+			g.drawLine(x-r,y-r,x+r,y+r);
+			g.drawLine(x-r,y+r,x+r,y-r);
+		}
+	}
+
+	private void paintClicks(Graphics2D g, int width, int height, double time, boolean visible, Client client){
 		int last=floor(clicks,time);
 		for(int i=last; i>=0 && i > last-8; i--){
 			var click=clicks.get(i);
 			double age=time-click.t;
 			if(time >= click.t+.4) break;
-			int x=(int) round(click.value.x*width), y=(int) round(click.value.y*height);
+			var c=click.value;
+			var dest=visible && c.widget ? fit(width,height,c.w,c.h) : new Rectangle(0,0,width,height);
+			int x=dest.x+(int) round((double) c.x*dest.width/c.w);
+			int y=dest.y+(int) round((double) c.y*dest.height/c.h);
+			if(c.cross>=0){
+				paintCross(g,client,x,y,c.cross,age);
+				continue;
+			}
 			int radius=5+(int) (age*16);
 			for(int stroke=4; stroke>=2; stroke -= 2){
 				g.setStroke(new BasicStroke(stroke));
@@ -199,6 +266,7 @@ final class ReplayScreen {
 	final class Art {
 		final ItemManager items;
 		final SpriteManager sprites;
+		final Client client;
 		private int requests;
 		private boolean missing;
 
@@ -212,13 +280,33 @@ final class ReplayScreen {
 			} catch(RuntimeException unavailable){ return null; }
 		}
 
-		BufferedImage sprite(int id){
-			if(sprites == null || id<0 || id>65535 || ++requests>1024) return null;
+		BufferedImage sprite(int id, int w, int h){
+			if(id<0 || id>65535 || ++requests>1024) return null;
+			var icon=icons.get(id);
+			if(icon != null) return icon;
+			var image=ReplayHit.sprite(sprites,id,0);
+			if(image == null){ missing=true; return null; }
+			if(client == null || image.getWidth()>128 || image.getHeight()>128
+				|| image.getWidth()==w && image.getHeight()==h) return image;
+			// SpriteManager returns the cropped pixels. Recover the game's original
+			// margins before fitting small sprites such as prayers to a widget.
 			try {
-				var image=sprites.getSprite(id,0);
-				missing |= image == null;
-				return image;
-			} catch(RuntimeException unavailable){ return null; }
+				var frames=client.getSprites(client.getIndexSprites(),id,0);
+				if(frames == null || frames.length==0 || frames[0] == null) return image;
+				var frame=frames[0];
+				int width=frame.getMaxWidth(), height=frame.getMaxHeight();
+				int x=frame.getOffsetX(), y=frame.getOffsetY();
+				if(width>128 || height>128 || x<0 || y<0 || x>width-image.getWidth() || y>height-image.getHeight()) return image;
+				if(width!=image.getWidth() || height!=image.getHeight()){
+					var padded=new BufferedImage(width,height,BufferedImage.TYPE_INT_ARGB);
+					var g=padded.createGraphics();
+					try { g.drawImage(image,x,y,null); }
+					finally { g.dispose(); }
+					image=padded;
+				}
+				icons.put(id,image);
+			} catch(RuntimeException unavailable){ return image; }
+			return image;
 		}
 	}
 }

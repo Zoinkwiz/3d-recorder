@@ -167,10 +167,12 @@ tab to play that lead-up again, or **Restart** to see the whole clip.
   The Prison of Raeun jump charge uses a yellow meter. This option is off
   by default and unavailable for party replays. The numbers come from the saved file.
 - **Show game interface** shows recorded windows and side tabs, including
-  inventory and bank items. **Show clicks** marks where you clicked on the
-  original game screen. The marks stay at those screen positions if you turn
-  the replay camera. Each option appears on **Watch** only when a local file
-  has the corresponding data. Both start on and can be switched off separately.
+  inventory and bank items. With **Show clicks** on, a yellow X marks
+  walking and a red X marks interactions in the game world. A gold circle
+  marks interface clicks and clicks with no recorded action type. The marks
+  stay in place as you turn the camera. Each option appears on **Watch**
+  only when a local file has the corresponding data. Both start on and can
+  be switched off separately.
   The switches change only what you see during playback.
 - **Hide replay controls** hides the floating window's title, controls, notices,
   combat labels, recorded interface and click marks. The camera gestures still

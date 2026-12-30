@@ -6,6 +6,8 @@ import java.awt.*;
 import java.util.*;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import net.runelite.api.FontID;
+import static net.runelite.client.ui.FontManager.*;
 import static gg.embertide.runelite.viewer.Recording.at;
 import static gg.embertide.runelite.viewer.ReplayScreen.*;
 import static gg.embertide.runelite.viewer.ReplayJson.*;
@@ -93,7 +95,7 @@ final class ReplayWidgets {
 
 	private static final class Component {
 		static final Component EMPTY=new Component();
-		int k, parent=-1, type, color, alpha, sprite=-1;
+		int k, parent=-1, type, color, alpha, sprite=-1, font=-1;
 		boolean dynamic, hidden, filled, tile, shadow;
 		String text="";
 		int[] box, scroll, item, flip, align;
@@ -123,10 +125,11 @@ final class ReplayWidgets {
 			item=tuple(p.get("item"), old.item);
 			flip=tuple(p.get("flip"), old.flip);
 			align=tuple(p.get("align"), old.align);
+			font=number(p.get("font"), old.font);
 			var words=p.get("text");
 			if(!noText && text(words)){
 				var s=words.getAsString();
-				if(s.length()<=160) text=s.replaceAll("<[^>]*>","");
+				if(s.length()<=160) text=s.replaceAll("(?i)<br\\s*/?>|\\r\\n?", "\n").replaceAll("<[^>]*>","");
 			} else text=old.text;
 		}
 
@@ -141,6 +144,42 @@ final class ReplayWidgets {
 
 		private static int offset(int align, int space){ return align==0 ? 0 : align==1 ? space/2 : space; }
 
+		private void drawText(Graphics2D g, int w, int h){
+			boolean small=font==FontID.PLAIN_11;
+			g.setFont(small ? getRunescapeSmallFont() : font==FontID.BOLD_12 ? getRunescapeBoldFont() : getRunescapeFont());
+			var metrics=g.getFontMetrics();
+			int baseline=small ? 11 : 12;
+			int step=align[2]>0 && align[2]<=h ? align[2] : baseline;
+			var lines=new ArrayList<String>();
+			for(String line : text.split("\\n",-1)){
+				int start=0;
+				if(h>=baseline+step && metrics.stringWidth(line)>w){
+					int space=-1;
+					for(int i=0; i<=line.length(); i++){
+						if(i<line.length() && line.charAt(i)!=' ') continue;
+						if(space>start && metrics.stringWidth(line.substring(start,i))>w){
+							lines.add(line.substring(start,space));
+							start=space+1;
+						}
+						space=i;
+					}
+				}
+				lines.add(line.substring(start));
+			}
+			int block=baseline+(lines.size()-1)*step;
+			int y=baseline+offset(align[1], Math.max(0,h-block));
+			for(String line : lines){
+				int x=offset(align[0], w-metrics.stringWidth(line));
+				if(shadow){
+					g.setColor(Color.BLACK);
+					g.drawString(line,x+1,y+1);
+					g.setColor(new Color(color));
+				}
+				g.drawString(line,x,y);
+				y+=step;
+			}
+		}
+
 		boolean draw(Graphics2D g, Art art){
 			int w=box[2], h=box[3];
 			if(alpha>0) g.setComposite(AlphaComposite.SrcOver.derive((255-alpha)/255f));
@@ -151,17 +190,9 @@ final class ReplayWidgets {
 			} else if(type == LINE){
 				g.drawLine(0,0,w,h);
 			} else if((type == TEXT || type == IF1_TOOLTIP) && !text.isEmpty()){
-				var metrics=g.getFontMetrics();
-				int x=offset(align[0], w-metrics.stringWidth(text));
-				int y=metrics.getAscent()+offset(align[1], h-metrics.getHeight());
-				if(shadow){
-					g.setColor(Color.BLACK);
-					g.drawString(text, x+1, y+1);
-					g.setColor(new Color(color));
-				}
-				g.drawString(text,x,y);
+				drawText(g,w,h);
 			} else {
-				var image=item[0]>=0 ? art.item(item[0], item[1], item[2]!=0) : art.sprite(sprite);
+				var image=item[0]>=0 ? art.item(item[0], item[1], item[2]!=0) : art.sprite(sprite,w,h);
 				if(image == null) return false;
 				if(flip[0]==1){ g.translate(w,0); g.scale(-1,1); }
 				if(flip[1]==1){ g.translate(0,h); g.scale(1,-1); }
