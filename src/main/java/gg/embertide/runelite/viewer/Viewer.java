@@ -17,164 +17,164 @@ import net.runelite.api.GameState;
 import net.runelite.api.events.*;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.game.ItemManager;
-import net.runelite.client.game.SpriteManager;
+import net.runelite.client.game.*;
 import net.runelite.client.input.MouseManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.Filepath;
-import org.slf4j.*;
+import lombok.extern.slf4j.Slf4j;
 import static java.lang.System.nanoTime;
+import static gg.embertide.runelite.EmbertidePanel.help;
+import gg.embertide.runelite.viewer.WatchPanel.View;
 
+@Slf4j
 public class Viewer {
-	private static final String CLOSED = "Window closed. Press Show window to resume.";
-	private static final Logger LOG = LoggerFactory.getLogger(Viewer.class);
 	@Inject private Client client;
 	@Inject private ClientThread clientThread;
 	@Inject private OverlayManager overlays;
 	@Inject private MouseManager mouse;
 	@Inject private ItemManager items;
-	@Inject private SpriteManager sprites;
+	@Inject SpriteManager sprites;
 	private FloatingOverlay window;
 	private FloatingPlayer floating;
 	private boolean waitingForLogin;
 	private volatile boolean enabled;
 	private volatile WatchPanel panel;
 	private volatile Filepath folder;
-	private Predicate<String> pinned = name -> false;
+	private Predicate<String> pinned=name -> false;
 	private BiConsumer<String, String> pin;
 	private Deletion deletion;
 	private ExecutorService worker;
 	private Future<?> loadTask;
-	private final AtomicLong generation = new AtomicLong();
-	private final AtomicLong drag = new AtomicLong();
-	private final AtomicLong lifecycle = new AtomicLong();
-	private final PlaybackClock clock = new PlaybackClock();
+	private final AtomicLong generation=new AtomicLong();
+	private final AtomicLong drag=new AtomicLong();
+	private final AtomicLong lifecycle=new AtomicLong();
+	private final PlaybackClock clock=new PlaybackClock();
 	private VoicePlayback voice;
-	private volatile PlaybackMix mix = PlaybackMix.DEFAULT;
+	private volatile PlaybackMix mix=PlaybackMix.DEFAULT;
 	private boolean muted, playEffects;
 	private boolean creator, hitsplats, showInterface, showClicks;
 	private long controls;
 	private Recording recording;
 	private boolean loading;
 	private long nextUi;
-	private String filename = "", title = "", message = "";
+	private String filename="", title="", message="";
 
-	public void startUp() {
+	public void startUp(){
 		lifecycle.incrementAndGet();
-		voice = new VoicePlayback();
-		mix = PlaybackMix.DEFAULT;
-		creator = hitsplats = false;
-		showInterface = showClicks = true;
-		enabled = true;
-		waitingForLogin = false;
-		window = new FloatingOverlay(() -> client.isStretchedEnabled() ? client.getRealDimensions()
+		voice=new VoicePlayback();
+		mix=PlaybackMix.DEFAULT;
+		creator=hitsplats=false;
+		showInterface=showClicks=true;
+		enabled=true;
+		waitingForLogin=false;
+		window=new FloatingOverlay(() -> client.isStretchedEnabled() ? client.getRealDimensions()
 			: new Dimension(client.getCanvasWidth(), client.getCanvasHeight()), this);
 		overlays.add(window);
 		mouse.registerMouseListener(window);
 		mouse.registerMouseWheelListener(window);
 		clock.speed(1, nanoTime());
 		clock.loop(true);
-		filename = title = message = "";
-		worker = Executors.newSingleThreadExecutor(task -> {
-			var thread = new Thread(task, "Embertide replay");
+		filename=title=message="";
+		worker=Executors.newSingleThreadExecutor(task -> {
+			var thread=new Thread(task,"Embertide replay");
 			thread.setDaemon(true);
 			return thread;
 		});
 		onClient(this::publish);
 	}
 
-	public void shutDown() {
-		enabled = false;
+	public void shutDown(){
+		enabled=false;
 		voice.close();
 		mouse.unregisterMouseListener(window);
 		mouse.unregisterMouseWheelListener(window);
 		overlays.remove(window);
 		window.close();
-		floating = null;
+		floating=null;
 		generation.incrementAndGet();
 		lifecycle.incrementAndGet();
-		if (loadTask != null) loadTask.cancel(true);
-		if (worker != null) worker.shutdownNow();
-		recording = null;
-		loading = false;
+		if(loadTask != null) loadTask.cancel(true);
+		if(worker != null) worker.shutdownNow();
+		recording=null;
+		loading=false;
 		clock.load(0, nanoTime());
-		panel = null;
+		panel=null;
 	}
 
-	public JComponent panel() {
-		var created = new WatchPanel(this, mix);
-		panel = created;
+	public JComponent panel(){
+		var created=new WatchPanel(this,mix);
+		panel=created;
 		onClient(this::publish);
 		return created;
 	}
 
-	public void folder(Filepath folder) { this.folder = folder; }
+	public void folder(Filepath folder){ this.folder=folder; }
 
 	@FunctionalInterface
 	public interface Deletion { void delete(Filepath file, long bytes, FileTime modified) throws IOException; }
 
-	public void onDelete(Deletion deletion) { this.deletion = deletion; }
+	public void onDelete(Deletion deletion){ this.deletion=deletion; }
 
-	public void load(Filepath file, String title) { if (file != null) load(file.getFileName(), title, file); }
+	public void load(Filepath file, String title){ if(file != null) load(file.getFileName(), title, file); }
 
-	public void onPin(Predicate<String> isPinned, BiConsumer<String, String> pin) {
-		this.pinned = isPinned;
-		this.pin = pin;
+	public void onPin(Predicate<String> isPinned, BiConsumer<String, String> pin){
+		this.pinned=isPinned;
+		this.pin=pin;
 	}
 
-	public void load(String name) { load(name, null); }
+	public void load(String name){ load(name,null); }
 
-	public void load(String name, String title) {
-		Filepath where = folder;
-		if (where == null) {
-			notice("The recording folder is not ready yet.");
+	public void load(String name, String title){
+		Filepath where=folder;
+		if(where == null){
+			notice(help("folderPending"));
 			return;
 		}
 		try {
 			load(name, title, where.joinSegment(name));
-		} catch (RuntimeException e) {
+		} catch(RuntimeException e){
 			notice("Could not open recording: " + e.getMessage());
 		}
 	}
 
-	void choose(Component parent) { choose(parent, null); }
+	void choose(Component parent){ choose(parent,null); }
 
-	public void choose(Component parent, Filepath deleteTarget) {
-		Filepath where = folder;
-		if (where == null || worker == null || worker.isShutdown()) return;
-		if (deleteTarget != null && !where.equals(deleteTarget.getParent())) {
-			JOptionPane.showMessageDialog(parent, "Use Folder path to select this recording's original folder first.");
+	public void choose(Component parent, Filepath deleteTarget){
+		Filepath where=folder;
+		if(where == null || worker == null || worker.isShutdown()) return;
+		if(deleteTarget != null && !where.equals(deleteTarget.getParent())){
+			JOptionPane.showMessageDialog(parent, help("selectFolder"));
 			return;
 		}
-		long epoch = lifecycle.get();
+		long epoch=lifecycle.get();
 		worker.execute(() -> {
 			List<RecordingEntry> entries;
 			try {
-				entries = recordings(where).stream().map(name -> RecordingEntry.read(where.joinSegment(name)))
+				entries=recordings(where).stream().map(name -> RecordingEntry.read(where.joinSegment(name)))
 					.collect(Collectors.toList());
-			} catch (IOException | RuntimeException e) {
+			} catch(IOException | RuntimeException e){
 				notice("Could not list your recordings: " + e.getMessage());
 				return;
 			}
 			SwingUtilities.invokeLater(() -> {
-				if (!enabled || lifecycle.get() != epoch || where != folder) return;
-				if (entries.isEmpty()) {
-					JOptionPane.showMessageDialog(parent, "No saved recordings yet. Play, then stop recording or log out.");
+				if(!enabled || lifecycle.get() != epoch || where != folder) return;
+				if(entries.isEmpty()){
+					JOptionPane.showMessageDialog(parent, help("emptyFolder"));
 					return;
 				}
-				RecordingPicker.show(parent, entries, pinned, pin, (name, label) -> load(where.joinSegment(name), label), deleteTarget,
+				RecordingPicker.show(parent, entries, pinned, pin, (name,label) -> load(where.joinSegment(name), label), deleteTarget,
 					deletion == null ? null : entry -> CompletableFuture.runAsync(() -> {
 						try {
-							if (!enabled || lifecycle.get() != epoch || where != folder) throw new IOException("Reopen the recording list.");
+							if(!enabled || lifecycle.get() != epoch || where != folder) throw new IOException(help("refreshList"));
 							deletion.delete(entry.file, entry.bytes, entry.modified);
-						} catch (IOException e) { throw new CompletionException(e); }
+						} catch(IOException e){ throw new CompletionException(e); }
 					}, worker));
 			});
 		});
 	}
 
 	static List<String> recordings(Filepath folder) throws IOException {
-		try (Stream<Filepath> files = folder.walk(1)) {
+		try (Stream<Filepath> files=folder.walk(1)){
 			return files.filter(f -> f.getFileName().endsWith(MccrFileRecorder.EXTENSION) || f.getFileName().endsWith(".embertide")
 				|| f.getFileName().endsWith(".mccr"))
 				.filter(Filepath::isFile)
@@ -185,37 +185,37 @@ public class Viewer {
 		}
 	}
 
-	private static long modified(Filepath file) {
+	private static long modified(Filepath file){
 		try {
 			return file.getLastModifiedTime().toMillis();
-		} catch (IOException e) {
+		} catch(IOException e){
 			return 0;
 		}
 	}
 
-	private void load(String name, String title, Filepath file) {
-		if (!enabled || worker == null || worker.isShutdown()) return;
-		long token = generation.incrementAndGet();
-		if (loadTask != null) loadTask.cancel(true);
+	private void load(String name, String title, Filepath file){
+		if(!enabled || worker == null || worker.isShutdown()) return;
+		long token=generation.incrementAndGet();
+		if(loadTask != null) loadTask.cancel(true);
 		onClient(() -> {
-			if (token != generation.get()) return;
-			loading = true;
+			if(token != generation.get()) return;
+			loading=true;
 			clock.play(false, nanoTime());
-			message = "Reading recording…";
+			message="Reading recording…";
 			publish();
 		});
-		loadTask = worker.submit(() -> {
+		loadTask=worker.submit(() -> {
 			try {
-				Recording result = new RecordingReader().read(file);
+				Recording result=new RecordingReader().read(file);
 				onClient(() -> {
-					if (token != generation.get()) return;
-					install(name, title, result);
+					if(token != generation.get()) return;
+					install(name,title,result);
 				});
-			} catch (Exception e) {
+			} catch(Exception e){
 				onClient(() -> {
-					if (token == generation.get()) {
-						loading = false;
-						message = "Could not open recording: " + e.getMessage();
+					if(token == generation.get()){
+						loading=false;
+						message="Could not open recording: " + e.getMessage();
 						publish();
 					}
 				});
@@ -223,58 +223,58 @@ public class Viewer {
 		});
 	}
 
-	private void install(String name, String title, Recording result) {
+	private void install(String name, String title, Recording result){
 		closeWindow("Recording replaced.");
-		recording = result;
+		recording=result;
 		clock.load(result.duration, nanoTime());
-		if (result.review.deathClip && Double.isFinite(result.review.reviewStart)) {
+		if(result.review.deathClip && Double.isFinite(result.review.reviewStart)){
 			clock.seek(result.review.reviewStart, nanoTime());
 		}
-		filename = name;
-		this.title = title == null || title.isBlank() ? name : title;
-		loading = false;
+		filename=name;
+		this.title=title == null || title.isBlank() ? name : title;
+		loading=false;
 		openWindow();
 		publish();
 	}
 
-	public long selection() { return generation.get(); }
+	public long selection(){ return generation.get(); }
 
-	public boolean openParty(PartyClip clip, long selection, boolean pause) {
-		if (!enabled || !loggedIn() || !generation.compareAndSet(selection, selection + 1)) return false;
-		if (loadTask != null) loadTask.cancel(true);
-		install("Party replay", null, clip.recording);
+	public boolean openParty(PartyClip clip, long selection, boolean pause){
+		if(!enabled || !loggedIn() || !generation.compareAndSet(selection, selection+1)) return false;
+		if(loadTask != null) loadTask.cancel(true);
+		install("Party replay",null,clip.recording);
 		clock.seek(0, nanoTime());
 		clock.play(!pause, nanoTime());
 		publish();
 		return true;
 	}
 
-	public boolean showing(PartyClip clip) {
+	public boolean showing(PartyClip clip){
 		return enabled && !loading && floating != null && recording == clip.recording;
 	}
 
-	public long controls() { return controls; }
-	public double seconds() { return clock.time(); }
-	public double speed() { return clock.speed(); }
-	public boolean playing() { return clock.playing(); }
-	public boolean looping() { return clock.looping(); }
+	public long controls(){ return controls; }
+	public double seconds(){ return clock.time(); }
+	public double speed(){ return clock.speed(); }
+	public boolean playing(){ return clock.playing(); }
+	public boolean looping(){ return clock.looping(); }
 
-	public void follow(PartyClip clip, double seconds, double speed, boolean play, boolean loop) {
-		if (!showing(clip)) return;
-		long now = nanoTime();
+	public void follow(PartyClip clip, double seconds, double speed, boolean play, boolean loop){
+		if(!showing(clip)) return;
+		long now=nanoTime();
 		clock.loop(loop);
-		clock.speed(speed, now);
-		if (loop && clock.duration() > 0 && play) seconds %= clock.duration();
-		if (play != clock.playing() || !play || Math.abs(clock.time() - seconds) > .12) {
-			clock.seek(seconds, now);
+		clock.speed(speed,now);
+		if(loop && clock.duration()>0 && play) seconds %= clock.duration();
+		if(play != clock.playing() || !play || Math.abs(clock.time()-seconds)>.12){
+			clock.seek(seconds,now);
 			clock.play(play && seconds < clock.duration(), now);
 		}
 		publish();
 	}
 
-	void toggle() {
+	void toggle(){
 		onClient(() -> {
-			if (floating != null && !loading) {
+			if(floating != null && !loading){
 				controls++;
 				clock.play(!clock.playing(), nanoTime());
 				publish();
@@ -282,199 +282,202 @@ public class Viewer {
 		});
 	}
 
-	void seek(double time) { seek(time, false); }
-	void scrub(double time) { seek(time, true); }
+	void seek(double time){ seek(time,false); }
+	void scrub(double time){ seek(time,true); }
 
-	void step(boolean forward) { review(forward ? 1 : -1); }
-	void reviewDeath() { review(0); }
+	void step(boolean forward){ review(forward ? 1 : -1); }
+	void reviewDeath(){ review(0); }
 
-	private void review(int direction) {
-		long selection = generation.get();
+	private void review(int direction){
+		long selection=generation.get();
 		drag.incrementAndGet();
 		onClient(() -> {
-			if (selection != generation.get() || loading || recording == null || floating == null) return;
-			double target = direction == 0 ? recording.review.reviewStart
-				: recording.review.step(clock.time(), recording.duration, direction > 0);
-			if (!Double.isFinite(target)) return;
-			long now = nanoTime();
+			if(selection != generation.get() || loading || recording == null || floating == null) return;
+			double target=direction==0 ? recording.review.reviewStart
+				: recording.review.step(clock.time(), recording.duration, direction>0);
+			if(!Double.isFinite(target)) return;
+			long now=nanoTime();
 			controls++;
-			clock.play(false, now);
-			clock.seek(target, now);
-			if (direction == 0) clock.play(true, now);
+			clock.play(false,now);
+			clock.seek(target,now);
+			if(direction==0) clock.play(true,now);
 			draw();
 			publish();
 		});
 	}
 
-	void creator(boolean value) { onClient(() -> { creator = value; appearance(); }); }
+	void creator(boolean value){ onClient(() -> { creator=value; appearance(); }); }
 
-	void hitsplats(boolean value) { onClient(() -> { hitsplats = value; appearance(); }); }
+	void hitsplats(boolean value){ onClient(() -> { hitsplats=value; appearance(); }); }
 
-	private void appearance() {
-		window.appearance(creator, hitsplats);
+	private void appearance(){
+		window.appearance(creator,hitsplats);
 		publish();
 	}
 
-	void screen(boolean game, boolean clicks) {
+	void screen(boolean game, boolean clicks){
 		onClient(() -> {
-			showInterface = game;
-			showClicks = clicks;
+			showInterface=game;
+			showClicks=clicks;
 			publish();
 		});
 	}
 
-	void paintScreen(ReplayScreen screen, Graphics2D g, int width, int height, double time) {
-		if (showInterface || showClicks) screen.paint(g, width, height, time, showInterface, showClicks, items, sprites);
+	void paintScreen(ReplayScreen screen, Graphics2D g, int width, int height, double time){
+		if(showInterface || showClicks) screen.paint(g, width, height, time, showInterface, showClicks, items, sprites);
 	}
 
-	private void seek(double time, boolean pause) {
-		long request = drag.incrementAndGet();
+	private void seek(double time, boolean pause){
+		long request=drag.incrementAndGet();
 		onClient(() -> {
-			if (pause && request != drag.get()) return;
-			if (loading || recording == null || (pause && floating == null)) return;
-			long now = nanoTime();
-			if (pause) clock.play(false, now);
+			if(pause && request != drag.get()) return;
+			if(loading || recording == null || (pause && floating == null)) return;
+			long now=nanoTime();
+			if(pause) clock.play(false,now);
 			controls++;
-			clock.seek(time, now);
+			clock.seek(time,now);
 			draw();
 			publish();
 		});
 	}
 
-	void showWindow() {
+	void showWindow(){
 		onClient(() -> {
-			if (recording != null && !loading && floating == null) {
+			if(recording != null && !loading && floating == null){
 				openWindow();
 				publish();
 			}
 		});
 	}
 
-	private void openWindow() {
-		waitingForLogin = !loggedIn();
-		if (waitingForLogin) {
-			message = "Log in to watch the replay.";
+	private void openWindow(){
+		waitingForLogin=!loggedIn();
+		if(waitingForLogin){
+			message=help("loginToWatch");
 			return;
 		}
-		message = "";
-		floating = new FloatingPlayer(client, window, worker);
+		message="";
+		floating=new FloatingPlayer(client,window,worker);
 		clock.play(true, nanoTime());
 		draw();
 	}
 
-	void mix(PlaybackMix levels) { mix = levels; }
-	void mute(boolean mute) { onClient(() -> { muted = mute; publish(); }); }
-	void playEffects(boolean play) { onClient(() -> { playEffects = play; publish(); }); }
-	public boolean playingEffect() { return recording != null && recording.sounds.playing(); }
-	void speed(double speed) { onClient(() -> { controls++; clock.speed(speed, nanoTime()); syncAudio(); }); }
-	void loop(boolean loop) { onClient(() -> { controls++; clock.loop(loop); }); }
+	void mix(PlaybackMix levels){ mix=levels; }
+	void mute(boolean mute){ onClient(() -> { muted=mute; publish(); }); }
+	void playEffects(boolean play){ onClient(() -> { playEffects=play; publish(); }); }
+	public boolean playingEffect(){ return recording != null && recording.sounds.playing(); }
+	void speed(double speed){ onClient(() -> { controls++; clock.speed(speed, nanoTime()); syncAudio(); }); }
+	void loop(boolean loop){ onClient(() -> { controls++; clock.loop(loop); }); }
 
-	void clear() {
+	void clear(){
 		onClient(() -> {
-			closeWindow(CLOSED);
+			closeWindow(help("windowClosed"));
 			publish();
 		});
 	}
 
 	@Subscribe
-	public void onClientTick(ClientTick event) {
-		if (!enabled) return;
+	public void onClientTick(ClientTick event){
+		if(!enabled) return;
 		try {
-			if (loggedIn() && !loading) {
-				if (waitingForLogin) {
+			if(loggedIn() && !loading){
+				if(waitingForLogin){
 					openWindow();
 					publish();
 				}
 				clock.tick(nanoTime());
 				draw();
 			}
-			if (nanoTime() >= nextUi) {
+			if(nanoTime() >= nextUi){
 				publish();
-				nextUi = nanoTime() + 200_000_000L;
+				nextUi=nanoTime()+200_000_000L;
 			} else { syncAudio(); }
-		} catch (RuntimeException e) {
-			LOG.warn("Embertide replay stopped", e);
-			closeWindow("Replay stopped: " + e.getClass().getSimpleName() + ". See the RuneLite log.");
-			publish();
+		} catch(RuntimeException e){
+			failed("Replay stopped",e);
 		}
 	}
 
-	private boolean loggedIn() { return client.getGameState() == GameState.LOGGED_IN; }
+	private boolean loggedIn(){ return client.getGameState() == GameState.LOGGED_IN; }
 
-	private void draw() {
-		if (floating != null && loggedIn()) floating.draw(recording, clock);
+	private void draw(){
+		if(floating != null && loggedIn()) floating.draw(recording,clock);
 	}
 
 	@Subscribe
-	public void onGameStateChanged(GameStateChanged event) {
-		if (event.getGameState() == GameState.LOGGED_IN) {
+	public void onGameStateChanged(GameStateChanged event){
+		if(event.getGameState() == GameState.LOGGED_IN){
 			clock.seek(clock.time(), nanoTime());
 			return;
 		}
-		if (floating != null && event.getGameState() != GameState.LOADING) closeWindow(CLOSED);
+		if(floating != null && event.getGameState() != GameState.LOADING) closeWindow(help("windowClosed"));
 		publish();
 	}
 
-	private void closeWindow(String notice) {
+	private void closeWindow(String notice){
 		window.close();
-		floating = null;
-		waitingForLogin = false;
+		floating=null;
+		waitingForLogin=false;
 		clock.play(false, nanoTime());
-		message = notice;
+		message=notice;
 	}
 
-	private void notice(String text) {
+	private void notice(String text){
 		onClient(() -> {
-			message = text;
+			message=text;
 			publish();
 		});
 	}
 
-	private void onClient(Runnable task) {
-		long epoch = lifecycle.get();
-		if (!enabled) return;
+	private void onClient(Runnable task){
+		long epoch=lifecycle.get();
+		if(!enabled) return;
 		clientThread.invokeLater(() -> {
-			if (!enabled || epoch != lifecycle.get()) return;
+			if(!enabled || epoch != lifecycle.get()) return;
 			try {
 				task.run();
-			} catch (RuntimeException e) {
-				LOG.warn("Embertide viewer action failed", e);
-				closeWindow("Viewer action failed: " + e.getClass().getSimpleName() + ". See the RuneLite log.");
-				publish();
+			} catch(RuntimeException e){
+				failed("Viewer action failed",e);
 			}
 		});
 	}
 
-	private void syncAudio() {
-		boolean play = enabled && !loading && floating != null && loggedIn();
-		PlaybackMix levels = mix;
-		voice.sync(play && !muted ? recording.voice : null, clock, levels);
-		if (recording != null) recording.sounds.sync(client, recording, clock, play && playEffects ? levels.effects : 0);
+	private void failed(String message, RuntimeException e){
+		log.warn(message,e);
+		closeWindow(message + ": " + e.getClass().getSimpleName() + ". See the RuneLite log.");
+		publish();
 	}
 
-	private void publish() {
+	private void syncAudio(){
+		boolean play=enabled && !loading && floating != null && loggedIn();
+		PlaybackMix levels=mix;
+		voice.sync(play && !muted ? recording.voice : null, clock, levels);
+		if(recording != null) recording.sounds.sync(client, recording, clock, play && playEffects ? levels.effects : 0);
+	}
+
+	private void publish(){
 		syncAudio();
-		WatchPanel current = panel;
-		if (current == null) return;
-		String file = filename, label = title, notice = message;
-		boolean hasVoice = recording != null && !recording.voice.empty(), silent = muted;
-		boolean hasEffects = recording != null && !recording.sounds.empty(), effects = playEffects;
-		String detail = recording == null ? "" : recording.scenes.size() + " recorded scene(s)"
+		var current=panel;
+		if(current == null) return;
+		String file=filename, label=title, notice=message;
+		boolean ready=recording != null;
+		boolean hasVoice=ready && !recording.voice.empty(), silent=muted;
+		boolean hasEffects=ready && !recording.sounds.empty(), effects=playEffects;
+		String detail=!ready ? "" : recording.scenes.size() + " recorded scene(s)"
 			+ (recording.revision != client.getRevision() ? " · recorded cache " + recording.revision + ", current " + client.getRevision() : "")
 			+ (floating != null ? "\n" + floating.status() : "")
-			+ (hasVoice && !silent && mix.voice > 0 && voice.unavailable() ? "\nAudio output unavailable. Pause and resume to retry." : "");
-		double elapsed = clock.time(), total = clock.duration(), rate = clock.speed();
-		boolean looping = clock.looping();
-		boolean clean = creator, showHits = hitsplats;
-		boolean hasHits = recording != null && (recording.review.hasHits() || recording.review.hasPrayers);
-		boolean hasInterface = recording != null && recording.screen.hasInterface(), game = showInterface;
-		boolean hasClicks = recording != null && recording.screen.hasClicks(), clicks = showClicks;
-		boolean death = recording != null && Double.isFinite(recording.review.reviewStart);
-		String hit = hasHits && showHits && !clean ? recording.review.readout(recording, elapsed) : "";
-		WatchPanel.View state = floating != null ? WatchPanel.View.WINDOW : waitingForLogin ? WatchPanel.View.WAITING : WatchPanel.View.CLOSED;
-		boolean playing = clock.playing(), ready = recording != null, busy = loading;
+			+ (hasVoice && !silent && mix.voice>0 && voice.unavailable() ? "\n" + help("audioRetry") : "");
+		double elapsed=clock.time(), total=clock.duration(), rate=clock.speed();
+		boolean looping=clock.looping();
+		boolean clean=creator, showHits=hitsplats;
+		boolean hasHits=ready && recording.review.hasCombat();
+		boolean hasInterface=ready && recording.screen.hasInterface(), game=showInterface;
+		boolean hasClicks=ready && recording.screen.hasClicks(), clicks=showClicks;
+		boolean death=ready && Double.isFinite(recording.review.reviewStart);
+		String hit=hasHits && showHits && !clean ? recording.review.readout(recording,elapsed) : "";
+		View state=floating != null ? View.WINDOW : waitingForLogin ? View.WAITING : View.CLOSED;
+		boolean playing=clock.playing(), busy=loading;
 		SwingUtilities.invokeLater(() -> {
-			if (enabled && current == panel) {
+			if(enabled && current == panel){
 				current.playback(rate, looping, hasVoice, silent, hasEffects, effects);
 				current.review(death, hasHits, showHits, clean, hit);
 				current.screen(hasInterface, hasClicks, game, clicks, clean);

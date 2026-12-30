@@ -16,11 +16,11 @@ public interface Recorder {
 
 	boolean enqueue(JsonObject record, boolean control);
 
-	default boolean adopt(PackedRows packed) { return false; }
+	default boolean adopt(PackedRows packed){ return false; }
 
-	default boolean full() { return false; }
+	default boolean full(){ return false; }
 
 	CompletableFuture<Void> finish();
 
-	default CompletableFuture<Void> openStudio() { return CompletableFuture.completedFuture(null); }
+	default CompletableFuture<Void> openStudio(){ return CompletableFuture.completedFuture(null); }
 }

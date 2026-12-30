@@ -15,6 +15,30 @@ import static org.mockito.Mockito.*;
 public class VisibleSceneryTest
 {
 	@Test
+	public void displayedVariantsKeepTheOriginalFootprintIncludingRotation() throws Exception {
+		Client client = mock(Client.class);
+		IndexDataBase db = mock(IndexDataBase.class);
+		ModelData data = mock(ModelData.class);
+		when(client.getIndexConfig()).thenReturn(db);
+		when(db.loadData(Definitions.OBJECT, 8)).thenReturn(new byte[]{5, 1, 0, 9, 0});
+		when(db.loadData(Definitions.OBJECT, 9)).thenReturn(new byte[]{14, 3, 15, 3, 0});
+		when(db.loadData(Definitions.OBJECT, 10)).thenReturn(new byte[]{14, 2, 15, 4, 0});
+		when(client.loadModelData(9)).thenReturn(data);
+		when(client.mergeModels(data)).thenReturn(data);
+		Model prop = FloatingSceneTest.triangle();
+		when(data.light(64, 768, -50, -10, -50)).thenReturn(prop);
+		for (int[] row : new int[][]{{8,0,1,1},{9,0,3,3},{10,1,4,2},{10,2,2,4},{11,0,1,1}}) {
+			var recording = ReplayActorsTest.read(
+				"{'type':'osrs.poses','payload':{'poses':[['player',10,10,0,0,0,-1,-1,0,-1,-1]]}}",
+				"{'type':'osrs.object','payload':{'objects':[{'id':" + row[0] + ",'impostor_id':8,'orientation':"
+					+ row[1] + ",'x':12,'y':10}]}}");
+			var frame = new FloatingScene(client).capture(recording, 0, ReplayCamera.HOME);
+			assertEquals(12 + row[2]*.5, frame.scenery.get(0).x, 0);
+			assertEquals(10 + row[3]*.5, frame.scenery.get(0).y, 0);
+		}
+	}
+
+	@Test
 	public void fixedPlacementIsSharedOnlyWhileTheSameObjectIsPresent() throws Exception
 	{
 		Recording recording = ReplayActorsTest.read(

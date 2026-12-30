@@ -18,46 +18,46 @@ final class RecordingRows implements Closeable {
 
 	static RecordingRows open(BufferedInputStream in, int bufferSize) throws IOException {
 		in.mark(2);
-		boolean gzip = in.read() == 31 && in.read() == 139;
+		boolean gzip=in.read()==31 && in.read()==139;
 		in.reset();
-		return new RecordingRows(gzip ? new GZIPInputStream(in, bufferSize) : in, bufferSize);
+		return new RecordingRows(gzip ? new GZIPInputStream(in,bufferSize) : in, bufferSize);
 	}
 
-	RecordingRows(InputStream decoded) throws IOException { this(decoded, 16384); }
+	RecordingRows(InputStream decoded) throws IOException { this(decoded,16384); }
 
 	private RecordingRows(InputStream decoded, int bufferSize) throws IOException {
-		input = new BufferedInputStream(decoded, bufferSize);
-		raw = RawRecordingReader.detect(input);
-		limited = raw == null ? new RecordingReader.LimitedInput(input) : null;
-		lines = raw == null ? new RecordingReader.Lines(
-			new BufferedReader(new InputStreamReader(limited, StandardCharsets.UTF_8)), bufferSize) : null;
+		input=new BufferedInputStream(decoded,bufferSize);
+		raw=RawRecordingReader.detect(input);
+		limited=raw == null ? new RecordingReader.LimitedInput(input) : null;
+		lines=raw == null ? new RecordingReader.Lines(
+			new BufferedReader(new InputStreamReader(limited,StandardCharsets.UTF_8)), bufferSize) : null;
 	}
 
 	JsonObject header() throws IOException {
-		if (raw != null) return raw.next(null, 32768);
-		String first = lines.next(32768);
-		if (first == null) throw new EOFException("Missing recording header.");
+		if(raw != null) return raw.next(null,32768);
+		String first=lines.next(32768);
+		if(first == null) throw new EOFException("Missing recording header.");
 		return parse(first);
 	}
 
-	private static JsonObject parse(String text) {
+	private static JsonObject parse(String text){
 		RecordingReader.depth(text);
 		return new JsonParser().parse(text).getAsJsonObject();
 	}
 
 	JsonObject next(DoubleFunction<MotionReader.Sink> replay) throws IOException {
-		if (Thread.currentThread().isInterrupted()) throw new IOException("Loading cancelled.");
-		if (raw != null) {
-			var row = raw.next(replay, RecordingReader.MAX_LINE);
-			if (row != null) count++;
+		if(Thread.currentThread().isInterrupted()) throw new IOException("Loading cancelled.");
+		if(raw != null){
+			var row=raw.next(replay,RecordingReader.MAX_LINE);
+			if(row != null) count++;
 			return row;
 		}
-		while ((line = lines.next()) != null) {
-			if (++count > 250_000) throw new IOException("Recording exceeds the reader budget.");
-			if (line.isBlank()) continue;
+		while((line=lines.next()) != null){
+			if(++count>250_000) throw new IOException("Recording exceeds the reader budget.");
+			if(line.isBlank()) continue;
 			try {
 				return parse(line);
-			} catch (RuntimeException e) {
+			} catch(RuntimeException e){
 				throw new IOException("Invalid JSON at line " + count + ".", e);
 			}
 		}
@@ -65,8 +65,8 @@ final class RecordingRows implements Closeable {
 	}
 
 	void expanded(int extra) throws IOException {
-		if (line.length() * 3 + extra > RecordingReader.MAX_LINE
-			&& line.getBytes(StandardCharsets.UTF_8).length + extra > RecordingReader.MAX_LINE) {
+		if(line.length()*3+extra > RecordingReader.MAX_LINE
+			&& line.getBytes(StandardCharsets.UTF_8).length+extra > RecordingReader.MAX_LINE){
 			throw new IOException("Expanded motion exceeds the line budget.");
 		}
 		limited.counted(extra);

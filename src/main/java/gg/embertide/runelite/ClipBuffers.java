@@ -11,7 +11,7 @@ import static java.lang.Math.*;
 // All triggers share a rolling history so a save never consumes the next clip’s lead-in.
 @RequiredArgsConstructor
 final class ClipBuffers {
-	static final double MAX_CLIP_S = 120, SAME_EVENT_S = 1.5;
+	static final double MAX_CLIP_S=120, SAME_EVENT_S=1.5;
 
 	@RequiredArgsConstructor
 	static final class Saved {
@@ -24,7 +24,7 @@ final class ClipBuffers {
 
 	interface Factory { OsrsCapture make(Recorder buffer, Map<String, String> names); }
 	private LongClips history;
-	private final List<CompletableFuture<Void>> writing = new ArrayList<>();
+	private final List<CompletableFuture<Void>> writing=new ArrayList<>();
 	private final LongSupplier nanos;
 	private final Supplier<EmbertideConfig> config;
 	private final Factory factory;
@@ -35,103 +35,103 @@ final class ClipBuffers {
 	private final Supplier<Executor> assembler;
 	private volatile PluginClipRequests pluginRequests;
 	private ClipTriggers.Wanted wanted;
-	private String lastReason = "";
-	private long lastNanos = Long.MIN_VALUE;
+	private String lastReason="";
+	private long lastNanos=Long.MIN_VALUE;
 	private volatile boolean hopping;
 	private long hopStartedNanos;
-	private volatile int historyS = -1, bufferedS = -1;
+	private volatile int historyS=-1, bufferedS=-1;
 
-	int bufferedSeconds() { return bufferedS; }
+	int bufferedSeconds(){ return bufferedS; }
 
-	int historySeconds() { return max(0, historyS); }
+	int historySeconds(){ return max(0,historyS); }
 
-	boolean ready() { return !hopping && historyS >= 0; }
+	boolean ready(){ return !hopping && historyS>=0; }
 
-	void each(Consumer<OsrsCapture> action) { if (history != null) history.each(action); }
+	void each(Consumer<OsrsCapture> action){ if(history != null) history.each(action); }
 
-	void all(Consumer<OsrsCapture> action) { if (!hopping && history != null) history.all(action); }
+	void all(Consumer<OsrsCapture> action){ if(!hopping && history != null) history.all(action); }
 
-	void watch(JsonObject row) {
-		var trigger = ClipTriggers.of(row, wanted);
-		if (trigger == null) return;
-		long now = nanos.getAsLong();
-		boolean same = trigger.reason.equals(lastReason) && (now - lastNanos)/1e9 < SAME_EVENT_S;
-		lastReason = trigger.reason;
-		lastNanos = now;
-		if (same) return;
-		queue(trigger, now);
+	void watch(JsonObject row){
+		var trigger=ClipTriggers.of(row,wanted);
+		if(trigger == null) return;
+		long now=nanos.getAsLong();
+		boolean same=trigger.reason.equals(lastReason) && (now-lastNanos)/1e9 < SAME_EVENT_S;
+		lastReason=trigger.reason;
+		lastNanos=now;
+		if(same) return;
+		queue(trigger,now);
 	}
 
-	void queue(ClipTriggers.Trigger trigger, long now) {
-		if (history != null) history.queue(trigger, now, config.get().clipBefore(), config.get().clipAfter());
+	void queue(ClipTriggers.Trigger trigger, long now){
+		if(history != null) history.queue(trigger, now, config.get().clipBefore(), config.get().clipAfter());
 	}
 
-	PluginClipRequests pluginRequests() { return pluginRequests; }
+	PluginClipRequests pluginRequests(){ return pluginRequests; }
 
-	boolean running() { return !hopping && history != null && history.running(); }
+	boolean running(){ return !hopping && history != null && history.running(); }
 
-	boolean hopping() { return hopping; }
+	boolean hopping(){ return hopping; }
 
-	void beginHop() {
-		if (!running()) return;
-		hopStartedNanos = nanos.getAsLong();
+	void beginHop(){
+		if(!running()) return;
+		hopStartedNanos=nanos.getAsLong();
 		all(c -> c.loading(true));
 		rediscover();
-		hopping = true;
+		hopping=true;
 	}
 
-	boolean resumeHop(String account) {
-		if (history == null || !history.belongsTo(account)) {
+	boolean resumeHop(String account){
+		if(history == null || !history.belongsTo(account)){
 			stop();
 			return false;
 		}
-		hopping = false;
-		long now = nanos.getAsLong();
-		history.resume(hopStartedNanos, now);
-		if (now - hopStartedNanos >= LongClips.SECOND * MAX_CLIP_S) {
+		hopping=false;
+		long now=nanos.getAsLong();
+		history.resume(hopStartedNanos,now);
+		if(now-hopStartedNanos >= LongClips.SECOND*MAX_CLIP_S){
 			stop();
 			return false;
 		}
 		return running();
 	}
 
-	void sceneChanged(WorldView view) { if (history != null) history.sceneChanged(view); }
+	void sceneChanged(WorldView view){ if(history != null) history.sceneChanged(view); }
 
-	void rediscover() { if (history != null) history.rediscover(); }
+	void rediscover(){ if(history != null) history.rediscover(); }
 
-	SceneSnapshot tick(boolean can, ClipTriggers.Wanted wanted, int beforeS, int afterS) {
-		this.wanted = wanted;
-		long now = nanos.getAsLong();
-		if (!can || wanted == null || !wanted.any()) {
+	SceneSnapshot tick(boolean can, ClipTriggers.Wanted wanted, int beforeS, int afterS){
+		this.wanted=wanted;
+		long now=nanos.getAsLong();
+		if(!can || wanted == null || !wanted.any()){
 			stop();
 			return null;
 		}
 
-		int retain = max(5, min(600, wanted.beforeSeconds(beforeS)));
-		if (history == null) {
-			history = new LongClips(gson.get(), worker, assembler.get(), factory, files, this::watch, completed, writing);
+		int retain=max(5, min(600, wanted.beforeSeconds(beforeS)));
+		if(history == null){
+			history=new LongClips(gson.get(), worker, assembler.get(), factory, files, this::watch, completed, writing);
 		}
-		var opened = history.tick(now, afterS, retain);
-		bufferedS = history.running() ? history.available() : -1;
-		historyS = min(beforeS, bufferedS);
-		if (!wanted.plugins || !running()) { pluginRequests = null; }
-		else if (pluginRequests == null) { pluginRequests = new PluginClipRequests(); }
+		var opened=history.tick(now,afterS,retain);
+		bufferedS=history.running() ? history.available() : -1;
+		historyS=min(beforeS,bufferedS);
+		if(!wanted.plugins || !running()){ pluginRequests=null; }
+		else if(pluginRequests == null){ pluginRequests=new PluginClipRequests(); }
 		return opened;
 	}
 
-	void clientTick() { each(OsrsCapture::clientTick); }
+	void clientTick(){ each(OsrsCapture::clientTick); }
 
-	void clipKey() { all(c -> c.clipMark(0)); }
+	void clipKey(){ all(c -> c.clipMark(0)); }
 
-	CompletableFuture<Void> stop() {
-		if (history != null) history.stop(nanos.getAsLong());
+	CompletableFuture<Void> stop(){
+		if(history != null) history.stop(nanos.getAsLong());
 		writing.removeIf(CompletableFuture::isDone);
-		history = null;
-		pluginRequests = null;
-		bufferedS = -1;
-		historyS = -1;
-		hopping = false;
-		lastReason = "";
+		history=null;
+		pluginRequests=null;
+		bufferedS=-1;
+		historyS=-1;
+		hopping=false;
+		lastReason="";
 		return CompletableFuture.allOf(writing.toArray(new CompletableFuture<?>[0]));
 	}
 }

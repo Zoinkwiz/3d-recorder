@@ -10,7 +10,7 @@ import net.runelite.client.util.Filepath;
 
 @RequiredArgsConstructor
 final class PluginClipResults {
-	private static final long FILE_LIFETIME = TimeUnit.SECONDS.toNanos(60);
+	private static final long FILE_LIFETIME=TimeUnit.SECONDS.toNanos(60);
 
 	@AllArgsConstructor
 	static final class Request {
@@ -30,101 +30,101 @@ final class PluginClipResults {
 	private final LongSupplier nanos;
 	private final Consumer<PluginMessage> post;
 
-	private final Map<String, Saved> pending = new LinkedHashMap<>();
+	private final Map<String, Saved> pending=new LinkedHashMap<>();
 	private volatile long generation, fileGeneration;
 
-	void listen(ClipTriggers.Trigger trigger, Object id, boolean includeFile) {
-		long current = generation;
-		long files = fileGeneration;
-		if (id instanceof String && ((String) id).matches("[A-Za-z0-9._:-]{1,64}") && allowed.getAsBoolean()) {
+	void listen(ClipTriggers.Trigger trigger, Object id, boolean includeFile){
+		long current=generation;
+		long files=fileGeneration;
+		if(id instanceof String && ((String) id).matches("[A-Za-z0-9._:-]{1,64}") && allowed.getAsBoolean()){
 			trigger.requests.add(new Request((String) id, current, includeFile && filesAllowed.getAsBoolean() ? files : -1));
 		}
 	}
 
-	synchronized void revokeFiles() {
+	synchronized void revokeFiles(){
 		fileGeneration++;
 	}
 
-	synchronized void clear() {
+	synchronized void clear(){
 		generation++;
 		pending.clear();
 	}
 
-	void saveFailed(ClipTriggers.Trigger trigger) {
-		for (var request : trigger.requests) send(request, Map.of("requestId", request.id, "status", "saveFailed"));
+	void saveFailed(ClipTriggers.Trigger trigger){
+		for(var request : trigger.requests) send(request, Map.of("requestId",request.id,"status","saveFailed"));
 	}
 
-	synchronized void saved(ClipTriggers.Trigger trigger, String name, String clipId, Filepath file) {
-		if (trigger.requests.isEmpty() || !allowed.getAsBoolean()) return;
-		for (var request : trigger.requests) {
-			if (request.generation != generation) continue;
-			pending.putIfAbsent(name, new Saved(clipId, trigger.requests));
+	synchronized void saved(ClipTriggers.Trigger trigger, String name, String clipId, Filepath file){
+		if(trigger.requests.isEmpty() || !allowed.getAsBoolean()) return;
+		for(var request : trigger.requests){
+			if(request.generation != generation) continue;
+			pending.putIfAbsent(name, new Saved(clipId,trigger.requests));
 			send(request, Map.of("requestId", request.id, "status", "saved", "clipId", clipId, "fileName", name),
 				request.fileGeneration == fileGeneration ? file : null);
 		}
-		while (pending.size() > ClipLinks.KEPT) pending.remove(pending.keySet().iterator().next());
+		while(pending.size() > ClipLinks.KEPT) pending.remove(pending.keySet().iterator().next());
 	}
 
-	synchronized void uploaded(String name, ClipShare.Link link) {
-		Saved saved = pending.remove(name);
-		if (saved == null) return;
+	synchronized void uploaded(String name, ClipShare.Link link){
+		Saved saved=pending.remove(name);
+		if(saved == null) return;
 
-		for (var request : saved.requests) {
+		for(var request : saved.requests){
 			send(request, Map.of("requestId", request.id, "status", "uploaded", "clipId", saved.clipId,
 				"recordingId", link.recordingId, "url", link.url, "expiresAt", link.expiresAt));
 		}
 	}
 
-	synchronized void uploadStopped(String name, boolean cancelled) {
-		Saved saved = cancelled ? pending.remove(name) : pending.get(name);
-		if (saved == null) return;
-		for (var request : saved.requests) {
+	synchronized void uploadStopped(String name, boolean cancelled){
+		Saved saved=cancelled ? pending.remove(name) : pending.get(name);
+		if(saved == null) return;
+		for(var request : saved.requests){
 			send(request, Map.of("requestId", request.id, "status", cancelled ? "uploadCancelled" : "uploadFailed",
 				"clipId", saved.clipId));
 		}
 	}
 
-	private void send(Request request, Map<String, Object> data) { send(request, data, null); }
+	private void send(Request request, Map<String, Object> data){ send(request,data,null); }
 
-	private void send(Request request, Map<String, Object> data, Filepath file) {
+	private void send(Request request, Map<String, Object> data, Filepath file){
 		client.execute(() -> {
-			if (request.generation == generation && allowed.getAsBoolean()) {
-				var result = data;
-				if (file != null && request.fileGeneration == fileGeneration && filesAllowed.getAsBoolean()) {
-					long issued = nanos.getAsLong();
-					Map<String, Object> withFile = new HashMap<>(data);
-					withFile.put("openFile", (Callable<InputStream>) () -> open(request, file, issued));
-					result = Map.copyOf(withFile);
+			if(request.generation == generation && allowed.getAsBoolean()){
+				var result=data;
+				if(file != null && request.fileGeneration == fileGeneration && filesAllowed.getAsBoolean()){
+					long issued=nanos.getAsLong();
+					Map<String, Object> withFile=new HashMap<>(data);
+					withFile.put("openFile", (Callable<InputStream>) () -> open(request,file,issued));
+					result=Map.copyOf(withFile);
 				}
-				post.accept(new PluginMessage("3d-recorder", "clipResult", result));
+				post.accept(new PluginMessage("3d-recorder","clipResult",result));
 			}
 		});
 	}
 
 	private void checkAccess(Request request, long issued) throws IOException {
-		if (request.generation != generation || request.fileGeneration != fileGeneration
-			|| nanos.getAsLong() - issued >= FILE_LIFETIME || !allowed.getAsBoolean() || !filesAllowed.getAsBoolean()) {
+		if(request.generation != generation || request.fileGeneration != fileGeneration
+			|| nanos.getAsLong()-issued >= FILE_LIFETIME || !allowed.getAsBoolean() || !filesAllowed.getAsBoolean()){
 			throw new IOException("Access to this clip has ended.");
 		}
-		if (!background.getAsBoolean()) throw new IOException("Read clips on a background thread.");
+		if(!background.getAsBoolean()) throw new IOException("Read clips on a background thread.");
 	}
 
 	private InputStream open(Request request, Filepath file, long issued) throws IOException {
-		checkAccess(request, issued);
+		checkAccess(request,issued);
 		InputStream source;
-		try { source = file.openInputStream(); }
-		catch (IOException | RuntimeException e) { throw new IOException("Could not open the saved clip."); }
-		return new InputStream() {
+		try { source=file.openInputStream(); }
+		catch(IOException | RuntimeException e){ throw new IOException("Could not open the saved clip."); }
+		return new InputStream(){
 			@Override
 			public int read() throws IOException {
-				checkAccess(request, issued);
+				checkAccess(request,issued);
 				return source.read();
 			}
 
 			@Override
 			public int read(byte[] bytes, int offset, int length) throws IOException {
-				checkAccess(request, issued);
-				return source.read(bytes, offset, length);
+				checkAccess(request,issued);
+				return source.read(bytes,offset,length);
 			}
 
 			@Override public void close() throws IOException { source.close(); }

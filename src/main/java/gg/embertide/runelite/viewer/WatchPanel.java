@@ -11,103 +11,103 @@ import static javax.swing.BorderFactory.createEmptyBorder;
 final class WatchPanel extends JPanel {
 	enum View { CLOSED, WAITING, WINDOW }
 
-	private final JPanel player = new JPanel();
-	private final Component playerGap = Box.createVerticalStrut(6);
-	private final JLabel file = new JLabel();
-	private final JTextArea status = text("");
+	private final JPanel player=new JPanel();
+	private final Component playerGap=Box.createVerticalStrut(6);
+	private final JLabel file=new JLabel();
+	private final JTextArea status=text("");
 	private View view;
 	private final JButton window, restart, play, back, next, death, reset;
 	private final JCheckBox hits, gameInterface, clicks, creator, loop, mute, effects;
 	private final JComponent[] controls;
-	private final JLabel damage = new JLabel();
-	private final JLabel restore = new JLabel(help("reopen"));
-	private final JSlider seek = new JSlider(0, 10000, 0);
-	private static final double[] RATES = {.25, .5, 1, 2, 4};
-	private final JComboBox<String> speed = new JComboBox<>(new String[]{"0.25×", "0.5×", "1×", "2×", "4×"});
-	private final JSlider game = new JSlider(0, 100), voice = new JSlider(0, 100);
-	private final JSlider delay = new JSlider(-PlaybackMix.MAX_DELAY_MS, PlaybackMix.MAX_DELAY_MS);
-	private final JPanel gameRow = level("Game", game, "Game effect volume",
+	private final JLabel damage=new JLabel();
+	private final JLabel restore=new JLabel(help("reopen"));
+	private final JSlider seek=new JSlider(0,10000,0);
+	private static final double[] RATES={.25, .5, 1, 2, 4};
+	private final JComboBox<String> speed=new JComboBox<>(new String[]{"0.25×", "0.5×", "1×", "2×", "4×"});
+	private final JSlider game=new JSlider(0,100), voice=new JSlider(0,100);
+	private final JSlider delay=new JSlider(-PlaybackMix.MAX_DELAY_MS, PlaybackMix.MAX_DELAY_MS);
+	private final JPanel gameRow=level("Game", game, "Game effect volume",
 		help("game"));
-	private final JPanel voiceRow = level("Voice", voice, "Recorded voice volume",
+	private final JPanel voiceRow=level("Voice", voice, "Recorded voice volume",
 		help("voiceLevel"));
-	private final JPanel delayRow = level("Sync", delay, "Voice sync in milliseconds",
+	private final JPanel delayRow=level("Sync", delay, "Voice sync in milliseconds",
 		help("sync"));
-	private final JLabel time = new JLabel("0:00 / 0:00");
+	private final JLabel time=new JLabel("0:00 / 0:00");
 	private boolean updating;
 	private double duration;
 
-	WatchPanel(Viewer viewer, PlaybackMix mix) {
-		play = button("Play", () -> viewer.toggle());
-		restart = button("Restart", () -> viewer.seek(0));
-		back = button("-1 tick", () -> viewer.step(false));
-		next = button("+1 tick", () -> viewer.step(true));
-		death = button("Review death", () -> viewer.reviewDeath());
-		reset = button("Reset audio", () -> {
+	WatchPanel(Viewer viewer, PlaybackMix mix){
+		play=button("Play", () -> viewer.toggle());
+		restart=button("Restart", () -> viewer.seek(0));
+		back=button("-1 tick", () -> viewer.step(false));
+		next=button("+1 tick", () -> viewer.step(true));
+		death=button("Review death", () -> viewer.reviewDeath());
+		reset=button("Reset audio", () -> {
 			setLevels(PlaybackMix.DEFAULT);
 			viewer.mix(PlaybackMix.DEFAULT);
 		});
-		window = button("", () -> {
-			if (view == View.CLOSED) viewer.showWindow();
+		window=button("", () -> {
+			if(view == View.CLOSED) viewer.showWindow();
 			else viewer.clear();
 		});
-		hits = option("Hits and prayers", viewer::hitsplats);
-		Consumer<Boolean> screen = ignored -> screenChanged(viewer);
-		gameInterface = option("Show game interface", screen);
-		clicks = option("Show clicks", screen);
-		creator = option("Hide replay controls", viewer::creator);
-		loop = option("Loop", viewer::loop);
+		hits=option("Hits and prayers", viewer::hitsplats);
+		Consumer<Boolean> screen=ignored -> screenChanged(viewer);
+		gameInterface=option("Show game interface",screen);
+		clicks=option("Show clicks",screen);
+		creator=option("Hide replay controls", viewer::creator);
+		loop=option("Loop", viewer::loop);
 		loop.setSelected(true);
-		controls = new JComponent[]{window, restart, seek, speed, loop};
-		mute = option("Mute recorded voice", viewer::mute);
-		effects = option("Play game effects", viewer::playEffects);
+		controls=new JComponent[]{window, restart, seek, speed, loop};
+		mute=option("Mute recorded voice", viewer::mute);
+		effects=option("Play game effects", viewer::playEffects);
 
 		setOpaque(false);
-		setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+		setLayout(new BoxLayout(this,BoxLayout.Y_AXIS));
 		setAlignmentX(LEFT_ALIGNMENT);
-		player.setLayout(new BoxLayout(player, BoxLayout.Y_AXIS));
+		player.setLayout(new BoxLayout(player,BoxLayout.Y_AXIS));
 		player.setAlignmentX(LEFT_ALIGNMENT);
 		player.setBackground(DARKER_GRAY_COLOR);
-		player.setBorder(createEmptyBorder(8, 8, 8, 8));
-		file.putClientProperty("html.disable", true);
+		player.setBorder(createEmptyBorder(8,8,8,8));
+		file.putClientProperty("html.disable",true);
 		file.setForeground(Color.WHITE);
 		file.setMinimumSize(new Dimension(0, file.getFontMetrics(file.getFont()).getHeight()));
 		speed.setSelectedIndex(2);
 		seek.setOpaque(false);
-		tip(hits, "hits");
+		tip(hits,"hits");
 		damage.setForeground(BRAND_ORANGE);
 		restore.setForeground(LIGHT_GRAY_COLOR);
 		restore.setVisible(false);
-		tip(gameInterface, "interface");
-		tip(clicks, "clicks");
-		tip(creator, "hideControls");
-		tip(death, "death");
+		tip(gameInterface,"interface");
+		tip(clicks,"clicks");
+		tip(creator,"hideControls");
+		tip(death,"death");
 		fullWidth(death);
-		tip(back, "back");
-		tip(next, "next");
+		tip(back,"back");
+		tip(next,"next");
 		mute.setVisible(false);
 		effects.setVisible(false);
-		tip(effects, "effects");
-		tip(reset, "reset");
+		tip(effects,"effects");
+		tip(reset,"reset");
 		setLevels(mix);
-		JTextArea hint = text(help("camera"));
+		JTextArea hint=text(help("camera"));
 		hint.setVisible(false);
-		var camera = button("Camera controls", () -> hint.setVisible(!hint.isVisible()));
+		var camera=button("Camera controls", () -> hint.setVisible(!hint.isVisible()));
 		camera.setHorizontalAlignment(JButton.LEFT);
 		window.setHorizontalAlignment(JButton.RIGHT);
 		camera.setForeground(BRAND_ORANGE);
-		for (var button : new JButton[]{camera, window}) {
+		for(var button : new JButton[]{camera, window}){
 			button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-			button.setBorder(createEmptyBorder(4, 0, 4, 0));
+			button.setBorder(createEmptyBorder(4,0,4,0));
 			button.setContentAreaFilled(false);
 		}
-		var tools = row();
-		tools.add(camera, WEST);
-		tools.add(window, CENTER);
-		for (var c : new JComponent[]{file, seek, time, pair(play, restart), pair(back, next), pair(speed, loop),
+		var tools=row();
+		tools.add(camera,WEST);
+		tools.add(window,CENTER);
+		for(var c : new JComponent[]{file, seek, time, pair(play,restart), pair(back,next), pair(speed,loop),
 			death, hits, damage, gameInterface, clicks, creator, restore,
-			effects, gameRow, mute, voiceRow, delayRow, reset, tools, hint}) {
+			effects, gameRow, mute, voiceRow, delayRow, reset, tools, hint}){
 			c.setAlignmentX(LEFT_ALIGNMENT);
-			if (c instanceof JPanel) player.add(Box.createVerticalStrut(5));
+			if(c instanceof JPanel) player.add(Box.createVerticalStrut(5));
 			player.add(c);
 		}
 		player.setVisible(false);
@@ -115,50 +115,50 @@ final class WatchPanel extends JPanel {
 		playerGap.setVisible(false);
 		add(playerGap);
 		status.setVisible(false);
-		status.setBorder(createEmptyBorder(5, 0, 6, 0));
+		status.setBorder(createEmptyBorder(5,0,6,0));
 		add(status);
-		var load = button("Open recording…", () -> viewer.choose(this));
+		var load=button("Open recording…", () -> viewer.choose(this));
 		fullWidth(load);
 		load.setAlignmentX(LEFT_ALIGNMENT);
 		add(load);
 		seek.addChangeListener(e -> {
-			if (!updating && !seek.getValueIsAdjusting()) viewer.seek(duration*seek.getValue()/10000.0);
+			if(!updating && !seek.getValueIsAdjusting()) viewer.seek(duration*seek.getValue()/10000.0);
 		});
-		speed.addActionListener(e -> { if (!updating) viewer.speed(RATES[speed.getSelectedIndex()]); });
-		for (var slider : new JSlider[]{game, voice, delay}) {
+		speed.addActionListener(e -> { if(!updating) viewer.speed(RATES[speed.getSelectedIndex()]); });
+		for(var slider : new JSlider[]{game, voice, delay}){
 			slider.addChangeListener(e -> {
-				if (!updating) viewer.mix(new PlaybackMix(game.getValue(), voice.getValue(), delay.getValue()));
+				if(!updating) viewer.mix(new PlaybackMix(game.getValue(), voice.getValue(), delay.getValue()));
 			});
 		}
 	}
 
-	private static void fullWidth(JComponent c) {
+	private static void fullWidth(JComponent c){
 		c.setMaximumSize(new Dimension(Integer.MAX_VALUE, c.getPreferredSize().height));
 	}
 
-	private void screenChanged(Viewer viewer) {
+	private void screenChanged(Viewer viewer){
 		viewer.screen(gameInterface.isSelected(), clicks.isSelected());
 	}
 
-	private static JCheckBox option(String text, Consumer<Boolean> action) {
-		var option = new JCheckBox(text);
+	private static JCheckBox option(String text, Consumer<Boolean> action){
+		var option=new JCheckBox(text);
 		option.setOpaque(false);
 		option.addActionListener(e -> action.accept(option.isSelected()));
 		return option;
 	}
 
-	private void setLevels(PlaybackMix mix) {
-		updating = true;
+	private void setLevels(PlaybackMix mix){
+		updating=true;
 		game.setValue(mix.effects);
 		voice.setValue(mix.voice);
 		delay.setValue(mix.delayMs);
-		updating = false;
+		updating=false;
 	}
 
-	void playback(double rate, boolean looping, boolean hasVoice, boolean muted, boolean hasEffects, boolean playEffects) {
-		updating = true;
-		for (int i = 0; i < RATES.length; i++) {
-			if (rate == RATES[i] && speed.getSelectedIndex() != i) speed.setSelectedIndex(i);
+	void playback(double rate, boolean looping, boolean hasVoice, boolean muted, boolean hasEffects, boolean playEffects){
+		updating=true;
+		for(int i=0; i < RATES.length; i++){
+			if(rate == RATES[i] && speed.getSelectedIndex() != i) speed.setSelectedIndex(i);
 		}
 		loop.setSelected(looping);
 		mute.setVisible(hasVoice);
@@ -169,23 +169,23 @@ final class WatchPanel extends JPanel {
 		effects.setSelected(playEffects);
 		gameRow.setVisible(hasEffects);
 		reset.setVisible(hasVoice || hasEffects);
-		updating = false;
+		updating=false;
 	}
 
-	void screen(boolean hasInterface, boolean hasClicks, boolean showInterface, boolean showClicks, boolean clean) {
+	void screen(boolean hasInterface, boolean hasClicks, boolean showInterface, boolean showClicks, boolean clean){
 		display(gameInterface, hasInterface, showInterface, clean);
 		display(clicks, hasClicks, showClicks, clean);
 	}
 
-	private static void display(JCheckBox option, boolean available, boolean selected, boolean clean) {
+	private static void display(JCheckBox option, boolean available, boolean selected, boolean clean){
 		option.setVisible(available);
 		option.setSelected(selected);
 		option.setEnabled(!clean);
 	}
 
-	void review(boolean hasDeath, boolean hasHits, boolean showHits, boolean clean, String hit) {
+	void review(boolean hasDeath, boolean hasHits, boolean showHits, boolean clean, String hit){
 		death.setVisible(hasDeath);
-		display(hits, hasHits, showHits, clean);
+		display(hits,hasHits,showHits,clean);
 		creator.setSelected(clean);
 		restore.setVisible(clean && creator.isVisible());
 
@@ -194,91 +194,91 @@ final class WatchPanel extends JPanel {
 	}
 
 	void update(String filename, String title, String message, String detail, double elapsed, double total,
-		boolean playing, boolean ready, boolean loading, View state) {
+		boolean playing, boolean ready, boolean loading, View state){
 		player.setVisible(ready);
 		playerGap.setVisible(ready);
-		label(file, title);
-		if (!filename.equals(file.getToolTipText())) file.setToolTipText(filename);
-		String notice = message.isEmpty() || detail.isEmpty() ? message + detail : message + "\n" + detail;
-		if (!notice.equals(status.getText())) {
+		label(file,title);
+		if(!filename.equals(file.getToolTipText())) file.setToolTipText(filename);
+		String notice=message.isEmpty() || detail.isEmpty() ? message+detail : message + "\n" + detail;
+		if(!notice.equals(status.getText())){
 			status.setText(notice);
 			status.setVisible(!notice.isEmpty());
 		}
-		if (!ready) return;
-		duration = total;
-		String playText = playing ? "Pause" : "Play";
-		if (!playText.equals(play.getText())) play.setText(playText);
-		if (view != state) {
-			view = state;
+		if(!ready) return;
+		duration=total;
+		String playText=playing ? "Pause" : "Play";
+		if(!playText.equals(play.getText())) play.setText(playText);
+		if(view != state){
+			view=state;
 			window.setText(state == View.CLOSED ? "Show window" : "Close");
 		}
 		play.setEnabled(state == View.WINDOW && !loading);
-		back.setEnabled(play.isEnabled() && elapsed > 0);
+		back.setEnabled(play.isEnabled() && elapsed>0);
 		next.setEnabled(play.isEnabled() && elapsed < total);
 		death.setEnabled(play.isEnabled());
 		creator.setVisible(state == View.WINDOW);
 		restore.setVisible(state == View.WINDOW && creator.isSelected());
-		for (var control : controls) control.setEnabled(!loading);
-		String fraction = playing ? "" : String.format(".%03d", (int) Math.floor(elapsed*1000 + 1e-6) % 1000);
-		label(time, format(elapsed) + fraction + " / " + format(total));
-		if (!seek.getValueIsAdjusting()) {
-			updating = true;
-			seek.setValue(total <= 0 ? 0 : (int) Math.round(10000*elapsed/total));
-			updating = false;
+		for(var control : controls) control.setEnabled(!loading);
+		String fraction=playing ? "" : String.format(".%03d", (int) Math.floor(elapsed*1000+1e-6)%1000);
+		label(time, format(elapsed)+fraction + " / " + format(total));
+		if(!seek.getValueIsAdjusting()){
+			updating=true;
+			seek.setValue(total<=0 ? 0 : (int) Math.round(10000*elapsed/total));
+			updating=false;
 		}
 	}
 
-	static String format(double seconds) {
-		int s = (int) Math.max(0, seconds);
-		return String.format("%d:%02d", s/60, s % 60);
+	static String format(double seconds){
+		int s=(int) Math.max(0,seconds);
+		return String.format("%d:%02d", s/60, s%60);
 	}
 
-	private static void label(JLabel label, String text) {
-		if (!text.equals(label.getText())) label.setText(text);
+	private static void label(JLabel label, String text){
+		if(!text.equals(label.getText())) label.setText(text);
 	}
 
-	private static JPanel row() {
-		var row = new JPanel(new BorderLayout(4, 0));
+	private static JPanel row(){
+		var row=new JPanel(new BorderLayout(4,0));
 		row.setOpaque(false);
 		return row;
 	}
 
-	private static JPanel level(String name, JSlider slider, String accessibleName, String tip) {
-		var row = row();
-		var label = new JLabel(name);
+	private static JPanel level(String name, JSlider slider, String accessibleName, String tip){
+		var row=row();
+		var label=new JLabel(name);
 		label.setLabelFor(slider);
-		boolean timing = slider.getMinimum() < 0;
-		var value = new JLabel(timing ? "+1000 ms" : "100%", JLabel.RIGHT);
+		boolean timing=slider.getMinimum()<0;
+		var value=new JLabel(timing ? "+1000 ms" : "100%", JLabel.RIGHT);
 		value.setPreferredSize(value.getPreferredSize());
 		slider.setOpaque(false);
 		slider.setPreferredSize(new Dimension(76, slider.getPreferredSize().height));
 		slider.getAccessibleContext().setAccessibleName(accessibleName);
-		for (var c : new JComponent[]{label, slider, value}) c.setToolTipText(tip);
-		Runnable showValue = () -> {
-			int n = slider.getValue();
-			value.setText(timing ? (n > 0 ? "+" : "") + n + " ms" : n + "%");
+		for(var c : new JComponent[]{label, slider, value}) c.setToolTipText(tip);
+		Runnable showValue=() -> {
+			int n=slider.getValue();
+			value.setText(timing ? (n>0 ? "+" : "")+n + " ms" : n + "%");
 		};
 		slider.addChangeListener(e -> showValue.run());
 		showValue.run();
-		row.add(label, WEST);
-		row.add(slider, CENTER);
-		row.add(value, EAST);
+		row.add(label,WEST);
+		row.add(slider,CENTER);
+		row.add(value,EAST);
 		fullWidth(row);
 		return row;
 	}
 
-	private static JPanel pair(JComponent left, JComponent right) {
-		var row = new JPanel(new GridLayout(1, 2, 6, 0));
+	private static JPanel pair(JComponent left, JComponent right){
+		var row=new JPanel(new GridLayout(1,2,6,0));
 		row.setOpaque(false);
 		row.add(left);
 		row.add(right);
 		return row;
 	}
 
-	private static JTextArea text(String content) {
-		JTextArea area = new JTextArea(content) {
+	private static JTextArea text(String content){
+		JTextArea area=new JTextArea(content){
 			@Override
-			public Dimension getMaximumSize() { return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
+			public Dimension getMaximumSize(){ return new Dimension(Integer.MAX_VALUE, getPreferredSize().height); }
 		};
 		area.setFont(new JLabel().getFont());
 		area.setColumns(20);
