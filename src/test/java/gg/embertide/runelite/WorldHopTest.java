@@ -54,6 +54,7 @@ import net.runelite.api.Scene;
 import net.runelite.api.SceneTilePaint;
 import net.runelite.api.Skill;
 import net.runelite.api.Tile;
+import net.runelite.api.WorldEntity;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ActorDeath;
@@ -294,6 +295,49 @@ public class WorldHopTest
 		when(scene.getTiles()).thenReturn(new Tile[][][]{{{tile}}});
 		when(tile.getSceneTilePaint()).thenReturn(paint);
 		return paint;
+	}
+
+	@Test
+	public void lastBoatUnloadsOnAnEmptyTickAndCanReturnUnderTheSameId() throws IOException
+	{
+		WorldView view = client.getTopLevelWorldView();
+		WorldView deck = mock(WorldView.class);
+		WorldEntity boat = mock(WorldEntity.class);
+		Scene scene = mock(Scene.class);
+		when(boat.getWorldView()).thenReturn(deck);
+		when(deck.getId()).thenReturn(7);
+		when(deck.getSizeX()).thenReturn(1);
+		when(deck.getSizeY()).thenReturn(1);
+		when(deck.getScene()).thenReturn(scene);
+		when(scene.getTiles()).thenReturn(new Tile[4][1][1]);
+		List<WorldEntity> loaded = new ArrayList<>();
+		IndexedObjectSet<?> entities = mock(IndexedObjectSet.class);
+		when(entities.iterator()).thenAnswer(call -> loaded.iterator());
+		doReturn(entities).when(view).worldEntities();
+		plugin.startRecording();
+		loaded.add(boat);
+		tick(1);
+		tick(2); // A stationary boat is still loaded.
+		doReturn(null).when(view).worldEntities();
+		tick(3); // An unavailable view cannot confirm an unload.
+		doReturn(entities).when(view).worldEntities();
+		loaded.clear();
+		tick(4);
+		tick(5); // No duplicate removal while the sea stays empty.
+		loaded.add(boat);
+		tick(6);
+		plugin.stopRecording();
+
+		List<JsonObject> session = rows(file);
+		List<JsonObject> boats = payloads(session, RowTypes.BOAT);
+		assertEquals(List.of("scene", "gone", "scene"), boats.stream()
+			.map(row -> row.get("scope").getAsString()).filter(scope -> !scope.equals("ground")).collect(Collectors.toList()));
+		assertEquals(8, boats.stream().filter(row -> row.get("scope").getAsString().equals("ground")).count());
+		assertTrue(boats.stream().allMatch(row -> row.get("boat").getAsString().equals("boat:7")));
+		// Each tick writes the player's position immediately after the boat scan.
+		assertEquals(3, session.stream().takeWhile(row -> !RowTypes.BOAT.equals(row.get("type").getAsString())
+			|| !"gone".equals(row.getAsJsonObject("payload").get("scope").getAsString()))
+			.filter(row -> RowTypes.POSITION.equals(row.get("type").getAsString())).count());
 	}
 
 	@Test

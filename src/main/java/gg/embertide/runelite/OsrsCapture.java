@@ -847,7 +847,8 @@ public final class OsrsCapture {
 			lastPlayerCell=cell;
 			discoverCells(view,at,t);
 		}
-		if(recording && boats) boatScenes(view,t);
+		// An empty view must retire the last boat, even if no other boat ever loads.
+		if(recording && (boats || !boatScenes.isEmpty())) boatScenes(view,t);
 		if(!recording) return false;
 		appearance(me,PLAYER,t);
 		pose(view, me, PLAYER, at, t, true, -1);
@@ -1152,8 +1153,10 @@ public final class OsrsCapture {
 	}
 
 	private void boatScenes(WorldView top, double t){
+		var entities=top.worldEntities();
+		if(entities == null) return; // No view data to confirm an unload.
 		Set<Integer> loaded=new HashSet<>();
-		for(var entity : top.worldEntities()){
+		for(var entity : entities){
 			WorldView own=entity == null ? null : entity.getWorldView();
 			if(own == null) continue;
 			int id=own.getId();
