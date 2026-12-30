@@ -111,6 +111,7 @@ public class EmbertidePlugin extends Plugin {
 	private volatile ClipShare clipShare;
 	private final ClipLinks links=new ClipLinks();
 	private String removingLocal;
+	private String latestUpload;
 	private volatile ClipShare.Status accountStatus;
 	private volatile long connectingUntil;
 	private final ClipToast toast=new ClipToast(() -> this.nanos.getAsLong());
@@ -300,15 +301,16 @@ public class EmbertidePlugin extends Plugin {
 
 	@Subscribe
 	public void onPluginMessage(PluginMessage message){
-		if(!"3d-recorder".equals(message.getNamespace()) || !"clip".equals(message.getName())) return;
+		boolean dink = "dinkplugin".equals(message.getNamespace());
+		if (!dink && (!"3d-recorder".equals(message.getNamespace()) || !"clip".equals(message.getName()))) return;
 		PluginClipRequests requests=clips.pluginRequests();
-		if(requests == null || !enabled || !loggedIn || !config.clipPlugins()) return;
+		if (requests == null || !enabled || !loggedIn || !(dink ? config.clipDink() : config.clipPlugins())) return;
 		long now=nanos.getAsLong();
-		var trigger=requests.accept(message.getData(), now);
+		var trigger = dink ? requests.dink(message.getName(), now) : requests.accept(message.getData(), now);
 		if(trigger == null) return;
-		clipResults.listen(trigger, message.getData().get("requestId"), Boolean.TRUE.equals(message.getData().get("includeFile")));
+		if (!dink) clipResults.listen(trigger, message.getData().get("requestId"), Boolean.TRUE.equals(message.getData().get("includeFile")));
 		clientThread.invoke(() -> {
-			if(requests == clips.pluginRequests() && enabled && loggedIn && config.clipPlugins() && clips.running()){
+			if (requests == clips.pluginRequests() && enabled && loggedIn && (dink ? config.clipDink() : config.clipPlugins()) && clips.running()) {
 				clips.queue(trigger,now);
 			} else { clipResults.saveFailed(trigger); }
 		});
@@ -651,6 +653,7 @@ public class EmbertidePlugin extends Plugin {
 	}
 
 	private void stopSharingAndListening(){
+		links.endPreviews();
 		stopMicrophone();
 		clipResults.clear();
 		var routes=webhooks;
@@ -926,7 +929,7 @@ public class EmbertidePlugin extends Plugin {
 		var savedClip=new SavedFile(name, finished.seconds, title, finished.microphone);
 		if(file instanceof MccrFileRecorder) savedClip.at(((MccrFileRecorder) file).path());
 		var routes=webhooks;
-		if(routes != null) savedClip.delivery=routes.plan(trigger.reason);
+		if (routes != null) savedClip.delivery = routes.plan(trigger.reason, trigger.includesDink);
 		savedClips.add(savedClip);
 		Filepath path=file.state() == Recorder.State.COMPLETE ? savedClip.path : null;
 		clipResults.saved(trigger,name,finished.id,path);
@@ -1063,7 +1066,7 @@ public class EmbertidePlugin extends Plugin {
 		var share=share(from);
 		var local=savedFile(name);
 		double seconds=local == null ? 0 : local.seconds;
-		byte[] thumbnail=config.clipThumbnail() ? ClipThumbnail.render(client,clientThread,file) : null;
+		byte[] thumbnail = config.clipThumbnail() ? Objects.requireNonNullElse(ClipThumbnail.render(client, clientThread, file), new byte[0]) : null;
 		var link=share.upload(file, title, name, seconds, include, thumbnail,
 			percent -> {
 				links.uploading(name,percent);
@@ -1072,12 +1075,30 @@ public class EmbertidePlugin extends Plugin {
 		var kept=new Kept(name, title, seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey,
 			hasMicrophone, include.microphone);
 		if(local != null && local.path != null) kept.subfolder=RecordingFolders.relative(from, local.path.getParent());
-		links.ready(kept);
-		clipResults.uploaded(name,link);
+		latestUpload = name;
+		if (enabled) links.preparing(kept); else links.ready(kept);
 		keepLinks(from);
-		copyLink(link.url,title);
-		notifyWebhooks(name,link.url);
-		if(share.connected()){ refreshAccount(); } else { accountStatus=null; }
+		deliver(kept, link, thumbnail == null ? null : share, nanos.getAsLong() + TimeUnit.MINUTES.toNanos(1));
+		if (share.connected()) refreshAccount(); else accountStatus = null;
+	}
+
+	void deliver(Kept kept, ClipShare.Link link, ClipShare share, long until) {
+		String name = kept.name;
+		var on = network;
+		if (!enabled || on == null || links.kept(name) != kept) return;
+		String state = share == null ? "off" : share.previewState(link.url);
+		if (!enabled || on != network || links.kept(name) != kept || linkState(name).kind != Kind.PREPARING) return;
+		if ("pending".equals(state) && nanos.getAsLong() < until) {
+			if (name.equals(latestUpload)) toast.hold(help("link.PREPARING"));
+			on.schedule(() -> deliver(kept, link, share, until), 2, TimeUnit.SECONDS);
+			return;
+		}
+		links.checked(kept, kept);
+		clipResults.uploaded(name,link);
+		if ("ready".equals(state) || "off".equals(state)) {
+			if (name.equals(latestUpload)) copyLink(link.url, kept.title);
+			notifyWebhooks(name, link.url);
+		} else if (name.equals(latestUpload)) toast.notice(help("previewDelay"));
 	}
 
 	private void notifyWebhooks(String name, String url){
@@ -1255,6 +1276,7 @@ public class EmbertidePlugin extends Plugin {
 				keepLinks(from);
 				if(link.ownerKey != null) refreshAccount();
 			}
+			latestUpload = null;
 			copyLink(checked.url,title);
 		});
 	}
@@ -1313,21 +1335,15 @@ public class EmbertidePlugin extends Plugin {
 	}
 
 	private ClipShare.Answer send(String method, String url, Map<String, String> headers, byte[] body) throws IOException {
-		var request=new Request.Builder().url(url);
-		String type=null;
-		for(var header : headers.entrySet()){
-			if("content-type".equalsIgnoreCase(header.getKey())){ type=header.getValue(); }
-			else { request.header(header.getKey(), header.getValue()); }
-		}
-		request.method(method, body == null ? null : RequestBody.create(type == null ? null : MediaType.parse(type), body));
+		var request = new Request.Builder().url(url).headers(Headers.of(headers))
+			.method(method, body == null ? null : RequestBody.create(null, body));
 		var direct=okHttpClient.newBuilder().cache(null).followRedirects(false).followSslRedirects(false).build();
 		Call call=direct.newCall(request.build());
-		if(url.startsWith(ClipShare.SITE + "/api/recordings/") && url.endsWith("/poster")){
-			call.timeout().timeout(3,TimeUnit.SECONDS);
-		}
+		if ("HEAD".equals(method)) call.timeout().timeout(4, TimeUnit.SECONDS);
 		try (Response response=call.execute()){
-			ResponseBody answer=response.body();
-			return new ClipShare.Answer(response.code(), answer == null ? "" : answer.string());
+			var answer = response.body();
+			return new ClipShare.Answer(response.code(), "HEAD".equals(method)
+				? response.header("X-Clip-Preview") : answer == null ? "" : answer.string());
 		}
 	}
 

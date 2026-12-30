@@ -183,113 +183,98 @@ public interface EmbertideConfig extends Config {
 	default boolean clipDeaths(){ return true; }
 
 	@ConfigItem(keyName="clipManual", name="Manual clip buffer", position=0, section=CLIPS,
-		description="Keep Save clip and its hotkey ready<br>when all automatic triggers are off.<br>"
-			+ "On by default. Includes your mic if<br>Record microphone is on.")
+		description="Keep Save clip and its hotkey ready.<br>Includes your mic if recording it.")
 	default boolean clipManual(){ return true; }
 
 	@ConfigItem(keyName="clipManual", name="", description="")
 	void setClipManual(boolean enabled);
 
 	@ConfigItem(keyName="clipDrops", name="Big drops",
-		description="Save drops worth at least the amount below.<br>"
-			+ "Requires Record drops and milestones.", position=2, section=CLIPS)
+		description="Requires Record drops and milestones.", position=2, section=CLIPS)
 	default boolean clipDrops(){ return false; }
 
 	@ConfigItem(keyName="clipDropValue", name="Drop worth at least",
-		description="Set the minimum Grand Exchange value<br>"
-			+ "in coins for a drop to trigger a clip.", position=3, section=CLIPS)
+		description="Minimum Grand Exchange value in coins.", position=3, section=CLIPS)
 	@Range(min=1)
 	default int clipDropValue(){ return 1_000_000; }
 
-	@ConfigItem(keyName="clipLevels", name="Level-ups", description="Save a clip of each level you gain.", position=4, section=CLIPS)
+	@ConfigItem(keyName="clipLevels", name="Level-ups", description="Clip each level gained.", position=4, section=CLIPS)
 	default boolean clipLevels(){ return false; }
 
 	@ConfigItem(keyName="clipPets", name="Pets and collection log",
-		description="Save each pet and new collection log slot.<br>"
-			+ "Requires Record drops and milestones.", position=5, section=CLIPS)
+		description="Requires Record drops and milestones.", position=5, section=CLIPS)
 	default boolean clipPets(){ return false; }
 
 	@ConfigItem(keyName="clipKills", name="Boss kills",
-		description="Save each boss kill the game counts.<br>"
-			+ "Requires Record drops and milestones.", position=6, section=CLIPS)
+		description="Clip each counted kill.<br>Requires Record drops and milestones.", position=6, section=CLIPS)
 	default boolean clipKills(){ return false; }
 
 	@ConfigItem(keyName="clipPvpKills", name="PvP kills",
-		description="Save up to five minutes before a kill<br>credited to you in the Wilderness or<br>"
-			+ "on a PvP world. Requires a nearby death<br>"
-			+ "and an increase in your kill count.", position=6, section=CLIPS)
+		description="Save five minutes before a PvP kill.<br>Requires a nearby death and kill count<br>increase in the Wilderness or PvP worlds.", position=6, section=CLIPS)
 	default boolean clipPvpKills(){ return false; }
 
+	@ConfigItem(keyName="clipDink", name="Clip Dink notifications", position=7, section=CLIPS,
+		description="Send separate replay links via Webhooks.",
+		warning="Plugins can imitate Dink. Upload every clip applies. Use Always ask before uploading to review.")
+	default boolean clipDink() { return false; }
+
 	@ConfigItem(keyName="clipPlugins", name="Allow clips from other plugins", position=7, section=CLIPS,
-		description="Let any RuneLite plugin request a clip.<br>Your before and after times still apply.",
-		warning="Any RuneLite plugin can request a clip and suggest a title and file name.\n"
-			+ "With Upload every clip on, these clips also go to embertide.gg, including the title and file name.\n"
-			+ "Turn on Always ask before uploading to review each upload first.")
+		description="Any RuneLite plugin can request clips.",
+		warning="Any plugin can request clips. Upload every clip sends them, including the suggested title\n"
+			+ "and file name, to embertide.gg. Use Always ask before uploading to review.")
 	default boolean clipPlugins(){ return false; }
 
 	@ConfigItem(keyName="clipPluginResults", name="Return clip results to plugins", position=7, section=CLIPS,
-		description="All plugins can see the requested clip's<br>file name and ID, plus its watch link<br>"
-			+ "if you upload it.",
-		warning="All RuneLite plugins can see the file name, including your character name, and any resulting share link.\n"
-			+ "Other plugins may pass them on. Anyone with the link can watch the clip.\n"
-			+ "Replies do not start uploads or change your upload settings.")
+		description="Share requested clip names, IDs and<br>watch links with all plugins.",
+		warning="All plugins can see and pass on the file name, including your character name, and any share link.\n"
+			+ "Anyone with the link can watch. Replies leave upload settings unchanged.")
 	default boolean clipPluginResults(){ return false; }
 
 	@ConfigItem(keyName="clipPluginFiles", name="Let plugins read original clips", position=7, section=CLIPS,
-		description="With requests and replies on, all plugins<br>"
-			+ "can copy the original clip for 60 seconds,<br>including any recorded mic audio.",
-		warning="Every RuneLite plugin can read and copy the entire original file when any plugin requests it.\n"
-			+ "This includes any recorded microphone audio, interface, clicks and chat, even if excluded from uploads.\n"
-			+ "Plugins can pass copies on. Only enable this if you trust all your installed plugins.")
+		description="Let all plugins copy requested files<br>for 60 seconds, including recorded audio.",
+		warning="Any plugin can request a file. Every plugin can copy and share the entire original, including\n"
+			+ "mic audio, interface, clicks and chat excluded from uploads. Trust all installed plugins first.")
 	default boolean clipPluginFiles(){ return false; }
 
 	@ConfigItem(keyName="clipChatMessage", name="Tell me in chat",
-		description="Click Watch replay in chat to play any<br>saved clip locally. Also show copied<br>"
-			+ "links and party invitations.", position=10, section=CLIPS)
+		description="Show Watch replay, copied links<br>and party invitations in chat.", position=10, section=CLIPS)
 	default boolean clipChatMessage(){ return true; }
 
 	@ConfigItem(keyName="clipThumbnail", name="Clip thumbnail", position=15, section=CLIPS,
-		description="Add a scene image to new upload links.<br>No interface or chat is shown. Chat apps<br>"
-			+ "may keep the image after a link expires.")
+		description="Allow a still and silent video without<br>chat or interface. Apps may keep both.")
 	default boolean clipThumbnail(){ return true; }
 
 	@ConfigItem(keyName="clipShareEvery", name="Upload every clip", position=11, section=CLIPS,
-		description="Upload saved clips to embertide.gg and<br>copy their links. Party invites still need<br>"
-			+ "your confirmation.",
-		warning="When enabled, each saved clip goes to embertide.gg, a site run independently of RuneLite.\n"
-			+ "The site receives your IP address, the clip, its title and filename. Anyone with the link can\n"
-			+ "see your character name, recorded public chat and any interface or clicks you include.\n"
-			+ "Chat apps can keep the clip thumbnail even after the link expires.\n"
-			+ "Learn more at " + SHARING_GUIDE)
+		description="Upload to embertide.gg and copy links.<br>Confirm party invites separately.",
+		warning="embertide.gg (independent of RuneLite) receives your IP, clips, titles and filenames.\n"
+			+ "Anyone with a link can see your character name, recorded public chat and included interface or clicks.\n"
+			+ "Chat apps may retain preview images and videos after expiry.\n" + SHARING_GUIDE)
 	default boolean clipShareEvery(){ return false; }
 
 	@ConfigItem(keyName="clipShareAlwaysAsk", name="Always ask before uploading", position=12, section=CLIPS,
-		description="Confirm each upload in the side panel,<br>even with Upload every clip on. Choose<br>"
-			+ "whether to include your mic each time.")
+		description="Confirm uploads and mic sharing.")
 	default boolean clipShareAlwaysAsk(){ return false; }
 
 	@ConfigItem(keyName="clipShareAsk", name="Ask about my interface", position=13, section=CLIPS,
-		description="Ask whether to upload recorded windows<br>and clicks. When you skip this question,<br>"
-			+ "Include my interface sets the default.")
+		description="Ask before sharing windows and clicks.<br>Otherwise use Include my interface.")
 	default boolean clipShareAsk(){ return true; }
 
 	@ConfigItem(keyName="clipShareAsk", name="", description="")
 	void setClipShareAsk(boolean ask);
 
 	@ConfigItem(keyName="clipShareScreen", name="Include my interface", position=14, section=CLIPS,
-		description="When you skip the interface question,<br>share inventory, gear, windows (including<br>"
-			+ "your bank), chatbox and clicks. This also<br>applies to automatic uploads.")
+		description="Automatically share gear, inventory,<br>windows including bank, chatbox<br>and clicks when there is no prompt.")
 	default boolean clipShareScreen(){ return true; }
 
 	@ConfigItem(keyName="clipShareScreen", name="", description="")
 	void setClipShareScreen(boolean include);
 
 	@ConfigItem(keyName="clipBefore", name="Seconds before", position=8, section=CLIPS,
-		description="Keep up to 600 seconds (10 minutes) in memory.<br>Busy scenes may shorten the available time.")
+		description="Busy scenes may shorten the buffer.")
 	@Range(min=5, max=600)
 	default int clipBefore(){ return 20; }
 
-	@ConfigItem(keyName="clipAfter", name="Seconds after", description="Keep this much play after the event.<br>Overlapping events extend the same clip.", position=9, section=CLIPS)
+	@ConfigItem(keyName="clipAfter", name="Seconds after", description="Overlapping events extend the clip.", position=9, section=CLIPS)
 	@Range(min=2, max=30)
 	default int clipAfter(){ return 5; }
 }

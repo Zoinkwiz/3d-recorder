@@ -416,6 +416,25 @@ name. The usual recording settings and upload choices apply, including
 **Upload every clip**. Select **PvP kills** separately for each webhook
 that should receive these links.
 
+### Clips from Dink
+
+1. Configure the gameplay notifications you want in Dink. In the recorder,
+   turn on **Always clip → Clip Dink notifications**. The recorder listens
+   for Dink events while you are logged in. No relay or file access is needed.
+2. To post a separate replay in Discord, choose **Record → Webhooks… → Add
+   webhook…**, enter the destination and select **Dink events**. You can use
+   the same channel as Dink. Enable sharing for this RuneLite session.
+3. Upload the saved clip, or use **Upload every clip**. **Always ask before
+   uploading** still waits for approval. The replay is a separate message
+   with the watch link. Dink retains control of its own message.
+
+Loot, levels, deaths, pets, kills, achievements, quests, clues, Slayer,
+speedruns, League milestones and other gameplay events are supported.
+The recorder ignores Dink's text, chat, login, bank, trade and external
+plugin notifications. Other plugins can imitate Dink events. A ten-second
+cooldown groups bursts. When an event joins a clip already being saved,
+Dink destinations also receive that link, once per matching destination.
+
 ### Clips from other plugins
 
 Turn on **Always clip → Allow clips from other plugins** to let any RuneLite
@@ -586,6 +605,11 @@ a destination. Access to the file alone gives no permission to send it.
 
 #### Build a converter
 
+The [Embertide E4D format guide](https://github.com/embertide-inc/e4d)
+includes an offline JavaScript reader, synthetic recordings and tests.
+See [OSRS events and positions](https://github.com/embertide-inc/e4d/blob/main/OSRS.md)
+to follow an actor or find a hit. Use a finished clip you have permission to read.
+
 New RuneLite files use [raw E4D v1 frames](docs/recording-format.md#raw-e4d-v1)
 inside gzip. Detect the container after decompression. Older saves use
 JSON Lines and need no migration. The [Python example](examples/read_clip.py)
@@ -603,7 +627,7 @@ python3 examples/read_clip.py "clip.e4d" > timeline.jsonl
 2. Enter a public HTTPS webhook URL, select the triggers it should receive
    and choose **Enable sharing**. For example, send boss kills to one
    destination and clips requested by plugins to another. You can set up
-   four destinations. Overlapping triggers use the one that began the clip.
+   four destinations. Overlapping triggers use the first one plus any Dink event.
 3. Upload a new matching clip. To do this automatically, turn on **Upload
    every clip**. **Always ask before uploading** still waits for your
    approval. By itself, adding a webhook never starts an upload.
@@ -619,10 +643,12 @@ sends to Discord. The code grants viewing access. The save key stays on
 the original computer. Earlier watch links keep their original expiry.
 
 Each matching webhook receives one JSON POST containing
-`{"content":"<watch link>"}` after the first successful upload. Copying
-the link again, sharing with your party or opening an older recording
-doesn't send a message. A failed delivery leaves the watch link usable.
-Copy it yourself to share it again.
+`{"content":"<watch link>"}` after the first successful upload. For clips
+with video previews, the plugin waits until Embertide can serve the video.
+If the preview fails or takes longer than a minute, the link stays in the
+panel and the plugin skips the webhook. You can still choose **Copy link**
+to share it yourself. Copying a link, sharing with your party or opening
+an older recording never sends another webhook.
 
 Only use destinations you trust. The destination receives your IP address
 and the link. Anyone with the link can watch, hear any microphone audio
@@ -666,13 +692,21 @@ can watch the clip from any angle and pass the link on.
 **Clip thumbnail** is on by default under **Always clip**. When you upload
 while logged into the game, the plugin tries to draw a still from the replay
 about 0.3 seconds before the clip event. The image shows the scene and
-characters without names, chat, interface or overlays. Chat apps may keep
-that image even after you remove the link. Turn the setting off before
+characters without names, chat, interface or overlays. Embertide can also
+make a silent video preview on its servers. Chat apps may keep the image
+and video even after you remove the link. Turn the setting off before
 uploading to use the standard Embertide image.
+
+For the best chance of a playable preview in Discord, wait for **Link copied**
+before pasting. During **Preparing video…** the plugin has saved the link
+and is checking whether Embertide can serve the video. If that fails or
+takes longer than a minute, the plugin leaves your clipboard alone. You
+can still use **Copy link**, but Discord may keep a still from that paste.
 
 Use **Copy link** in the plugin when sharing a guest clip. The browser hides
 part of the link once you open it. Existing links keep their original preview.
-If the plugin cannot draw the scene, you can still share the clip.
+If the plugin cannot draw a still and previews are on, it still requests a
+silent video. You can share the clip even if rendering fails.
 
 Before the first upload, the side panel asks you to confirm unless you
 already agreed when connecting your account or enabling **Upload every clip**.

@@ -1,7 +1,6 @@
 package gg.embertide.runelite;
 
 import com.google.gson.*;
-import com.google.gson.annotations.SerializedName;
 import gg.embertide.runelite.viewer.ClipThumbnail;
 import gg.embertide.runelite.viewer.RawRecordingReader;
 import java.io.*;
@@ -43,11 +42,7 @@ final class ClipShare {
 		final boolean screen, microphone;
 	}
 
-	static byte[] forUpload(byte[] file, Gson gson, Parts include) throws IOException {
-		return forUpload(file,gson,include,null);
-	}
-
-	private static byte[] forUpload(byte[] file, Gson gson, Parts include, byte[] thumbnail) throws IOException {
+	static byte[] forUpload(byte[] file, Gson gson, Parts include, byte[] thumbnail) throws IOException {
 		var out=new ByteArrayOutputStream(file.length);
 		try (var zip=new GZIPOutputStream(out)){
 			filter(new ByteArrayInputStream(file), zip, line -> {
@@ -61,7 +56,7 @@ final class ClipShare {
 		if(thumbnail == null || gzip[3]!=0) return gzip;
 		ByteBuffer framed=ByteBuffer.allocate(gzip.length+6+thumbnail.length).order(ByteOrder.LITTLE_ENDIAN);
 		framed.put(gzip,0,10).put(3, (byte) 4);
-		framed.putShort((short) (thumbnail.length+4)).put((byte) 'E').put((byte) 'T');
+		framed.putShort((short) (thumbnail.length + 4)).put((byte) 'E').put((byte) (thumbnail.length == 0 ? 'V' : 'T'));
 		framed.putShort((short) thumbnail.length).put(thumbnail).put(gzip,10,gzip.length-10);
 		return framed.array();
 	}
@@ -133,7 +128,7 @@ final class ClipShare {
 
 	ClipShare(Http http, Gson gson, Devices devices){
 		this.sender=http;
-		this.gson=gson;
+		this.gson = gson.newBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
 		this.devices=devices;
 		this.device=devices == null ? null : devices.load();
 	}
@@ -174,19 +169,16 @@ final class ClipShare {
 
 	@AllArgsConstructor
 	private static final class Card {
-		final String title;
-		final String game="osrs";
-		final String source="runelite-clip";
-		final String filename;
-		@SerializedName("duration_seconds") final Double durationSeconds;
+		final String title, filename;
+		final String game = "osrs", source = "runelite-clip";
+		final Double durationSeconds;
 	}
 
 	private static final class ShareResponse {
-		@SerializedName("recording_id") String recordingId;
-		@SerializedName("voice_included") JsonElement voiceIncluded;
-		String generation;
-		String token;
-		@SerializedName("expires_at") Long expiresAt;
+		String recordingId;
+		JsonElement voiceIncluded;
+		String generation, token;
+		Long expiresAt;
 
 		// Older servers may omit the flag. Reject a string masquerading as a boolean.
 		boolean confirmsVoice(boolean requested){
@@ -196,22 +188,10 @@ final class ClipShare {
 		}
 	}
 
-	synchronized String share(byte[] file, String title, String fileName) throws IOException {
-		return upload(file, title, fileName, 0, percent -> { }).url;
-	}
-
-	synchronized Link upload(byte[] file, String title, String fileName, double seconds, Progress progress) throws IOException {
-		return upload(file, title, fileName, seconds, new Parts(true,false), progress);
-	}
-
-	synchronized Link upload(byte[] file, String title, String fileName, double seconds, Parts include, Progress progress) throws IOException {
-		return upload(file, title, fileName, seconds, include, null, progress);
-	}
-
 	synchronized Link upload(byte[] file, String title, String fileName, double seconds, Parts include,
 		byte[] thumbnail, Progress progress) throws IOException {
 		if(file.length==0) throw new IOException("The clip is empty.");
-		if(thumbnail != null && (thumbnail.length==0 || thumbnail.length > ClipThumbnail.MAX_BYTES)) thumbnail=null;
+		if (thumbnail != null && thumbnail.length > ClipThumbnail.MAX_BYTES) thumbnail = null;
 		file=forUpload(file,gson,include,thumbnail);
 		Card card=new Card(clip(title,200), clip(fileName,255),
 			Double.isFinite(seconds) && seconds>0 ? seconds : null);
@@ -225,7 +205,7 @@ final class ClipShare {
 	}
 
 	private Link upload(Card card, byte[] file, Progress progress, boolean paired,
-		Parts include, boolean hasThumbnail) throws IOException {
+		Parts include, boolean previewEnabled) throws IOException {
 		if(paired){
 			String id=clientId();
 			var target=Map.of("client_id",id,"card",card);
@@ -258,7 +238,7 @@ final class ClipShare {
 		}
 		long started=System.currentTimeMillis();
 		Guest guest=guest(card,file,progress);
-		return new Link(ReplayLink.guest(guest.id, guest.preview, hasThumbnail),
+		return new Link(ReplayLink.guest(guest.id, guest.preview, previewEnabled),
 			started+LINK_MILLIS, guest.id, guest.owner);
 	}
 
@@ -282,12 +262,12 @@ final class ClipShare {
 	}
 
 	private static final class PreviewGrant {
-		@SerializedName("recording_id") String recordingId;
+		String recordingId;
 		String part;
-		@SerializedName("expires_in") Integer expiresIn;
+		Integer expiresIn;
 		String url;
 		boolean claimed;
-		@SerializedName("expires_at") Long expiresAt;
+		Long expiresAt;
 	}
 
 	private PreviewGrant preview(String id, String token) throws IOException {
@@ -305,9 +285,28 @@ final class ClipShare {
 		return preview(guest.id,guest.preview).url;
 	}
 
+	String previewState(String url) {
+		var link = ReplayLink.read(url);
+		if (link == null || (link.id != null && !url.startsWith(SITE + "/r/p") && !url.contains("?poster="))) return "still";
+		try {
+			var answer = sender.send("HEAD", SITE + "/embed" + url.split("#")[0].substring(SITE.length()), Map.of(), null);
+			if (answer.status == 404) {
+				if ("off".equals(answer.body)) return "off";
+				// Distinguish an older site from a missing clip.
+				if (url.startsWith(SITE + "/r/") && answer.body.isEmpty()) {
+					var feature = sender.send("HEAD", SITE + "/embed/status", Map.of(), null);
+					if (feature.status == 404 && feature.body.isEmpty()) return "off";
+				}
+				return "still";
+			}
+			if (answer.status == 200 && !answer.body.isEmpty()) return answer.body;
+		} catch (IOException | RuntimeException ignored) { }
+		return "pending";
+	}
+
 	private static final class ShareGrant {
-		@SerializedName("recording_id") String recordingId;
-		@SerializedName("expires_at") Long expiresAt;
+		String recordingId;
+		Long expiresAt;
 		ShareFile copy;
 	}
 
@@ -363,14 +362,12 @@ final class ClipShare {
 	private static final class BeginUpload {
 		final String kind;
 		final int bytes;
-		@SerializedName("content_sha256") final String contentSha256;
+		final String contentSha256;
 		final Map<String, ?> target;
 	}
 
 	private static final class UploadResponse {
-		String status;
-		@SerializedName("recording_id") String recordingId;
-		@SerializedName("upload_id") String uploadId;
+		String status, recordingId, uploadId;
 	}
 
 	private static final class SignedPart {
@@ -451,9 +448,8 @@ final class ClipShare {
 
 	private static final class StatusResponse {
 		JsonElement connected;
-		@SerializedName("used_bytes") Long usedBytes;
-		@SerializedName("quota_bytes") Long quotaBytes;
-		@SerializedName("expires_at") long expiresAt;
+		Long usedBytes, quotaBytes;
+		long expiresAt;
 	}
 
 	synchronized Status status() throws IOException {
@@ -484,7 +480,7 @@ final class ClipShare {
 
 	boolean connected(){ return connected; }
 
-	private static final class DeviceResponse { @SerializedName("device_token") String deviceToken; }
+	private static final class DeviceResponse { String deviceToken; }
 
 	private <T> T asDevice(String path, Object body, Class<T> responseType) throws IOException {
 		for(int attempt=0; ; attempt++){
@@ -546,8 +542,7 @@ final class ClipShare {
 	}
 
 	private static String clip(String words, int most){
-		String value=words == null ? "" : words;
-		return value.length() <= most ? value : value.substring(0,most);
+		return words == null ? "" : words.substring(0, Math.min(most, words.length()));
 	}
 
 	private static boolean empty(String value){ return value == null || value.isEmpty(); }
@@ -567,9 +562,5 @@ final class ClipShare {
 		}
 	}
 
-	static String hex(byte[] bytes){
-		var out=new StringBuilder(bytes.length*2);
-		for(byte b : bytes) out.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
-		return out.toString();
-	}
+	static String hex(byte[] bytes) { return okio.ByteString.of(bytes).hex(); }
 }

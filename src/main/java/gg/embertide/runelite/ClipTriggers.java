@@ -6,6 +6,7 @@ import java.util.*;
 import lombok.RequiredArgsConstructor;
 
 final class ClipTriggers {
+	static final String DINK = "dink";
 	static final String PVP_KILL="pvp_kill";
 	private static final int PVP_SECONDS=300;
 
@@ -13,6 +14,7 @@ final class ClipTriggers {
 	static final class Trigger {
 		final String reason, title, fileTag;
 
+		boolean includesDink;
 		final List<PluginClipResults.Request> requests=new ArrayList<>();
 
 		Trigger(String reason, String title){ this(reason,title,reason); }
@@ -27,7 +29,7 @@ final class ClipTriggers {
 	}
 
 	static final class Wanted {
-		final boolean deaths, drops, levels, pets, kills, pvpKills, plugins, manual;
+		final boolean deaths, drops, levels, pets, kills, pvpKills, plugins, dink, manual;
 		final long dropValue;
 
 		Wanted(EmbertideConfig config){
@@ -40,10 +42,11 @@ final class ClipTriggers {
 			kills=config.clipKills() && moments;
 			pvpKills=config.clipPvpKills();
 			plugins=config.clipPlugins();
+			dink = config.clipDink();
 			manual=config.clipManual();
 		}
 
-		boolean hasTriggers(){ return deaths || drops || levels || pets || kills || pvpKills || plugins; }
+		boolean hasTriggers() { return deaths || drops || levels || pets || kills || pvpKills || plugins || dink; }
 
 		public int beforeSeconds(int beforeS){ return pvpKills ? Math.max(beforeS,PVP_SECONDS) : beforeS; }
 

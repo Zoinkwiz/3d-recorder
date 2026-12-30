@@ -9,10 +9,6 @@ import javax.swing.*;
 import net.runelite.client.ui.ColorScheme;
 
 final class WebhookPanel extends JPanel {
-	private static final Map<String, String> LABELS=Map.of(
-		"clip_key", "Manual clips", "death", "Deaths", "drop", "Big drops", "level", "Level-ups",
-		"pet", "Pets", "collection_log", "Collection log", "kill", "Boss kills",
-		ClipTriggers.PVP_KILL, "PvP kills", "plugin", "Other plugins");
 	private final ClipWebhooks routes;
 	private final JPanel list=new JPanel();
 	private final JButton add=new JButton("Add webhook…");
@@ -49,7 +45,7 @@ final class WebhookPanel extends JPanel {
 			row.add(host,BorderLayout.CENTER);
 			row.add(remove,BorderLayout.EAST);
 			String triggers=ClipWebhooks.REASONS.stream().filter(route.reasons::contains)
-				.map(LABELS::get).collect(Collectors.joining(", "));
+				.map(reason -> help("hook." + reason)).collect(Collectors.joining(", "));
 			row.add(new JLabel("<html><body style='width:280px'>" + triggers + "</body></html>"), BorderLayout.SOUTH);
 			list.add(row);
 		}
@@ -66,7 +62,7 @@ final class WebhookPanel extends JPanel {
 		var kinds=new JPanel(new GridLayout(0,2,8,4));
 		Map<String, JCheckBox> choices=new LinkedHashMap<>();
 		for(var reason : ClipWebhooks.REASONS){
-			var choice=new JCheckBox(LABELS.get(reason));
+			var choice = new JCheckBox(help("hook." + reason));
 			choices.put(reason,choice);
 			kinds.add(choice);
 		}

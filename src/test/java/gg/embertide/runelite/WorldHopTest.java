@@ -777,7 +777,7 @@ public class WorldHopTest
 			assertEquals(1, uploaded.size());
 			try (java.io.InputStream in = first.path.openInputStream())
 			{
-				assertArrayEquals(ClipShare.forUpload(in.readAllBytes(), gson, new ClipShare.Parts(false, false)), uploaded.get(0));
+				assertArrayEquals(ClipShare.forUpload(in.readAllBytes(), gson, new ClipShare.Parts(false, false), null), uploaded.get(0));
 			}
 			assertTrue(root.joinSegment(ClipLinks.FILE).isFile());
 			assertFalse(destination.joinSegment(ClipLinks.FILE).exists());
@@ -820,7 +820,7 @@ public class WorldHopTest
 		assertFalse(plugin.linkState("second.e4d").voiceIncluded);
 		assertEquals(2, uploaded.size());
 		assertArrayEquals(file.toByteArray(), uploaded.get(0));
-		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, new ClipShare.Parts(true, false)), uploaded.get(1));
+		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, new ClipShare.Parts(true, false), null), uploaded.get(1));
 	}
 
 	@Test
@@ -894,6 +894,34 @@ public class WorldHopTest
 		}
 		assertEquals(List.of("saved", "uploadCancelled", "saved"),
 			replies.stream().map(reply -> reply.get("status")).collect(Collectors.toList()));
+	}
+
+	@Test
+	public void dinkClipsRequireExplicitOptInAndIgnoreNotificationContents() throws IOException
+	{
+		var loot = new PluginMessage("dinkplugin", "LOOT", Map.of("plainText", "Private", "requestId", "ignore", "includeFile", true));
+		tick(1);
+		plugin.onPluginMessage(loot);
+		when(config.clipDink()).thenReturn(true);
+		tick(2);
+		for (String name : List.of("CHAT", "LOGIN", "TRADE", "GROUP_BANK_CONTENTS", "EXTERNAL_PLUGIN", "unknown"))
+			plugin.onPluginMessage(new PluginMessage("dinkplugin", name));
+		plugin.onPluginMessage(new PluginMessage("dink", "notify"));
+		plugin.onPluginMessage(new PluginMessage("3d-recorder", "clip"));
+		tick(8);
+		assertTrue(plugin.panelState().clips.isEmpty());
+		plugin.onPluginMessage(loot);
+		tick(10);
+		plugin.onPluginMessage(new PluginMessage("dinkplugin", "KILL_COUNT"));
+		tick(13);
+		assertEquals(1, plugin.panelState().clips.size());
+		assertEquals("Dink · loot", plugin.panelState().clips.get(0).title);
+		assertEquals("dink", rows().get(0).getAsJsonObject("clip").get("reason").getAsString());
+		when(config.clipDink()).thenReturn(false);
+		tick(19);
+		plugin.onPluginMessage(loot);
+		tick(25);
+		assertEquals(1, plugin.panelState().clips.size());
 	}
 
 	@Test
