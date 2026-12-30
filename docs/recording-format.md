@@ -55,8 +55,9 @@ for event in events:
 ```
 
 The original file may include player names, account identifiers, public chat,
-clicks, inventory, bank interfaces and microphone audio. The example leaves
-these out and replaces non-local actor IDs with file-local aliases such as
+clicks, inventory and bank interfaces. Older files can also contain microphone
+audio in `osrs.microphone` rows. The example omits these details and replaces
+non-local actor IDs with file-local aliases such as
 `actor1`. Its output can still reveal who fought what, when in the session
 it happened and, with `--positions`, where they moved. Review it before sharing.
 The reader never uploads anything.

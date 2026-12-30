@@ -42,7 +42,7 @@ public class ClipShareTest
 
 	private static String share(ClipShare client, byte[] file, String title, String name) throws IOException
 	{
-		return client.upload(file, title, name, 0, new ClipShare.Parts(true, false), null, percent -> {}).url;
+		return client.upload(file, title, name, 0, true, null, percent -> {}).url;
 	}
 	private int completions;
 	private boolean paired;
@@ -118,13 +118,9 @@ public class ClipShareTest
 				completions++;
 				return new ClipShare.Answer(200, "{\"status\":\"ready\"}");
 			case API + "shares":
-				boolean voice = request.has("voice_included") && request.remove("voice_included").getAsBoolean();
+				assertFalse(request.has("voice_included"));
 				assertEquals(uploads.get(0).get("target"), request);
-				if (voice)
-				{
-					return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"expires_at\":253402214400,\"voice_included\":true}");
-				}
-				return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"expires_at\":85}");
+				return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"expires_at\":85,\"voice_included\":false}");
 			default:
 				throw new AssertionError("Unexpected request");
 		}
@@ -152,15 +148,14 @@ public class ClipShareTest
 		byte[] original = out.toByteArray();
 		var parts = ClipShare.contents(new ByteArrayInputStream(original), gson);
 		assertTrue(parts.screen && parts.microphone);
-		byte[] filtered = ClipShare.forUpload(original, gson, new ClipShare.Parts(false, false), null);
+		byte[] filtered = ClipShare.forUpload(original, gson, false, null);
 		var none = ClipShare.contents(new ByteArrayInputStream(filtered), gson);
 		assertFalse(none.screen || none.microphone);
 		for (boolean includeScreen : new boolean[]{true, false})
 		{
-			var choice = new ClipShare.Parts(includeScreen, !includeScreen);
-			var one = ClipShare.contents(new ByteArrayInputStream(ClipShare.forUpload(original, gson, choice, null)), gson);
+			var one = ClipShare.contents(new ByteArrayInputStream(ClipShare.forUpload(original, gson, includeScreen, null)), gson);
 			assertEquals(includeScreen, one.screen);
-			assertEquals(!includeScreen, one.microphone);
+			assertFalse(one.microphone);
 		}
 		try (var zip = new GZIPInputStream(new ByteArrayInputStream(filtered)))
 		{
@@ -177,7 +172,7 @@ public class ClipShareTest
 	{
 		List<Integer> progress = new ArrayList<>();
 		long before = System.currentTimeMillis();
-		ClipShare.Link link = share.upload(file, "My clip", "clip.gz", 17.625, new ClipShare.Parts(true, false), null, progress::add);
+		ClipShare.Link link = share.upload(file, "My clip", "clip.gz", 17.625, true, null, progress::add);
 		long started = link.expiresAt - java.time.Duration.ofDays(7).toMillis();
 		assertTrue(started >= before && started <= System.currentTimeMillis());
 		assertEquals(List.of(0, 99, 100), progress);
@@ -208,7 +203,7 @@ public class ClipShareTest
 		assertEquals(9000, status.expiresAt);
 		assertEquals(12, status.usedBytes);
 		assertEquals(8000000000L, status.quotaBytes);
-		ClipShare.Link link = share.upload(file, "Boss", "clip.gz", 10.75, new ClipShare.Parts(true, false), null, percent -> {});
+		ClipShare.Link link = share.upload(file, "Boss", "clip.gz", 10.75, true, null, percent -> {});
 		assertEquals(2, completions);
 		assertEquals(ClipShare.hex(ClipShare.sha256(TEXT.getBytes(UTF_8))), uploads.get(0).get("content_sha256").getAsString());
 		assertEquals(Set.of("client_id", "card"), uploads.get(0).getAsJsonObject("target").keySet());
@@ -235,7 +230,7 @@ public class ClipShareTest
 		ClipShare guest = new ClipShare(this::respond, gson);
 		// The fake compares the exact compressed bytes and part checksums on the wire.
 		file = framed(HEADER + END, jpeg);
-		ClipShare.Link link = guest.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(false, false), jpeg, percent -> {});
+		ClipShare.Link link = guest.upload(local, "Boss", "clip.e4d", 2, false, jpeg, percent -> {});
 		assertTrue(link.url.startsWith(ClipShare.SITE + "/r/pAAAAAAAAQACAAAAAAAAAAQ"));
 		var preview = ReplayLink.read(link.url);
 		assertEquals(GUEST_ID, preview.id);
@@ -247,12 +242,12 @@ public class ClipShareTest
 
 		uploads.clear();
 		paired = true;
-		file = framed(HEADER + VOICE + END, jpeg);
-		ClipShare.Link watch = share.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(false, true), jpeg, percent -> {});
+		file = framed(HEADER + END, jpeg);
+		ClipShare.Link watch = share.upload(local, "Boss", "clip.e4d", 2, false, jpeg, percent -> {});
 		assertEquals(3, completions);
-		assertEquals(ClipShare.PERMANENT, watch.expiresAt);
+		assertEquals(85000, watch.expiresAt);
 		assertEquals(ClipShare.SITE + "/r/s" + VIEWER, watch.url);
-		assertEquals(ClipShare.contentHash(zipped(HEADER + VOICE + END)), uploads.get(0).get("content_sha256").getAsString());
+		assertEquals(ClipShare.contentHash(zipped(HEADER + END)), uploads.get(0).get("content_sha256").getAsString());
 		assertArrayEquals(framed(original, new byte[]{1, 2, 3}), local);
 	}
 
@@ -261,14 +256,14 @@ public class ClipShareTest
 	{
 		byte[] local = framed(HEADER + END, new byte[]{1, 2, 3});
 		file = zipped(HEADER + END);
-		file = ClipShare.forUpload(local, new Gson(), new ClipShare.Parts(true, true), new byte[0]);
+		file = ClipShare.forUpload(local, new Gson(), true, new byte[0]);
 		assertArrayEquals(new byte[]{4, 0, 'E', 'V', 0, 0}, java.util.Arrays.copyOfRange(file, 10, 16));
-		var video = share.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(true, true), new byte[0], percent -> {});
+		var video = share.upload(local, "Boss", "clip.e4d", 2, true, new byte[0], percent -> {});
 		assertTrue(video.url.startsWith(ClipShare.SITE + "/r/p"));
 		file = zipped(HEADER + END);
 		for (byte[] image : new byte[][]{null, new byte[56 * 1024 - 15]})
 		{
-			ClipShare.Link link = share.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(true, true), image, percent -> {});
+			ClipShare.Link link = share.upload(local, "Boss", "clip.e4d", 2, true, image, percent -> {});
 			assertTrue(link.url.startsWith(ClipShare.SITE + "/r/gAAAAAAAAQACAAAAAAAAAAQ"));
 		}
 		assertEquals(3, completions);
@@ -330,7 +325,7 @@ public class ClipShareTest
 			}
 			return respond(method, url, headers, body);
 		}, gson);
-		ClipShare.Link link = client.upload(file, "Boss", "clip.gz", 12, new ClipShare.Parts(true, false), null, ignored -> {});
+		ClipShare.Link link = client.upload(file, "Boss", "clip.gz", 12, true, null, ignored -> {});
 		assertEquals(ClipShare.SITE + "/r/s" + VIEWER, link.url);
 		assertEquals(ClipShare.PERMANENT, link.expiresAt);
 		assertEquals(2, checks);
@@ -460,7 +455,7 @@ public class ClipShareTest
 	{
 		for (double seconds : new double[] {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
 		{
-			share.upload(file, "Boss", "clip.gz", seconds, new ClipShare.Parts(true, false), null, percent -> {});
+			share.upload(file, "Boss", "clip.gz", seconds, true, null, percent -> {});
 			JsonObject target = uploads.get(uploads.size() - 1).getAsJsonObject("target");
 			assertFalse(target.getAsJsonObject("card").has("duration_seconds"));
 		}
@@ -605,7 +600,7 @@ public class ClipShareTest
 			}
 		}
 		assertTrue(ClipShare.contents(new ByteArrayInputStream(out.toByteArray()), gson).screen);
-		byte[] filtered = ClipShare.forUpload(out.toByteArray(), gson, new ClipShare.Parts(false, false), null);
+		byte[] filtered = ClipShare.forUpload(out.toByteArray(), gson, false, null);
 		assertFalse(ClipShare.contents(new ByteArrayInputStream(filtered), gson).screen);
 		try (GZIPInputStream zip = new GZIPInputStream(new ByteArrayInputStream(filtered)))
 		{
@@ -614,7 +609,7 @@ public class ClipShareTest
 	}
 
 	@Test
-	public void guestAndConnectedCopiesKeepOnlyTheSelectedAudioAndScene() throws IOException
+	public void guestAndConnectedCopiesStripLegacyVoiceRegardlessOfRowOrder() throws IOException
 	{
 		String screen = "{\"type\":\"osrs.click\"}\n";
 		byte[] local = zipped(TEXT + screen + VOICE);
@@ -622,27 +617,25 @@ public class ClipShareTest
 		{
 			ClipShare.Parts parts = ClipShare.contents(new ByteArrayInputStream(zipped(rows)), gson);
 			assertTrue(parts.screen && parts.microphone);
+			assertArrayEquals(zipped(TEXT + screen), ClipShare.forUpload(zipped(TEXT + rows), gson, true, null));
 		}
-		assertArrayEquals(local, ClipShare.forUpload(local, gson, new ClipShare.Parts(true, true), null));
-		file = zipped(TEXT + VOICE);
-		ClipShare.Parts choice = new ClipShare.Parts(false, true);
-		share.upload(local, "Boss", "clip.e4d", 2, choice, null, percent -> {});
+		file = zipped(TEXT);
+		share.upload(local, "Boss", "clip.e4d", 2, false, null, percent -> {});
 		assertEquals(ClipShare.contentHash(file), uploads.get(0).get("content_sha256").getAsString());
 		uploads.clear();
 		paired = true;
-		share.upload(local, "Boss", "clip.e4d", 2, choice, null, percent -> {});
+		share.upload(local, "Boss", "clip.e4d", 2, false, null, percent -> {});
 		assertEquals(3, completions);
 		assertEquals(ClipShare.contentHash(file), uploads.get(0).get("content_sha256").getAsString());
 	}
 
 	@Test
-	public void refusesToSendAudioIfTheServiceDoesNotConfirmVoice() throws IOException
+	public void abortsBeforeSendingDataIfServerReportsUnexpectedOrInvalidVoiceFlag() throws IOException
 	{
-		for (ClipShare.Answer refusal : List.of(new ClipShare.Answer(400, "{\"error\":\"media_invalid_request\"}"),
-			new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"voice_included\":\"true\"}"),
-			new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"voice_included\":false}"),
-			new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID + "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\"}")))
+		for (String flag : List.of("true", "\"false\"", "null"))
 		{
+			ClipShare.Answer refusal = new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_ID
+				+ "\",\"generation\":\"g\",\"token\":\"" + VIEWER + "\",\"voice_included\":" + flag + "}");
 			List<String> calls = new ArrayList<>();
 			ClipShare older = new ClipShare((method, url, headers, body) ->
 			{
@@ -653,8 +646,8 @@ public class ClipShareTest
 			}, gson);
 			paired = true;
 			IOException failed = assertThrows(IOException.class, () -> older.upload(zipped(TEXT + VOICE), "Boss",
-				"clip.e4d", 2, new ClipShare.Parts(false, true), null, percent -> {}));
-			assertTrue(failed.getMessage().contains("without microphone audio"));
+				"clip.e4d", 2, false, null, percent -> {}));
+			assertTrue(failed.getMessage().contains("voice"));
 			assertEquals(List.of(API + "devices", API + "devices/status", API + "uploads", API + "shares", API + "uploads/u/abort"), calls);
 		}
 	}
@@ -665,13 +658,13 @@ public class ClipShareTest
 		String voice = "{\"type\":\"osrs.microphone\",\"payload\":{\"start_s\":0,\"pcm16le\":\"AAAA\"}}\n";
 		String screen = "{\"type\":\"osrs.click\"}\n";
 		byte[] local = zipped(TEXT + screen + voice);
-		byte[] included = ClipShare.forUpload(local, gson, new ClipShare.Parts(true, false), null);
+		byte[] included = ClipShare.forUpload(local, gson, true, null);
 		assertArrayEquals(zipped(TEXT + screen), included);
 		// The HTTP fake checks every byte of the uploaded archive and each share copy.
-		share.upload(local, "Boss", "clip.e4d", 2, new ClipShare.Parts(false, false), null, percent -> {});
+		share.upload(local, "Boss", "clip.e4d", 2, false, null, percent -> {});
 		uploads.clear();
 		paired = true;
-		share.upload(zipped(TEXT + voice), "Boss", "clip.e4d", 2, new ClipShare.Parts(true, false), null, percent -> {});
+		share.upload(zipped(TEXT + voice), "Boss", "clip.e4d", 2, true, null, percent -> {});
 		assertEquals(3, completions);
 		assertArrayEquals(zipped(TEXT + screen + voice), local);
 	}

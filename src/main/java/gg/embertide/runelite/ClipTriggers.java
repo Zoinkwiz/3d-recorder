@@ -14,7 +14,6 @@ final class ClipTriggers {
 	static final class Trigger {
 		final String reason, title, fileTag;
 
-		boolean includesDink;
 		final List<PluginClipResults.Request> requests=new ArrayList<>();
 
 		Trigger(String reason, String title){ this(reason,title,reason); }

@@ -10,7 +10,6 @@ final class Recording {
 	final ReplayReview review=new ReplayReview();
 	final ReplayScreen screen=new ReplayScreen();
 	int rows;
-	final VoiceTrack voice=new VoiceTrack();
 	final ReplaySounds sounds=new ReplaySounds();
 	final List<Variant> sky=new ArrayList<>();
 	final List<Scene> scenes=new ArrayList<>();

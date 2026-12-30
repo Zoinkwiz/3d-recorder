@@ -71,8 +71,6 @@ public final class OsrsCapture {
 	private final WidgetRows widgetRows=new WidgetRows();
 	private int widgetRowCount, environmentCount, graphicCount, projectileCount, clickCount;
 	private int soundCount;
-	private final int micTiming;
-	private boolean hasMicrophone;
 
 	private final Map<Projectile, Boolean> projectilesSeen=new WeakHashMap<>();
 	private final Map<GraphicsObject, Integer> sceneGraphics=new IdentityHashMap<>();
@@ -130,7 +128,6 @@ public final class OsrsCapture {
 		this.maxSeconds=max(60, min(MAX_SECONDS,maxSeconds));
 		this.session=new MccrSession(dimension,this.maxSeconds);
 		this.radius=max(4, min(26, config.captureRadius()));
-		this.micTiming=min(1000, max(-1000, config.micTiming()));
 		this.config=config;
 		this.playerName=playerName == null || playerName.isEmpty() ? "You" : playerName;
 		this.world=world;
@@ -251,14 +248,6 @@ public final class OsrsCapture {
 		}
 		if(emitInScene("osrs.sound",now,payload,sourceId)) soundCount++;
 	}
-
-	void microphone(Microphone.Block block){
-		if(!opened()) return;
-		JsonObject payload=block.forSession(session, micTiming, recorder instanceof ClipHistory);
-		if(payload != null && emit(MICROPHONE, session.time(), payload, PLAYER)) hasMicrophone=true;
-	}
-
-	boolean hasMicrophone(){ return hasMicrophone; }
 
 	private String eventId(Actor actor, Player me){
 		return actor == null ? null : actor == me ? PLAYER : eventActor(actor,me) ? actorId(actor) : null;

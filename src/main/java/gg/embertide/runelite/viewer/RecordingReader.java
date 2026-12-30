@@ -82,8 +82,6 @@ final class RecordingReader {
 						// when their binary-motion representations are numeric deltas.
 						if(binaryMotion && (numeric(row.get("id")) || numeric(row.get("ts")))) extra += 140;
 						if(extra>0) rows.expanded(extra);
-					} else if(MICROPHONE.equals(type)){
-						if(local) recording.voice.add(p,t);
 					} else if("osrs.sound".equals(type)){
 						if(local) recording.sounds.add(p,t);
 					} else if(HEAD_ICONS.equals(type)){

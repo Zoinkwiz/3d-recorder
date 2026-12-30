@@ -9,7 +9,7 @@ import static gg.embertide.runelite.OsrsCapture.PLAYER;
 import static gg.embertide.runelite.OsrsCapture.fields;
 import static gg.embertide.runelite.RowTypes.*;
 
-// Rebuild the scene and interface at the cut and trim voice at sample boundaries.
+// Rebuild the scene and interface at the cut.
 final class ClipWindow {
 	static final class Part {
 		final long from;
@@ -35,7 +35,7 @@ final class ClipWindow {
 	private final Map<String, JsonElement> motion=new LinkedHashMap<>();
 	private long plain;
 	private int segment, skip;
-	private boolean microphone, position;
+	private boolean position;
 
 	ClipWindow(Gson gson, List<Part> parts, long start, long at, long end, int after, ClipTriggers.Trigger trigger){
 		this.gson=gson;
@@ -101,10 +101,8 @@ final class ClipWindow {
 		if(time > duration) return;
 		var payload=row.getAsJsonObject("payload");
 		var user=row.get("user_id").getAsString();
-		if(MICROPHONE.equals(type)){
-			if(!trimAudio(payload,offset)) return;
-			microphone=true;
-		} else if(time<=0 && openingInterface(type,row,payload)){
+		if(MICROPHONE.equals(type)) return;
+		if(time<=0 && openingInterface(type,row,payload)){
 			return;
 		} else if(time<0){
 			switch(type){
@@ -226,25 +224,6 @@ final class ClipWindow {
 		}
 	}
 
-	private boolean trimAudio(JsonObject p, double offset){
-		long second=LongClips.SECOND;
-		long time=round((p.get("start_s").getAsDouble()+offset)*second);
-		long shift=p.has("timing_ms") ? p.get("timing_ms").getAsLong()*1_000_000L : 0;
-		long first=time-max(0,shift);
-		long end=round(duration*second);
-		if(first+second/10<=0 || time >= end) return false;
-		if(first<0 || time+second/10 > end){
-			var pcm=Base64.getDecoder().decode(p.get("pcm16le").getAsString());
-			int skip=(int) ((max(0,-first)*Microphone.RATE+second-1)/second);
-			int until=(int) min(pcm.length/2, (end-time)*Microphone.RATE/second);
-			if(skip >= until) return false;
-			p.addProperty("pcm16le", Base64.getEncoder().encodeToString(Arrays.copyOfRange(pcm, 2*skip, 2*until)));
-			time += skip*second/Microphone.RATE;
-		}
-		p.addProperty("start_s", time/(double) second);
-		return true;
-	}
-
 	private void write(String type, double time, JsonObject payload, String user){
 		if(SCENE.equals(type)){
 			session.dimension=payload.get("dimension").getAsString();
@@ -269,6 +248,6 @@ final class ClipWindow {
 		return file.open(header).thenCompose(ignored -> {
 			if(!file.adopt(packed)) throw new IllegalStateException("Could not save clip");
 			return file.finish();
-		}).thenApply(ignored -> new ClipBuffers.Saved(session.id,duration,microphone));
+		}).thenApply(ignored -> new ClipBuffers.Saved(session.id,duration));
 	}
 }

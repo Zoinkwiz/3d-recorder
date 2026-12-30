@@ -13,7 +13,7 @@ the local player's kill counter changing. Counting once per open window would
 multiply the same kill.
 
 `ClipBuffers` uses one rolling history for short and long saves. The first
-event names the clip and chooses webhook routes. Later events can extend
+event names the clip. Later events can extend
 the tail, except credited PvP kills, which have independent windows.
 Use the clip marker when seeking to the event. Hops and overlapping events
 can extend the wall-clock length.
@@ -84,8 +84,8 @@ escaping and separators, and the writer supplies decimal digits for integers.
 The queue must own a copy of each frame. Only a synchronous consumer such as
 the checkpoint compressor can read the scratch buffer directly.
 
-1. `RowEncoder.encode` stages the actor dictionary, motion fields, row clock
-   and a possible microphone row. Only `kept()` commits them. After a rejected
+1. `RowEncoder.encode` stages the actor dictionary, motion fields and row
+   clock. Only `kept()` commits them. After a rejected
    row every delta refers to the last accepted state. The file budget counts
    the [expanded samples and timestamps](recording-format.md#raw-e4d-v1).
    A full file and a saved clip each begin with an empty dictionary. The
@@ -93,48 +93,29 @@ the checkpoint compressor can read the scratch buffer directly.
    rebases and encodes the selected window. Party export expands binary
    motion to absolute coordinates so peers can play it with older readers.
 2. A file can adopt a packed clip after its header. Transfer the encoder along
-   with the chunks so the first live delta and microphone flag both include
-   the buffered part. Snapshot pending chunks and their flag under the same
-   monitor before performing disk I/O.
+   with the chunks so the first live delta includes the buffered part.
+   Snapshot pending chunks under the recorder monitor before disk I/O.
 3. The file worker serializes drains, recovery, finishing and discard using
    the I/O lock. Advance the confirmed row count only after flushing. A retry
    copies exactly the confirmed frames before appending the pending batch.
    Newline bytes can occur anywhere inside a frame. Stop the retry if the
    confirmed prefix is damaged, since later rows can refer to earlier actors.
-   Screen and voice filters can omit whole JSON frames without modifying
-   the motion template, clock or actor references.
-4. The first accepted mic packet switches both the partial and final names
-   to the `mic-osrs-` prefix. A watcher can retain an open file descriptor
-   across a rename. Close the game-only stream and copy its confirmed prefix
-   to a fresh file before appending audio. On a failed copy, restore the
-   source and row count before trying to remove the replacement.
-5. A finished file has a gzip trailer. Publish its final path after the move
+   Upload filters leave the motion template, clock and actor references intact.
+4. A finished file has a gzip trailer. Publish its final path after the move
    succeeds. Keep that path with the saved item even if the player selects
    a different folder or a file elsewhere has the same name.
 
-Older Studio watchers scan `osrs-` files, including quiet partials. They skip
-the new voice files, so automatic discovery and recovery of these files need
-a compatible watcher. A filename cannot protect data from someone with the
-original file. Keep the upload filters independent of the naming convention.
-
 ## Sound and consent
 
-The input worker timestamps microphone blocks. The client thread distributes
-them to captures with different start times. Device enumeration must never
-open a line. Keep an explicit selection when it disappears so another input
-cannot silently take over. Stopping capture drops queued samples.
+The recorder saves game sound IDs and volume changes. `ReplaySounds` uses
+RuneLite to play effects from the cache. The recorder ignores its own replay
+events so they do not feed back into a new clip.
 
-`VoiceTrack` represents gaps as silence. Skip a damaged packet and keep playing
-the scene. `VoicePlayback` tracks the replay clock and discards queued samples
-when seeking or switching tracks. Game sound events and voice have separate
-controls. For timing regressions, inject impulses of known position, save
-through both window implementations and compare decoded sample indices at 1×.
-Test hardware latency separately.
-
-`ClipShare` discovers optional content locally. Filter a fresh copy before
-hashing it. An unattended upload omits voice, and a remembered interface choice
-does not grant voice permission. A returned watch link can reach anyone with
-the URL. Keep raw file access, link publication and webhook delivery separate.
+Older files can contain `osrs.microphone` rows. Keep their local file and
+existing link badges independent. Playback ignores those rows. `ClipShare`
+filters them out of every new upload before hashing, regardless of the
+filename or the interface choice. Keep raw file access and link publication
+separate.
 Party replay has its own restricted row set. Check both sender and reader
 when adding a new row type.
 

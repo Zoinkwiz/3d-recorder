@@ -39,7 +39,6 @@ public final class EmbertidePanel extends PluginPanel {
 	private String confirming;
 	private PartyReplay.Audience confirmed;
 	private final JLabel accountText=new JLabel();
-	private final JLabel webhookStatus=new JLabel();
 	private final JButton accountAction;
 	private String accountShown="";
 	private String deleting, expanded;
@@ -47,8 +46,7 @@ public final class EmbertidePanel extends PluginPanel {
 	private final JButton toggle=new JButton("Start");
 	private final JButton clip=new JButton("Save clip",PanelIcon.CUT);
 	private final JCheckBox manualBuffer=new JCheckBox("Manual clip buffer");
-	private final RecordingAudioPanel audio;
-	private final JTextArea microphoneReminder=text(help("microphone"));
+	private final JCheckBox effects=option("Record game effects");
 	private static final int PREVIEW_COUNT=3;
 	private boolean allParts, allClips, allRecent;
 	private List<SavedFile> recentClips=List.of();
@@ -83,9 +81,6 @@ public final class EmbertidePanel extends PluginPanel {
 		tip(manualBuffer,"manualBuffer");
 		manualBuffer.addActionListener(e -> plugin.setManualBuffer(manualBuffer.isSelected()));
 		top.add(manualBuffer);
-		microphoneReminder.setForeground(new Color(0xFFC366));
-		microphoneReminder.setBorder(createEmptyBorder(0,0,6,0));
-		top.add(microphoneReminder);
 		clip.setHorizontalAlignment(JButton.CENTER);
 		clip.setAlignmentX(LEFT_ALIGNMENT);
 		clip.setBackground(new Color(0x403423));
@@ -106,8 +101,10 @@ public final class EmbertidePanel extends PluginPanel {
 		help.setToolTipText("Show or hide settings help.");
 		top.add(help);
 		top.add(guide);
-		audio=new RecordingAudioPanel(plugin);
-		top.add(audio);
+		effects.setAlignmentX(LEFT_ALIGNMENT);
+		tip(effects,"soundCapture");
+		effects.addActionListener(e -> plugin.setRecordGameSounds(effects.isSelected()));
+		top.add(effects);
 		var record=transparent(new BorderLayout(0,8));
 		record.add(top,NORTH);
 
@@ -145,11 +142,6 @@ public final class EmbertidePanel extends PluginPanel {
 			if(accountShown.startsWith("connected")){ plugin.disconnectAccount(); } else if(accountShown.startsWith("guest") && agreesToConnect()){ plugin.connectAccount(); }
 		});
 		foot.add(ends(accountText,accountAction));
-		foot.add(ends(webhookStatus, link("Webhooks…", () -> {
-			WebhookPanel.show(this, plugin.webhooks());
-			drawn="";
-			render();
-		})));
 		record.add(foot,SOUTH);
 
 		var display=transparent(new BorderLayout());
@@ -241,8 +233,7 @@ public final class EmbertidePanel extends PluginPanel {
 		toggle.setEnabled(state.canToggle);
 		manualBuffer.setVisible(state.showManualBuffer);
 		manualBuffer.setSelected(state.manualBuffer);
-		audio.update(state);
-		microphoneReminder.setVisible(state.showManualBuffer && state.microphoneEnabled && !state.manualBuffer);
+		effects.setSelected(state.gameEffectsEnabled);
 		clip.setEnabled(state.canClip);
 		boolean off=state.showManualBuffer && !state.manualBuffer;
 		int before=state.canClip ? state.clipHistory : state.clipBefore;
@@ -264,10 +255,6 @@ public final class EmbertidePanel extends PluginPanel {
 		status.setVisible(!state.text.isEmpty());
 		showRecover(plugin.canRecover());
 		drawAccount(state);
-		var routes=plugin.webhooks();
-		int count=routes == null ? 0 : routes.routes().size();
-		webhookStatus.setText(count==0 ? "Off" : count+(count==1 ? " destination" : " destinations"));
-		webhookStatus.setForeground(count==0 ? LIGHT_GRAY_COLOR : BRAND_ORANGE);
 		drawFiles(state);
 	}
 
@@ -638,12 +625,6 @@ public final class EmbertidePanel extends PluginPanel {
 			more.getAccessibleContext().setAccessibleName(more.getToolTipText());
 		}
 		card.add(ends(links(open,primary), more));
-		var routes=plugin.webhooks();
-		int destinations=routes == null ? 0 : routes.destinations(file.delivery);
-		if(destinations>0 && !ready){
-			card.add(words("Uploading sends this link to " + destinations+(destinations==1 ? " webhook." : " webhooks."),
-				BRAND_ORANGE));
-		}
 		if(kind != NONE){
 			var meta=new JLabel(linkWords(state,now));
 			meta.setAlignmentX(LEFT_ALIGNMENT);
@@ -730,23 +711,19 @@ public final class EmbertidePanel extends PluginPanel {
 		if(!plugin.uploadAgreed()) box.add(words(help("warnUpload"), BRAND_ORANGE));
 		box.add(sharingGuide());
 		box.add(createVerticalStrut(6));
-		var microphone=option("Include microphone audio");
 		if(state.hasMicrophone){
-			microphone.setAlignmentX(LEFT_ALIGNMENT);
-			box.add(microphone);
-			box.add(words(help("voice"),
-				BRAND_ORANGE));
+			box.add(words(help("voice"), BRAND_ORANGE));
 			box.add(createVerticalStrut(6));
 		}
 		var remember=option("Remember choice");
 		var buttons=answers();
 		boolean ask=state.screen == Screen.ASK;
 		java.util.function.Consumer<Boolean> answer=include ->
-			plugin.answerLink(file.name, file.title, include, ask && remember.isSelected(), microphone.isSelected());
+			plugin.answerLink(file.name, file.title, include, ask && remember.isSelected());
 		if(ask){
 			box.add(words(help("askInterface"), LIGHT_GRAY_COLOR));
 			box.add(createVerticalStrut(6));
-			buttons.add(button(state.hasMicrophone ? "Upload without interface" : "Upload the scene only", () -> answer.accept(false)));
+			buttons.add(button("Upload the scene only", () -> answer.accept(false)));
 			buttons.add(button("Upload with my interface", () -> answer.accept(true)));
 		} else {
 			boolean include=state.screen == Screen.INCLUDE;
@@ -763,7 +740,7 @@ public final class EmbertidePanel extends PluginPanel {
 			tip(remember,"remember");
 			bottom.add(remember,WEST);
 		}
-		bottom.add(link("Cancel", () -> plugin.answerLink(file.name, file.title, null, false, false)), EAST);
+		bottom.add(link("Cancel", () -> plugin.answerLink(file.name, file.title, null, false)), EAST);
 		box.add(fitHeight(bottom));
 		return fitHeight(box);
 	}
@@ -898,13 +875,11 @@ public final class EmbertidePanel extends PluginPanel {
 
 	@Override
 	public void onActivate(){
-		audio.activate();
 		refresh.start();
 	}
 
 	@Override
 	public void onDeactivate(){
-		audio.deactivate();
 		refresh.stop();
 	}
 

@@ -65,29 +65,27 @@ public class ClipPanelTest
 				assertNull(find(panel, JCheckBox.class, "Include microphone audio"));
 				find(panel, JCheckBox.class, "Remember choice").setSelected(true);
 				find(panel, JButton.class, "Upload the scene only").doClick(0);
-				verify(plugin).answerLink(file.name, file.title, false, true, false);
+				verify(plugin).answerLink(file.name, file.title, false, true);
 				links.asking(file.name, ClipLinks.Screen.ASK, true);
 				when(plugin.linkState(file.name)).thenReturn(links.state(file.name, 0));
 				panel.showUploads();
-				JCheckBox microphone = find(panel, JCheckBox.class, "Include microphone audio");
-				assertFalse(microphone.isSelected());
-				microphone.doClick(0);
-				find(panel, JCheckBox.class, "Remember choice").setSelected(true);
-				find(panel, JButton.class, "Upload without interface").doClick(0);
-				verify(plugin).answerLink(file.name, file.title, false, true, true);
+				assertNull(find(panel, JCheckBox.class, "Include microphone audio"));
+				assertNotNull(find(panel, JLabel.class, EmbertidePanel.help("voice")));
+				find(panel, JButton.class, "Upload the scene only").doClick(0);
+				verify(plugin).answerLink(file.name, file.title, false, false);
 				links.asking(file.name, ClipLinks.Screen.INCLUDE, true);
 				when(plugin.linkState(file.name)).thenReturn(links.state(file.name, 0));
 				panel.showUploads();
-				assertFalse(find(panel, JCheckBox.class, "Include microphone audio").isSelected());
+				assertNull(find(panel, JCheckBox.class, "Include microphone audio"));
 				find(panel, JButton.class, "Upload and copy link").doClick(0);
-				verify(plugin).answerLink(file.name, file.title, true, false, false);
+				verify(plugin).answerLink(file.name, file.title, true, false);
 			}
 			finally { panel.dispose(); }
 		});
 	}
 
 	@Test
-	public void microphoneBadgeDescribesTheFileAndTheLinkHasItsOwnVoiceChoice() throws Exception
+	public void legacyVoiceBadgesDistinguishFilesFromPreviouslySharedLinks() throws Exception
 	{
 		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
 		Viewer viewer = mock(Viewer.class);
@@ -206,14 +204,14 @@ public class ClipPanelTest
 	}
 
 	@Test
-	public void recordTabCanArmAndDisarmManualClipsWithAMicrophoneReminder() throws Exception
+	public void recordTabControlsManualClipsAndGameEffects() throws Exception
 	{
 		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
 		Viewer viewer = mock(Viewer.class);
 		when(plugin.viewer()).thenReturn(viewer);
 		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("Not recording", "", "", List.of(), false, true, false);
 		state.showManualBuffer = true;
-		state.microphoneEnabled = true;
+		state.gameEffectsEnabled = true;
 		when(plugin.panelState()).thenReturn(state);
 		SwingUtilities.invokeAndWait(() ->
 		{
@@ -222,8 +220,10 @@ public class ClipPanelTest
 			try
 			{
 				JCheckBox buffer = find(panel, JCheckBox.class, "Manual clip buffer");
-				JTextArea reminder = find(panel, JTextArea.class, "Record microphone is on");
-				assertTrue(reminder.isVisible());
+				JCheckBox effects = find(panel, JCheckBox.class, "Record game effects");
+				assertTrue(effects.isSelected());
+				effects.doClick(0);
+				verify(plugin).setRecordGameSounds(false);
 				assertTrue(buffer.isVisible());
 				assertFalse(buffer.isSelected());
 				JButton save = find(panel, JButton.class, "Save clip");
@@ -243,7 +243,6 @@ public class ClipPanelTest
 				state.clipHotkey = Keybind.NOT_SET;
 				panel.showUploads();
 				assertTrue(save.getToolTipText().contains("Set Clip that hotkey"));
-				assertFalse(reminder.isVisible());
 				press(panel, "Save clip");
 				verify(plugin).clipThat();
 				buffer.doClick(0);
@@ -473,25 +472,9 @@ public class ClipPanelTest
 				panel.showUploads();
 				assertNotNull(find(panel, JLabel.class, "First"));
 				press(panel, "Cancel");
-				verify(plugin).answerLink("one.e4d", "First", null, false, false);
+				verify(plugin).answerLink("one.e4d", "First", null, false);
 			}
 			finally { panel.dispose(); }
-		});
-	}
-
-	@Test
-	public void webhookListHidesTheSecretAndLetsYouStopSharing() throws Exception
-	{
-		ClipWebhooks routes = new ClipWebhooks(request -> { throw new AssertionError("Unexpected network call"); });
-		routes.add("https://hooks.example.org/hidden-path?key=hidden-query", java.util.Set.of("plugin", "death"));
-		SwingUtilities.invokeAndWait(() -> {
-			WebhookPanel panel = new WebhookPanel(routes);
-			assertNotNull(find(panel, JLabel.class, "hooks.example.org"));
-			assertNotNull(find(panel, JLabel.class, "Deaths, Other plugins"));
-			assertNull(find(panel, JLabel.class, "hidden-"));
-			press(panel, "Remove");
-			assertNull(routes.plan("plugin"));
-			assertNotNull(find(panel, JLabel.class, "No webhooks enabled"));
 		});
 	}
 

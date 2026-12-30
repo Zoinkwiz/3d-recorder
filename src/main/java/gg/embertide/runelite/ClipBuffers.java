@@ -17,7 +17,6 @@ final class ClipBuffers {
 	static final class Saved {
 		final String id;
 		final double seconds;
-		final boolean microphone;
 	}
 
 	interface Completed { void accept(ClipTriggers.Trigger trigger, Recorder file, Saved saved); }

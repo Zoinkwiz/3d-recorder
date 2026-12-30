@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.zip.*;
 
-// Accept only gameplay rows from a party. A peer cannot opt in to local voice playback.
+// Accept only gameplay rows from a party.
 public final class PartyClip {
 	public static final int MAX_BYTES=32*1024*1024;
 	private static final Set<String> SCENE=Set.of(RowTypes.SCENE, RowTypes.REGION, RowTypes.GROUND,
