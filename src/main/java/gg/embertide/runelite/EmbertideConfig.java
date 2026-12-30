@@ -206,8 +206,8 @@ public interface EmbertideConfig extends Config {
 
 	@ConfigItem(keyName="clipPluginFiles", name="Let plugins read original clips", position=7, section=CLIPS,
 		description="Let all plugins copy requested files<br>for 60 seconds.",
-		warning="Any plugin can request a file. Every plugin can copy and share the entire original, including\n"
-			+ "interface, clicks and chat excluded from uploads. Trust all installed plugins first.")
+		warning="All plugins can copy and share the original file. It can include chat, clicks, interface data\n"
+			+ "and an identifier linking clips from the same account. Only enable this if you trust all plugins.")
 	default boolean clipPluginFiles(){ return false; }
 
 	@ConfigItem(keyName="clipChatMessage", name="Tell me in chat",
