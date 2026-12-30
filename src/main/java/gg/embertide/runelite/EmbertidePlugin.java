@@ -79,7 +79,7 @@ public class EmbertidePlugin extends Plugin {
 		SavedFile pin;
 		boolean canClip;
 		Keybind clipHotkey;
-		boolean showManualBuffer, manualBuffer, gameEffectsEnabled;
+		boolean showManualBuffer, manualBuffer;
 		int clipBefore, clipAfter, clipHistory, clipTarget, clipAvailable=-1;
 		boolean connected, connecting;
 		long usedBytes, quotaBytes;
@@ -782,7 +782,6 @@ public class EmbertidePlugin extends Plugin {
 		state.clipHotkey=config.clipHotkey();
 		state.showManualBuffer=!wanted.hasTriggers();
 		state.manualBuffer=wanted.manual;
-		state.gameEffectsEnabled=config.recordGameSounds();
 		state.clipBefore=config.clipBefore();
 		state.clipHistory=clips.historySeconds();
 		state.clipAfter=config.clipAfter();
@@ -1310,8 +1309,6 @@ public class EmbertidePlugin extends Plugin {
 	}
 
 	void setManualBuffer(boolean on){ config.setClipManual(on); }
-
-	void setRecordGameSounds(boolean on){ config.setRecordGameSounds(on); }
 
 	void clipThat(){
 		clientThread.invoke(() -> {

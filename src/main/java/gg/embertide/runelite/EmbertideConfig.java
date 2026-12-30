@@ -69,9 +69,6 @@ public interface EmbertideConfig extends Config {
 			+ "Music and desktop audio are excluded.")
 	default boolean recordGameSounds(){ return true; }
 
-	@ConfigItem(keyName="recordGameSounds", name="", description="")
-	void setRecordGameSounds(boolean enabled);
-
 	@ConfigItem(keyName="recordOnLogin", name="Record when you log in",
 		description="Start recording at each login. When off,<br>use Start recording in the side panel.",
 		position=8)

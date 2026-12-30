@@ -204,14 +204,13 @@ public class ClipPanelTest
 	}
 
 	@Test
-	public void recordTabControlsManualClipsAndGameEffects() throws Exception
+	public void recordTabControlsManualClipsAndLeavesGameEffectsInConfig() throws Exception
 	{
 		EmbertidePlugin plugin = mock(EmbertidePlugin.class);
 		Viewer viewer = mock(Viewer.class);
 		when(plugin.viewer()).thenReturn(viewer);
 		EmbertidePlugin.PanelState state = new EmbertidePlugin.PanelState("Not recording", "", "", List.of(), false, true, false);
 		state.showManualBuffer = true;
-		state.gameEffectsEnabled = true;
 		when(plugin.panelState()).thenReturn(state);
 		SwingUtilities.invokeAndWait(() ->
 		{
@@ -220,10 +219,7 @@ public class ClipPanelTest
 			try
 			{
 				JCheckBox buffer = find(panel, JCheckBox.class, "Manual clip buffer");
-				JCheckBox effects = find(panel, JCheckBox.class, "Record game effects");
-				assertTrue(effects.isSelected());
-				effects.doClick(0);
-				verify(plugin).setRecordGameSounds(false);
+				assertNull(find(panel, JCheckBox.class, "Record game effects"));
 				assertTrue(buffer.isVisible());
 				assertFalse(buffer.isSelected());
 				JButton save = find(panel, JButton.class, "Save clip");

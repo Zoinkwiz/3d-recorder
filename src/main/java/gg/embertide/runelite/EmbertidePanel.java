@@ -46,7 +46,6 @@ public final class EmbertidePanel extends PluginPanel {
 	private final JButton toggle=new JButton("Start");
 	private final JButton clip=new JButton("Save clip",PanelIcon.CUT);
 	private final JCheckBox manualBuffer=new JCheckBox("Manual clip buffer");
-	private final JCheckBox effects=option("Record game effects");
 	private static final int PREVIEW_COUNT=3;
 	private boolean allParts, allClips, allRecent;
 	private List<SavedFile> recentClips=List.of();
@@ -101,10 +100,6 @@ public final class EmbertidePanel extends PluginPanel {
 		help.setToolTipText("Show or hide settings help.");
 		top.add(help);
 		top.add(guide);
-		effects.setAlignmentX(LEFT_ALIGNMENT);
-		tip(effects,"soundCapture");
-		effects.addActionListener(e -> plugin.setRecordGameSounds(effects.isSelected()));
-		top.add(effects);
 		var record=transparent(new BorderLayout(0,8));
 		record.add(top,NORTH);
 
@@ -233,7 +228,6 @@ public final class EmbertidePanel extends PluginPanel {
 		toggle.setEnabled(state.canToggle);
 		manualBuffer.setVisible(state.showManualBuffer);
 		manualBuffer.setSelected(state.manualBuffer);
-		effects.setSelected(state.gameEffectsEnabled);
 		clip.setEnabled(state.canClip);
 		boolean off=state.showManualBuffer && !state.manualBuffer;
 		int before=state.canClip ? state.clipHistory : state.clipBefore;
