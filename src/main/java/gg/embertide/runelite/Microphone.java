@@ -2,6 +2,8 @@ package gg.embertide.runelite;
 
 import com.google.gson.JsonObject;
 import java.util.*;
+import java.util.concurrent.*;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import java.util.function.LongSupplier;
 import javax.sound.sampled.*;
 import lombok.RequiredArgsConstructor;
@@ -63,8 +65,9 @@ final class Microphone {
 	private final int stallPolls;
 	private final long retryMillis;
 	private final ArrayDeque<Block> ready=new ArrayDeque<>();
-	private boolean worker, scanning, wanted;
-	private volatile long generation;
+	private boolean scanning, wanted;
+	private ScheduledExecutorService worker;
+	private volatile Capture capture;
 	private volatile Status status=Status.OFF;
 	private volatile double level=FLOOR_DBFS;
 	private volatile String selected="";
@@ -95,10 +98,10 @@ final class Microphone {
 	synchronized void refreshDevices(){
 		if(scanning) return;
 		scanning=true;
-		startWorker(() -> {
+		EmbertidePlugin.daemon("microphone inventory").newThread(() -> {
 			try { scan(); }
 			catch(RuntimeException ignored){ /* Keep the last inventory if discovery fails. */ } finally { synchronized (this){ scanning=false; } }
-		}, "Embertide microphone inventory");
+		}).start();
 	}
 
 	private Map<String, Input> scan(){
@@ -133,87 +136,107 @@ final class Microphone {
 		restart();
 	}
 
+	// All line operations, including closing a previous input, run in order on one worker.
 	private void restart(){
-		generation++;
 		ready.clear();
 		level=FLOOR_DBFS;
 		status=wanted ? Status.CONNECTING : Status.OFF;
 		defaultName("");
-		notifyAll();
-		if(wanted && !worker){
-			worker=true;
-			startWorker(this::run, "Embertide microphone");
+		if(worker==null){
+			if(!wanted) return;
+			worker=Executors.newSingleThreadScheduledExecutor(EmbertidePlugin.daemon("microphone"));
+		}
+		if(capture!=null){
+			capture.pending.cancel(false);
+			worker.execute(capture::close);
+		}
+		capture=wanted ? new Capture(selected) : null;
+		if(wanted) capture.schedule(0);
+		else {
+			var closing=worker;
+			closing.execute(() -> retire(closing));
 		}
 	}
 
-	private static void startWorker(Runnable task, String name){
-		var thread=new Thread(task,name);
-		thread.setDaemon(true);
-		thread.start();
+	private synchronized void retire(ScheduledExecutorService closing){
+		if(capture==null && worker==closing){
+			worker.shutdown();
+			worker=null;
+		}
 	}
 
-	private void run(){
-		long previous=-1;
+	@RequiredArgsConstructor
+	private final class Capture implements Runnable {
+		final String id;
+		ScheduledFuture<?> pending;
+		TargetDataLine line;
+		boolean started;
 		long delay=retryMillis;
-		boolean started=false;
-		while(true){
-			long current;
-			String id;
-			synchronized (this){
-				if(!wanted || status == Status.DENIED || status == Status.UNAVAILABLE){
-					worker=false;
-					return;
-				}
-				current=generation;
-				id=selected;
-				status=Status.CONNECTING;
-			}
-			if(current != previous){
-				previous=current;
-				started=false;
-				delay=retryMillis;
-			}
+		Packets packets;
 
-			Status failure=Status.RETRYING;
-			boolean opening=false;
+		void schedule(long millis){
+			pending=worker.schedule(this,millis,MILLISECONDS);
+		}
+
+		void close(){
+			if(line==null) return;
+			try { line.close(); } catch(RuntimeException ignored){ /* Driver disconnected. */ }
+			line=null;
+			packets=null;
+		}
+
+		private void open() throws LineUnavailableException {
+			Input source=id.isEmpty() ? input : scan().get(id);
+			if(source==null) throw new LineUnavailableException();
+			if(capture!=this) return;
+			line=source.line();
+			synchronized (Microphone.this){
+				if(capture!=this) return;
+				status=Status.OPENING;
+			}
+			line.open(FORMAT,4*BYTES);
+			if(capture!=this) return;
+			line.start();
+			if(capture!=this) return;
+			started=true;
+			delay=retryMillis;
+			packets=new Packets();
+			String name=id.isEmpty() ? input.nameOf(line) : "";
+			synchronized (Microphone.this){
+				if(capture!=this) return;
+				defaultName(name);
+				status=Status.LISTENING;
+			}
+		}
+
+		@Override public void run(){
+			if(capture!=this) return;
+			Status failure;
 			try {
-				Input source=id.isEmpty() ? input : scan().get(id);
-				if(source != null && generation == current){
-					try (TargetDataLine line=source.line()){
-						synchronized (this){
-							if(generation != current) continue;
-							status=Status.OPENING;
-						}
-						opening=true;
-						line.open(FORMAT, 4*BYTES);
-						if(generation != current) continue;
-						line.start();
-						if(generation != current) continue;
-						started=true;
-						String name=id.isEmpty() ? input.nameOf(line) : "";
-						synchronized (this){
-							if(generation != current) continue;
-							defaultName(name);
-							status=Status.LISTENING;
-						}
-						delay=retryMillis;
-						read(line,current);
-					}
+				if(line==null) open();
+				if(capture!=this) return;
+				packets.read(line,this);
+				synchronized (Microphone.this){
+					if(capture==this) schedule(10);
 				}
+				return;
 			} catch(SecurityException e){
 				failure=Status.DENIED;
-			} catch(LineUnavailableException | RuntimeException | InterruptedException e){
-				if(opening && !started) failure=Status.UNAVAILABLE;
+			} catch(LineUnavailableException | RuntimeException e){
+				failure=line!=null && !started ? Status.UNAVAILABLE : Status.RETRYING;
 			}
-
-			synchronized (this){
-				if(generation != current) continue;
+			close();
+			synchronized (Microphone.this){
+				if(capture!=this) return;
 				level=FLOOR_DBFS;
 				defaultName("");
 				status=failure;
-				if(failure == Status.RETRYING){
-					try { wait(delay); } catch(InterruptedException e){ status=Status.UNAVAILABLE; }
-					delay=min(30_000, delay*2);
+				if(failure==Status.RETRYING){
+					schedule(delay);
+					delay=min(30_000,delay*2);
+				} else {
+					capture=null;
+					retire(worker);
 				}
 			}
 		}
@@ -264,51 +287,53 @@ final class Microphone {
 		return adjusted;
 	}
 
-	private void read(TargetDataLine line, long current) throws InterruptedException, LineUnavailableException {
-		long next=0;
-		boolean anchored=false;
-		byte[] pcm=null;
-		int filled=0;
-		int idle=0;
-		while(generation == current){
-			if(!line.isOpen()) throw new LineUnavailableException();
-			int available=line.available() & ~1;
-			if(available<2){
-				if(++idle >= stallPolls) throw new LineUnavailableException();
-				Thread.sleep(10);
-				continue;
-			}
-			idle=0;
+	// Preserve partial packets and drift correction between scheduled polls.
+	private final class Packets {
+		long next;
+		boolean anchored;
+		byte[] pcm;
+		int filled, idle;
 
-			long measured=nanos.getAsLong()-(available/2)*SAMPLE_NS;
-			long drift=measured-next-(filled/2)*SAMPLE_NS;
-			if(!anchored || abs(drift)>30_000_000L){
-				next=measured;
+		void read(TargetDataLine line, Capture current) throws LineUnavailableException {
+			while(capture==current){
+				if(!line.isOpen()) throw new LineUnavailableException();
+				int available=line.available() & ~1;
+				if(available<2){
+					if(++idle >= stallPolls) throw new LineUnavailableException();
+					return;
+				}
+				idle=0;
+
+				long measured=nanos.getAsLong()-(available/2)*SAMPLE_NS;
+				long drift=measured-next-(filled/2)*SAMPLE_NS;
+				if(!anchored || abs(drift)>30_000_000L){
+					next=measured;
+					filled=0;
+					drift=0;
+					anchored=true;
+				}
+
+				if(filled==0){
+					int correction=drift<-1_000_000L ? 2 : drift>1_000_000L ? -2 : 0;
+					pcm=new byte[BYTES+correction];
+				}
+				int length=min(available,pcm.length-filled);
+				int read=line.read(pcm,filled,length);
+				if(read<=0 || read%2!=0) throw new LineUnavailableException();
+				filled += read;
+				if(filled < pcm.length) continue;
+				pcm=fitPacket(pcm);
+				double measuredLevel=dbfs(pcm);
+				synchronized (Microphone.this){
+					if(capture!=current) return;
+					level=measuredLevel;
+					status=measuredLevel<-60 ? Status.QUIET : Status.LISTENING;
+					if(ready.size()==10) ready.removeFirst();
+					ready.addLast(new Block(next,pcm));
+				}
+				next += (BYTES/2)*SAMPLE_NS;
 				filled=0;
-				drift=0;
-				anchored=true;
 			}
-
-			if(filled==0){
-				int correction=drift<-1_000_000L ? 2 : drift>1_000_000L ? -2 : 0;
-				pcm=new byte[BYTES+correction];
-			}
-			int length=min(available,pcm.length-filled);
-			int read=line.read(pcm,filled,length);
-			if(read<=0 || read%2!=0) throw new LineUnavailableException();
-			filled += read;
-			if(filled < pcm.length) continue;
-			pcm=fitPacket(pcm);
-			double measuredLevel=dbfs(pcm);
-			synchronized (this){
-				if(generation != current) return;
-				level=measuredLevel;
-				status=measuredLevel<-60 ? Status.QUIET : Status.LISTENING;
-				if(ready.size()==10) ready.removeFirst();
-				ready.addLast(new Block(next,pcm));
-			}
-			next += (BYTES/2)*SAMPLE_NS;
-			filled=0;
 		}
 	}
 }

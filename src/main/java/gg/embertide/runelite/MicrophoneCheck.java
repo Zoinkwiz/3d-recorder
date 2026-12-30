@@ -3,25 +3,24 @@ package gg.embertide.runelite;
 import static gg.embertide.runelite.EmbertidePanel.help;
 import java.nio.*;
 import java.util.Arrays;
+import java.util.concurrent.*;
 import javax.sound.sampled.*;
 
 final class MicrophoneCheck {
-	interface Output { Clip line() throws LineUnavailableException; }
+	interface Output { SourceDataLine line() throws LineUnavailableException; }
 
 	private static final String SILENT="No mic signal";
 	private static final String LOW="Mic too quiet";
 	private static final String HIGH="Mic too loud";
 	private static final String OK="Mic level OK";
 	private final Output output;
-	private volatile Thread worker;
+	private volatile Trial trial;
 	private volatile String message="";
-	private volatile boolean cancelled;
-	private Microphone input;
 
-	MicrophoneCheck(){ this(AudioSystem::getClip); }
+	MicrophoneCheck(){ this(() -> AudioSystem.getSourceDataLine(Microphone.FORMAT)); }
 	MicrophoneCheck(Output output){ this.output=output; }
 
-	boolean active(){ return worker != null; }
+	boolean active(){ return trial != null; }
 	String message(){ return message; }
 
 	String advice(){
@@ -36,70 +35,94 @@ final class MicrophoneCheck {
 
 	synchronized void start(Microphone mic){
 		if(active()) return;
-		input=mic;
-		cancelled=false;
+		trial=new Trial(mic);
 		message="Connecting…";
-		worker=new Thread(this::run, "Embertide microphone check");
-		worker.setDaemon(true);
-		input.enable(false);
-		input.enable(true);
-		worker.start();
+		mic.enable(false);
+		mic.enable(true);
+		trial.worker.execute(trial);
 	}
 
 	synchronized void cancel(){
 		message="";
 		if(!active()) return;
-		cancelled=true;
-		input.enable(false);
-		worker.interrupt();
+		trial.cancelled=true;
+		trial.input.enable(false);
 	}
 
-	private void run(){
-		var pcm=new byte[30*Microphone.BYTES];
-		String result="Test interrupted";
-		try {
-			result=check(pcm);
-		}
-	catch(InterruptedException cancelled){ /* Stopped or panel closed. */ } catch(LineUnavailableException | RuntimeException failed){ result="Can't play test audio"; } finally {
-			Arrays.fill(pcm, (byte) 0);
-			synchronized (this){
-				input.enable(false);
-				input=null;
-				message=cancelled ? "" : result;
-				worker=null;
-			}
-		}
-	}
-
-	private String check(byte[] pcm) throws InterruptedException, LineUnavailableException {
+	private final class Trial implements Runnable {
+		final Microphone input;
+		final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor(
+			EmbertidePlugin.daemon("microphone check"));
+		final byte[] pcm=new byte[30*Microphone.BYTES];
+		volatile boolean cancelled;
 		long start=System.nanoTime();
-		int used=0;
-		while(used < pcm.length && !cancelled){
-			var status=input.status();
-			if(status == Microphone.Status.DENIED) return "Mic permission denied";
-			if(status == Microphone.Status.UNAVAILABLE || status == Microphone.Status.RETRYING
-				|| System.nanoTime()-start>15_000_000_000L){ return "Mic unavailable"; }
-			if(input.listening()) message="Speak now · " + (3-used/(10*Microphone.BYTES)) + " s";
-			var block=input.poll();
-			if(block == null){ Thread.sleep(10); continue; }
-			used += block.copyTo(pcm,used);
-		}
+		int used, written;
+		SourceDataLine speaker;
 
-		input.enable(false);
-		if(cancelled) return "";
-		message="Playing test…";
-		try (Clip clip=output.line()){
-			clip.open(Microphone.FORMAT,pcm,0,used);
-			if(cancelled) return "";
-			clip.start();
-			long playback=System.nanoTime();
-			while(!cancelled && clip.getFramePosition() < used/2){
-				if(System.nanoTime()-playback>5_000_000_000L) return "Check audio output";
-				Thread.sleep(20);
+		Trial(Microphone input){ this.input=input; }
+
+		@Override public void run(){
+			if(cancelled){ finish(""); return; }
+			try {
+				if(speaker==null) record();
+				else play();
+			} catch(LineUnavailableException | RuntimeException failed){
+				finish("Can't play test audio");
 			}
 		}
-		Thread.sleep(150);
-		return diagnose(pcm);
+
+		void record() throws LineUnavailableException {
+			var status=input.status();
+			if(status==Microphone.Status.DENIED){ finish("Mic permission denied"); return; }
+			if(status==Microphone.Status.UNAVAILABLE || status==Microphone.Status.RETRYING
+				|| System.nanoTime()-start>15_000_000_000L){ finish("Mic unavailable"); return; }
+			if(input.listening()) message="Speak now · " + (3-used/(10*Microphone.BYTES)) + " s";
+			while(used<pcm.length){
+				var block=input.poll();
+				if(block==null){ worker.schedule(this,10,TimeUnit.MILLISECONDS); return; }
+				used+=block.copyTo(pcm,used);
+			}
+			input.enable(false);
+			if(cancelled){ finish(""); return; }
+			message="Playing test…";
+			speaker=output.line();
+			speaker.open(Microphone.FORMAT,Microphone.BYTES);
+			if(cancelled){ finish(""); return; }
+			speaker.start();
+			start=System.nanoTime();
+			play();
+		}
+
+		// Queue only what fits so a stopped test can discard the remaining audio.
+		void play(){
+			if(System.nanoTime()-start>5_000_000_000L){ finish("Check audio output"); return; }
+			int space=speaker.available() & ~1;
+			if(written==used && space>=speaker.getBufferSize()){
+				worker.schedule(() -> finish(diagnose(pcm)),150,TimeUnit.MILLISECONDS);
+				return;
+			}
+			if(space>0 && written<used){
+				int size=Math.min(space,used-written);
+				int n=speaker.write(pcm,written,size);
+				if(n<=0 || n>size || n%2!=0){ finish("Check audio output"); return; }
+				written+=n;
+			}
+			worker.schedule(this,20,TimeUnit.MILLISECONDS);
+		}
+
+		void finish(String result){
+			if(speaker!=null){
+				try { speaker.flush(); } catch(RuntimeException ignored){ /* Disconnected. */ }
+				try { speaker.close(); } catch(RuntimeException ignored){ result="Can't play test audio"; }
+			}
+			Arrays.fill(pcm,(byte) 0);
+			worker.shutdown();
+			synchronized (MicrophoneCheck.this){
+				input.enable(false);
+				message=cancelled ? "" : result;
+				trial=null;
+			}
+		}
 	}
 
 	static String diagnose(byte[] pcm){

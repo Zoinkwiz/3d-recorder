@@ -177,7 +177,7 @@ public class EmbertidePlugin extends Plugin {
 		};
 	}
 
-	private static ThreadFactory daemon(String name){
+	static ThreadFactory daemon(String name){
 		return task -> {
 			var thread=new Thread(task, "Embertide " + name);
 			thread.setDaemon(true);
