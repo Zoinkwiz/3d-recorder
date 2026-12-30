@@ -16,14 +16,14 @@ public final class PartyClip {
 		RowTypes.POSES, RowTypes.MOTION, RowTypes.BOAT, RowTypes.SNAPSHOT, RowTypes.OBJECT, "osrs.npc_variant");
 	final Recording recording;
 
-	public PartyClip(byte[] bytes) throws IOException {
+	public PartyClip(Gson gson, byte[] bytes) throws IOException {
 		if(bytes.length > MAX_BYTES) throw new IOException("Party clip exceeds 32 MiB.");
-		recording=new RecordingReader().read(new ByteArrayInputStream(bytes));
+		recording=new RecordingReader(gson).read(new ByteArrayInputStream(bytes));
 	}
 
-	public static byte[] scene(InputStream file) throws IOException {
+	public static byte[] scene(Gson gson, InputStream file) throws IOException {
 		var out=new ByteArrayOutputStream();
-		try (var rows=new RecordingRows(new GZIPInputStream(file,16384));
+		try (var rows=new RecordingRows(gson,new GZIPInputStream(file,16384));
 			var zip=new GZIPOutputStream(out)){
 			long expanded=0;
 			MotionReader motion=null;

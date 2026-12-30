@@ -57,14 +57,23 @@ public class RawRecordingReaderTest {
 	}
 
 	private static Recording read(byte[] data) throws IOException {
-		return new RecordingReader().read(new ByteArrayInputStream(data));
+		return new RecordingReader(TestJson.GSON).read(new ByteArrayInputStream(data));
+	}
+
+	@Test
+	public void binaryRowsStayStrictWithTheClientAdapter() throws IOException {
+		for (String json : new String[]{"{'type':'mccr.header'}", "{\"type\":\"mccr.header\"} {}", "{type:1}"}) {
+			var data = join(MAGIC, frame(0, json.getBytes(StandardCharsets.UTF_8)));
+			var reader = new RawRecordingReader(TestJson.GSON, new ByteArrayInputStream(data));
+			assertThrows(IOException.class, reader::next);
+		}
 	}
 
 	@Test
 	public void clocksAndBoatsExpandWithoutMutatingEarlierRows() throws IOException {
 		var data = raw(frame(1, blob(TEMPLATE), FIRST), frame(2, DELTA, SECOND),
 			frame(6, unsigned(1), unsigned(200), unsigned(2000), BOATS, THIRD), frame(2, unsigned(1), new byte[]{0, 0, 0}));
-		var rows = new RawRecordingReader(new ByteArrayInputStream(data));
+		var rows = new RawRecordingReader(TestJson.GSON, new ByteArrayInputStream(data));
 		assertEquals("mccr.header", rows.next().get("type").getAsString());
 		var a = rows.next();
 		a.getAsJsonObject("payload").remove("dimension");
@@ -115,7 +124,7 @@ public class RawRecordingReaderTest {
 			frame(0, text("{'type':'osrs.microphone','payload':{'pcm16le':'private'}}")),
 			frame(0, text("{'type':'osrs.inventory','payload':{'items':['private']}}")),
 			frame(6, DELTA, BOATS, SECOND), frame(0, text("{'type':'mccr.capture_end','elapsed_s':2}")));
-		byte[] clip = PartyClip.scene(new ByteArrayInputStream(gzip(data)));
+		byte[] clip = PartyClip.scene(TestJson.GSON, new ByteArrayInputStream(gzip(data)));
 		try (var stream = new GZIPInputStream(new ByteArrayInputStream(clip))) {
 			String lines = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
 			assertTrue(lines.startsWith("{"));
@@ -124,7 +133,7 @@ public class RawRecordingReaderTest {
 			assertFalse(lines.contains("demo:r"));
 			assertFalse(lines.contains("motion_xy"));
 		}
-		var r = new PartyClip(clip).recording;
+		var r = new PartyClip(TestJson.GSON, clip).recording;
 		assertEquals(4, r.rows);
 		assertEquals(2, r.duration, 0);
 		assertEquals(3200.75, r.scenes.get(0).actors.get("player").motion.get(2).x, 0);

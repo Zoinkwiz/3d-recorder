@@ -45,7 +45,7 @@ final class ClipShare {
 	static byte[] forUpload(byte[] file, Gson gson, Parts include, byte[] thumbnail) throws IOException {
 		var out=new ByteArrayOutputStream(file.length);
 		try (var zip=new GZIPOutputStream(out)){
-			filter(new ByteArrayInputStream(file), zip, line -> {
+			filter(gson, new ByteArrayInputStream(file), zip, line -> {
 				String type=rowType(line,gson);
 				return (!include.microphone && RowTypes.MICROPHONE.equals(type)) || (type.isEmpty() && line.contains("\"pcm16le\""))
 					|| (!include.screen && SCREEN_ROWS.contains(type));
@@ -63,7 +63,7 @@ final class ClipShare {
 
 	static Parts contents(InputStream file, Gson gson) throws IOException {
 		var types=new HashSet<String>();
-		filter(file, null, line -> {
+		filter(gson, file, null, line -> {
 			String type=rowType(line,gson);
 			if(SCREEN_ROWS.contains(type)) types.add("screen");
 			if(RowTypes.MICROPHONE.equals(type)) types.add("microphone");
@@ -73,14 +73,14 @@ final class ClipShare {
 	}
 
 	// Scan framing for consent. Expand motion only for the upload copy.
-	private static void filter(InputStream file, OutputStream out, Predicate<String> match) throws IOException {
+	private static void filter(Gson gson, InputStream file, OutputStream out, Predicate<String> match) throws IOException {
 		try (var source=new BufferedInputStream(new GZIPInputStream(file))){
 			if(RawFrames.detected(source)){
 				if(out == null){
 					RawFrames.scan(source,match);
 					return;
 				}
-				var reader=new RawRecordingReader(source);
+				var reader=new RawRecordingReader(gson,source);
 				for(JsonObject row; (row=reader.next()) != null; ){
 					String line=row.toString();
 					if(!match.test(line)){

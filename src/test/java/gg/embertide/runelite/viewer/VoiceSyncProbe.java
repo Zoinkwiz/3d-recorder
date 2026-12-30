@@ -12,7 +12,7 @@ public final class VoiceSyncProbe
 
 	public static void scan(Filepath file, int seconds, BiConsumer<Integer, Double> marker) throws IOException
 	{
-		Recording recording = new RecordingReader().read(file);
+		Recording recording = new RecordingReader(TestJson.GSON).read(file);
 		assertEquals(seconds, recording.duration, .0001);
 		byte[] pcm = new byte[VoiceTrack.RATE * 2];
 		for (int second = 0; second < seconds; second++)

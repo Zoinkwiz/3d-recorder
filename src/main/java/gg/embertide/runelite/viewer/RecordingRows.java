@@ -1,5 +1,6 @@
 package gg.embertide.runelite.viewer;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.*;
@@ -16,18 +17,18 @@ final class RecordingRows implements Closeable {
 	private String line;
 	int count;
 
-	static RecordingRows open(BufferedInputStream in, int bufferSize) throws IOException {
+	static RecordingRows open(Gson gson, BufferedInputStream in, int bufferSize) throws IOException {
 		in.mark(2);
 		boolean gzip=in.read()==31 && in.read()==139;
 		in.reset();
-		return new RecordingRows(gzip ? new GZIPInputStream(in,bufferSize) : in, bufferSize);
+		return new RecordingRows(gson, gzip ? new GZIPInputStream(in,bufferSize) : in, bufferSize);
 	}
 
-	RecordingRows(InputStream decoded) throws IOException { this(decoded,16384); }
+	RecordingRows(Gson gson, InputStream decoded) throws IOException { this(gson,decoded,16384); }
 
-	private RecordingRows(InputStream decoded, int bufferSize) throws IOException {
+	private RecordingRows(Gson gson, InputStream decoded, int bufferSize) throws IOException {
 		input=new BufferedInputStream(decoded,bufferSize);
-		raw=RawRecordingReader.detect(input);
+		raw=RawRecordingReader.detect(gson,input);
 		limited=raw == null ? new RecordingReader.LimitedInput(input) : null;
 		lines=raw == null ? new RecordingReader.Lines(
 			new BufferedReader(new InputStreamReader(limited,StandardCharsets.UTF_8)), bufferSize) : null;

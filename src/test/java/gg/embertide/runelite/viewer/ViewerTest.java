@@ -113,7 +113,7 @@ public class ViewerTest
 		String data = "{\"type\":\"mccr.header\",\"format\":\"mccr/0.1\",\"game\":\"osrs\"}\n"
 			+ "{\"type\":\"osrs.poses\",\"payload\":{\"poses\":[[\"player\",10,10,0,0,0,-1,-1,0,0,7]]}}\n"
 			+ "{\"type\":\"mccr.capture_end\",\"elapsed_s\":30}\n";
-		PartyClip clip = new PartyClip(data.getBytes(StandardCharsets.UTF_8));
+		PartyClip clip = new PartyClip(TestJson.GSON, data.getBytes(StandardCharsets.UTF_8));
 		long selection = viewer.selection();
 		assertTrue(viewer.openParty(clip, selection, true));
 		assertFalse(viewer.playing());
@@ -319,7 +319,7 @@ public class ViewerTest
 			assertFalse(check(panel, "Show game interface").isSelected());
 			assertEquals(1, screenControls(panel));
 		});
-		assertTrue(viewer.openParty(new PartyClip(both), viewer.selection(), true));
+		assertTrue(viewer.openParty(new PartyClip(TestJson.GSON, both), viewer.selection(), true));
 		SwingUtilities.invokeAndWait(() -> assertEquals(0, screenControls(panel)));
 	}
 

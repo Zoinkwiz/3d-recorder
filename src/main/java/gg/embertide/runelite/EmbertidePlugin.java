@@ -201,7 +201,7 @@ public class EmbertidePlugin extends Plugin {
 		viewer.onDelete(this::deleteRecording);
 		eventBus.register(viewer);
 		partyWorker=Executors.newSingleThreadExecutor(daemon("party clips"));
-		partyReplay=new PartyReplay(partyService, viewer, new PartyMedia(new ClipShare(this::send, gson), okHttpClient),
+		partyReplay=new PartyReplay(partyService, viewer, new PartyMedia(gson, new ClipShare(this::send, gson), okHttpClient),
 			partyWorker, clientThread::invokeLater, toast::notice, this::clipNotice, System::currentTimeMillis);
 		partySocket.registerMessage(EmbertideReplayMessage.class);
 		keyManager.registerKeyListener(hotkey);
@@ -1066,7 +1066,7 @@ public class EmbertidePlugin extends Plugin {
 		var share=share(from);
 		var local=savedFile(name);
 		double seconds=local == null ? 0 : local.seconds;
-		byte[] thumbnail = config.clipThumbnail() ? Objects.requireNonNullElse(ClipThumbnail.render(client, clientThread, file), new byte[0]) : null;
+		byte[] thumbnail = config.clipThumbnail() ? Objects.requireNonNullElse(ClipThumbnail.render(gson, client, clientThread, file), new byte[0]) : null;
 		var link=share.upload(file, title, name, seconds, include, thumbnail,
 			percent -> {
 				links.uploading(name,percent);

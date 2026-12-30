@@ -37,7 +37,7 @@ public class ReplayScreenTest
 		Filepath file = mock(Filepath.class);
 		when(file.isFile()).thenReturn(true);
 		when(file.openInputStream()).thenReturn(new ByteArrayInputStream((START + data).getBytes(StandardCharsets.UTF_8)));
-		return new RecordingReader().read(file).screen;
+		return new RecordingReader(TestJson.GSON).read(file).screen;
 	}
 
 	private BufferedImage paint(ReplayScreen screen, int w, int h, double time, boolean ui, boolean clicks)
@@ -177,7 +177,7 @@ public class ReplayScreenTest
 			+ widgets(0, "{'group':2,'whole':true,'withheld':true,'c':[{'k':1,'type':5,'sprite':1}]}"));
 		assertFalse(bad.hasInterface());
 		assertFalse(bad.hasClicks());
-		var untrusted = new RecordingReader().read(new ByteArrayInputStream(ViewerTest.screenRows(true, true)));
+		var untrusted = new RecordingReader(TestJson.GSON).read(new ByteArrayInputStream(ViewerTest.screenRows(true, true)));
 		assertFalse(untrusted.screen.hasInterface());
 		assertFalse(untrusted.screen.hasClicks());
 	}

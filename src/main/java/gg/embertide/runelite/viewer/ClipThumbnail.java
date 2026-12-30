@@ -1,5 +1,6 @@
 package gg.embertide.runelite.viewer;
 
+import com.google.gson.Gson;
 import lombok.RequiredArgsConstructor;
 import java.awt.image.BufferedImage;
 import java.io.*;
@@ -17,11 +18,11 @@ public final class ClipThumbnail {
 
 	private ClipThumbnail(){}
 
-	public static byte[] render(Client client, ClientThread clientThread, byte[] gzip){
+	public static byte[] render(Gson gson, Client client, ClientThread clientThread, byte[] gzip){
 		if(client == null || clientThread == null || gzip == null || gzip.length > RecordingReader.MAX_BYTES) return null;
 		CompletableFuture<FloatingFrame> ready=new CompletableFuture<>();
 		try {
-			Recording recording=new RecordingReader().read(new ByteArrayInputStream(gzip));
+			Recording recording=new RecordingReader(gson).read(new ByteArrayInputStream(gzip));
 			clientThread.invokeLater(new Capture(client, recording, moment(recording), ready));
 			var frame=ready.get(1,TimeUnit.SECONDS);
 			if(frame == null) return null;

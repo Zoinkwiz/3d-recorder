@@ -115,7 +115,7 @@ public class FloatingOverlayTest
 		Filepath file = mock(Filepath.class);
 		when(file.isFile()).thenReturn(true);
 		when(file.openInputStream()).thenReturn(new ByteArrayInputStream(ViewerTest.screenRows(false, true)));
-		ReplayScreen recorded = new RecordingReader().read(file).screen;
+		ReplayScreen recorded = new RecordingReader(TestJson.GSON).read(file).screen;
 		BufferedImage frame = new BufferedImage(704, 396, BufferedImage.TYPE_INT_RGB);
 		overlay.display(session, frame, "", List.of(), recorded, 1.25);
 		overlay.update(2, 5, true);

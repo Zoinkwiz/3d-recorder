@@ -4,11 +4,11 @@ import lombok.RequiredArgsConstructor;
 import java.util.*;
 
 final class TileGeometry {
-	private static final int[][] POINTS=ViewerData.read("points",int[][].class);
+	private static final int[][] POINTS=ViewerData.numbers("points");
 	private static final List<List<Face>> SHAPES=new ArrayList<>();
 	static {
-		var faces=ViewerData.read("faces",String[].class);
-		var extras=ViewerData.read("extras",int[][].class);
+		var faces=ViewerData.strings("faces");
+		var extras=ViewerData.numbers("extras");
 		for(int i=0; i < faces.length; i++){
 			var triangles=faces[i].split(" ");
 			for(int r=0; r<4; r++) SHAPES.add(List.copyOf(build(triangles,extras[i],r)));

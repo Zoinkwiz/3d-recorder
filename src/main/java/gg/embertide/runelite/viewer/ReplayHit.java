@@ -170,7 +170,7 @@ final class ReplayHit implements Timed {
 		}
 	}
 
-	private static final String[] PRAYER=ViewerData.read("prayers",String[].class);
+	private static final String[] PRAYER=ViewerData.strings("prayers");
 
 	@RequiredArgsConstructor
 	static final class Marker {

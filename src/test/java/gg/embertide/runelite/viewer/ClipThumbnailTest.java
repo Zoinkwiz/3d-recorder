@@ -40,7 +40,7 @@ public class ClipThumbnailTest
 
 	private static double moment(String at, double first) throws Exception
 	{
-		return ClipThumbnail.moment(new RecordingReader().read(new ByteArrayInputStream(clip(at, first))));
+		return ClipThumbnail.moment(new RecordingReader(TestJson.GSON).read(new ByteArrayInputStream(clip(at, first))));
 	}
 
 	@Test
@@ -85,7 +85,7 @@ public class ClipThumbnailTest
 			return null;
 		}).when(thread).invokeLater(any(BooleanSupplier.class));
 		byte[] gzip = clip("1.8", 0);
-		CompletableFuture<byte[]> image = CompletableFuture.supplyAsync(() -> ClipThumbnail.render(client, thread, gzip));
+		CompletableFuture<byte[]> image = CompletableFuture.supplyAsync(() -> ClipThumbnail.render(TestJson.GSON, client, thread, gzip));
 		BooleanSupplier snapshot = queued.get(3, TimeUnit.SECONDS);
 		verifyNoInteractions(client);
 		assertTrue(snapshot.getAsBoolean());
@@ -115,7 +115,7 @@ public class ClipThumbnailTest
 			assertTrue(capture.getAsBoolean());
 			return null;
 		}).when(thread).invokeLater(any(BooleanSupplier.class));
-		assertNull(ClipThumbnail.render(client, thread, clip("1", 0)));
+		assertNull(ClipThumbnail.render(TestJson.GSON, client, thread, clip("1", 0)));
 		verify(client, times(24)).getTextureProvider();
 	}
 
@@ -124,7 +124,7 @@ public class ClipThumbnailTest
 	{
 		Client client = mock(Client.class);
 		ClientThread thread = mock(ClientThread.class);
-		assertNull(ClipThumbnail.render(client, thread, new byte[]{0}));
+		assertNull(ClipThumbnail.render(TestJson.GSON, client, thread, new byte[]{0}));
 		verifyNoInteractions(thread);
 		CompletableFuture<BooleanSupplier> queued = new CompletableFuture<>();
 		doAnswer(call -> {
@@ -132,7 +132,7 @@ public class ClipThumbnailTest
 			return null;
 		}).when(thread).invokeLater(any(BooleanSupplier.class));
 		byte[] gzip = clip("1", 0);
-		CompletableFuture<byte[]> image = CompletableFuture.supplyAsync(() -> ClipThumbnail.render(client, thread, gzip));
+		CompletableFuture<byte[]> image = CompletableFuture.supplyAsync(() -> ClipThumbnail.render(TestJson.GSON, client, thread, gzip));
 		assertNull(image.get(3, TimeUnit.SECONDS));
 		assertTrue(queued.get(1, TimeUnit.SECONDS).getAsBoolean());
 		verifyNoInteractions(client);

@@ -52,11 +52,11 @@ public class VoicePlaybackTest
 		Filepath file = mock(Filepath.class);
 		when(file.isFile()).thenReturn(true);
 		when(file.openInputStream()).thenReturn(new ByteArrayInputStream(bytes));
-		VoiceTrack local = new RecordingReader().read(file).voice;
+		VoiceTrack local = new RecordingReader(TestJson.GSON).read(file).voice;
 		assertArrayEquals(new byte[]{0, 0, 4, 5, 6, 7, 0, 0}, render(local, 15_999, 1));
 		// A malicious party sender might bypass scene filtering.
-		assertTrue(new PartyClip(bytes).recording.voice.empty());
-		byte[] scene = PartyClip.scene(new ByteArrayInputStream(bytes));
+		assertTrue(new PartyClip(TestJson.GSON, bytes).recording.voice.empty());
+		byte[] scene = PartyClip.scene(TestJson.GSON, new ByteArrayInputStream(bytes));
 		try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(scene)))
 		{
 			String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);

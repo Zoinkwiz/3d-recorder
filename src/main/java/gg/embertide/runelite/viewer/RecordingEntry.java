@@ -40,7 +40,7 @@ final class RecordingEntry {
 
 	boolean matches(String query){ return search.contains(query.toLowerCase(Locale.ROOT).strip()); }
 
-	static RecordingEntry read(Filepath file){
+	static RecordingEntry read(Gson gson, Filepath file){
 		var name=file.getFileName();
 		String stem=name.substring(0, name.lastIndexOf('.'));
 		Matcher match=GENERATED.matcher(stem);
@@ -53,7 +53,7 @@ final class RecordingEntry {
 		if(generated) label=label.replace('-',' ');
 		String date="";
 		try {
-			JsonObject header=header(file);
+			JsonObject header=header(gson,file);
 			if(header.has("started_at")){
 				date=DISPLAY.format(Instant.parse(header.get("started_at").getAsString()).atZone(ZoneId.systemDefault()));
 			}
@@ -83,9 +83,9 @@ final class RecordingEntry {
 		return new RecordingEntry(file,name,label,date,clip);
 	}
 
-	private static JsonObject header(Filepath file) throws IOException {
+	private static JsonObject header(Gson gson, Filepath file) throws IOException {
 		try (var in=new BufferedInputStream(file.openInputStream());
-			var rows=RecordingRows.open(in,1024)){
+			var rows=RecordingRows.open(gson,in,1024)){
 			return rows.header();
 		}
 	}
