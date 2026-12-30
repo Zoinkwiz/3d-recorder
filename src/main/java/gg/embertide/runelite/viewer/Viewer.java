@@ -17,23 +17,23 @@ import net.runelite.api.GameState;
 import net.runelite.api.events.*;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.eventbus.Subscribe;
-import net.runelite.client.game.ItemManager;
-import net.runelite.client.game.SpriteManager;
+import net.runelite.client.game.*;
 import net.runelite.client.input.MouseManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.Filepath;
-import org.slf4j.*;
+import lombok.extern.slf4j.Slf4j;
 import static java.lang.System.nanoTime;
+import static gg.embertide.runelite.EmbertidePanel.help;
+import gg.embertide.runelite.viewer.WatchPanel.View;
 
+@Slf4j
 public class Viewer {
-	private static final String CLOSED = "Window closed. Press Show window to resume.";
-	private static final Logger LOG = LoggerFactory.getLogger(Viewer.class);
 	@Inject private Client client;
 	@Inject private ClientThread clientThread;
 	@Inject private OverlayManager overlays;
 	@Inject private MouseManager mouse;
 	@Inject private ItemManager items;
-	@Inject private SpriteManager sprites;
+	@Inject SpriteManager sprites;
 	private FloatingOverlay window;
 	private FloatingPlayer floating;
 	private boolean waitingForLogin;
@@ -127,7 +127,7 @@ public class Viewer {
 	public void load(String name, String title) {
 		Filepath where = folder;
 		if (where == null) {
-			notice("The recording folder is not ready yet.");
+			notice(help("folderPending"));
 			return;
 		}
 		try {
@@ -143,7 +143,7 @@ public class Viewer {
 		Filepath where = folder;
 		if (where == null || worker == null || worker.isShutdown()) return;
 		if (deleteTarget != null && !where.equals(deleteTarget.getParent())) {
-			JOptionPane.showMessageDialog(parent, "Use Folder path to select this recording's original folder first.");
+			JOptionPane.showMessageDialog(parent, help("selectFolder"));
 			return;
 		}
 		long epoch = lifecycle.get();
@@ -159,13 +159,13 @@ public class Viewer {
 			SwingUtilities.invokeLater(() -> {
 				if (!enabled || lifecycle.get() != epoch || where != folder) return;
 				if (entries.isEmpty()) {
-					JOptionPane.showMessageDialog(parent, "No saved recordings yet. Play, then stop recording or log out.");
+					JOptionPane.showMessageDialog(parent, help("emptyFolder"));
 					return;
 				}
 				RecordingPicker.show(parent, entries, pinned, pin, (name, label) -> load(where.joinSegment(name), label), deleteTarget,
 					deletion == null ? null : entry -> CompletableFuture.runAsync(() -> {
 						try {
-							if (!enabled || lifecycle.get() != epoch || where != folder) throw new IOException("Reopen the recording list.");
+							if (!enabled || lifecycle.get() != epoch || where != folder) throw new IOException(help("refreshList"));
 							deletion.delete(entry.file, entry.bytes, entry.modified);
 						} catch (IOException e) { throw new CompletionException(e); }
 					}, worker));
@@ -353,7 +353,7 @@ public class Viewer {
 	private void openWindow() {
 		waitingForLogin = !loggedIn();
 		if (waitingForLogin) {
-			message = "Log in to watch the replay.";
+			message = help("loginToWatch");
 			return;
 		}
 		message = "";
@@ -371,7 +371,7 @@ public class Viewer {
 
 	void clear() {
 		onClient(() -> {
-			closeWindow(CLOSED);
+			closeWindow(help("windowClosed"));
 			publish();
 		});
 	}
@@ -393,9 +393,7 @@ public class Viewer {
 				nextUi = nanoTime() + 200_000_000L;
 			} else { syncAudio(); }
 		} catch (RuntimeException e) {
-			LOG.warn("Embertide replay stopped", e);
-			closeWindow("Replay stopped: " + e.getClass().getSimpleName() + ". See the RuneLite log.");
-			publish();
+			failed("Replay stopped", e);
 		}
 	}
 
@@ -411,7 +409,7 @@ public class Viewer {
 			clock.seek(clock.time(), nanoTime());
 			return;
 		}
-		if (floating != null && event.getGameState() != GameState.LOADING) closeWindow(CLOSED);
+		if (floating != null && event.getGameState() != GameState.LOADING) closeWindow(help("windowClosed"));
 		publish();
 	}
 
@@ -438,11 +436,15 @@ public class Viewer {
 			try {
 				task.run();
 			} catch (RuntimeException e) {
-				LOG.warn("Embertide viewer action failed", e);
-				closeWindow("Viewer action failed: " + e.getClass().getSimpleName() + ". See the RuneLite log.");
-				publish();
+				failed("Viewer action failed", e);
 			}
 		});
+	}
+
+	private void failed(String message, RuntimeException e) {
+		log.warn(message, e);
+		closeWindow(message + ": " + e.getClass().getSimpleName() + ". See the RuneLite log.");
+		publish();
 	}
 
 	private void syncAudio() {
@@ -454,25 +456,26 @@ public class Viewer {
 
 	private void publish() {
 		syncAudio();
-		WatchPanel current = panel;
+		var current = panel;
 		if (current == null) return;
 		String file = filename, label = title, notice = message;
-		boolean hasVoice = recording != null && !recording.voice.empty(), silent = muted;
-		boolean hasEffects = recording != null && !recording.sounds.empty(), effects = playEffects;
-		String detail = recording == null ? "" : recording.scenes.size() + " recorded scene(s)"
+		boolean ready = recording != null;
+		boolean hasVoice = ready && !recording.voice.empty(), silent = muted;
+		boolean hasEffects = ready && !recording.sounds.empty(), effects = playEffects;
+		String detail = !ready ? "" : recording.scenes.size() + " recorded scene(s)"
 			+ (recording.revision != client.getRevision() ? " · recorded cache " + recording.revision + ", current " + client.getRevision() : "")
 			+ (floating != null ? "\n" + floating.status() : "")
-			+ (hasVoice && !silent && mix.voice > 0 && voice.unavailable() ? "\nAudio output unavailable. Pause and resume to retry." : "");
+			+ (hasVoice && !silent && mix.voice > 0 && voice.unavailable() ? "\n" + help("audioRetry") : "");
 		double elapsed = clock.time(), total = clock.duration(), rate = clock.speed();
 		boolean looping = clock.looping();
 		boolean clean = creator, showHits = hitsplats;
-		boolean hasHits = recording != null && (recording.review.hasHits() || recording.review.hasPrayers);
-		boolean hasInterface = recording != null && recording.screen.hasInterface(), game = showInterface;
-		boolean hasClicks = recording != null && recording.screen.hasClicks(), clicks = showClicks;
-		boolean death = recording != null && Double.isFinite(recording.review.reviewStart);
+		boolean hasHits = ready && recording.review.hasCombat();
+		boolean hasInterface = ready && recording.screen.hasInterface(), game = showInterface;
+		boolean hasClicks = ready && recording.screen.hasClicks(), clicks = showClicks;
+		boolean death = ready && Double.isFinite(recording.review.reviewStart);
 		String hit = hasHits && showHits && !clean ? recording.review.readout(recording, elapsed) : "";
-		WatchPanel.View state = floating != null ? WatchPanel.View.WINDOW : waitingForLogin ? WatchPanel.View.WAITING : WatchPanel.View.CLOSED;
-		boolean playing = clock.playing(), ready = recording != null, busy = loading;
+		View state = floating != null ? View.WINDOW : waitingForLogin ? View.WAITING : View.CLOSED;
+		boolean playing = clock.playing(), busy = loading;
 		SwingUtilities.invokeLater(() -> {
 			if (enabled && current == panel) {
 				current.playback(rate, looping, hasVoice, silent, hasEffects, effects);

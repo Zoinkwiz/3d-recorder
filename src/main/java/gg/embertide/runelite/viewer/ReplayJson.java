@@ -6,6 +6,12 @@ import com.google.gson.JsonElement;
 final class ReplayJson {
 	private ReplayJson() {}
 
+	static String actorId(JsonElement e) {
+		if (!text(e)) return null;
+		String id = e.getAsString();
+		return id.isEmpty() || id.length() > 256 ? null : id;
+	}
+
 	static boolean numeric(JsonElement e) { return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber(); }
 	static boolean text(JsonElement e) { return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isString(); }
 

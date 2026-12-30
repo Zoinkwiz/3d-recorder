@@ -11,10 +11,10 @@ import net.runelite.client.ui.overlay.*;
 import static java.lang.Math.*;
 
 final class FloatingOverlay extends Overlay implements MouseListener, MouseWheelListener {
-	private static final int HEADER = 26, BAR = 32, GRIP = 16;
-	private static final Color PANEL = new Color(27, 30, 37), EDGE = new Color(90, 96, 107);
-	private static final Color GOLD = new Color(255, 182, 89), LABEL = new Color(228, 231, 237);
-	private static final Font FONT = new Font(Font.SANS_SERIF, Font.BOLD, 12);
+	private static final int HEADER=26, BAR=32, GRIP=16;
+	private static final Color PANEL = new Color(27,30,37), EDGE = new Color(90,96,107);
+	private static final Color GOLD = new Color(255,182,89), LABEL = new Color(228,231,237);
+	private static final Font FONT = new Font(Font.SANS_SERIF,Font.BOLD,12);
 	private final Supplier<Dimension> canvas;
 	private final Viewer viewer;
 	private final Rectangle bounds = new Rectangle();
@@ -45,6 +45,7 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 	}
 
 	ReplayCamera camera() { return camera; }
+	boolean hits() { return showHits && !creator; }
 
 	synchronized long open() {
 		close();
@@ -60,7 +61,7 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 		image = null;
 		hits = List.of();
 		screen = null;
-		bounds.setBounds(0, 0, 0, 0);
+		bounds.setBounds(0,0,0,0);
 		drag = null;
 	}
 
@@ -96,18 +97,18 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 
 	private void layout() {
 		var size = canvas.get();
-		int chrome = creator ? 0 : HEADER + BAR;
-		int max = min(size.width, (size.height - chrome)*16/9);
-		int w = min(max, width > 0 ? width : max(300, min(640, size.width/2)));
-		if (w < 190) {
-			bounds.setBounds(0, 0, 0, 0);
+		int chrome=creator ? 0 : HEADER+BAR;
+		int max=min(size.width, (size.height-chrome)*16/9);
+		int w=min(max, width>0 ? width : max(300, min(640, size.width/2)));
+		if (w<190) {
+			bounds.setBounds(0,0,0,0);
 			return;
 		}
-		int h = w*9/16 + chrome;
-		int x = location == null ? 12 : location.x, y = location == null ? 40 : location.y;
+		int h=w*9/16+chrome;
+		int x=location == null ? 12 : location.x, y=location == null ? 40 : location.y;
 
 		if (creator) y += HEADER;
-		bounds.setBounds(max(0, min(size.width - w, x)), max(0, min(size.height - h, y)), w, h);
+		bounds.setBounds(max(0, min(size.width-w,x)), max(0, min(size.height-h,y)), w, h);
 	}
 
 	@Override
@@ -116,7 +117,7 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 		layout();
 		if (bounds.isEmpty()) return null;
 
-		Graphics2D g = (Graphics2D) graphics.create(bounds.x - getBounds().x, bounds.y - getBounds().y, bounds.width, bounds.height);
+		Graphics2D g = (Graphics2D) graphics.create(bounds.x-getBounds().x, bounds.y-getBounds().y, bounds.width, bounds.height);
 		try {
 			paint(g);
 		} finally {
@@ -127,88 +128,88 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 	}
 
 	private void paint(Graphics2D g) {
-		int w = bounds.width, h = bounds.height;
+		int w=bounds.width, h=bounds.height;
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 		g.setFont(FONT);
 		g.setColor(PANEL);
-		g.fillRect(0, 0, w, h);
+		g.fillRect(0,0,w,h);
 		if (image != null) {
-			int top = creator ? 0 : HEADER;
-			int height = creator ? h : h - BAR - HEADER;
-			g.drawImage(image, 0, top, w, height, null);
+			int top=creator ? 0 : HEADER;
+			int height=creator ? h : h-BAR-HEADER;
+			g.drawImage(image,0,top,w,height,null);
 			if (!creator && (screen != null || showHits && !hits.isEmpty())) {
-				Graphics2D scene = (Graphics2D) g.create(0, top, w, height);
+				Graphics2D scene = (Graphics2D) g.create(0,top,w,height);
 				try {
 					if (showHits) {
-						for (int i = hits.size() - 1; i >= 0; i--) hits.get(i).paint(scene, w, height);
+						for (int i=hits.size()-1; i>=0; i--) hits.get(i).paint(scene,w,height,viewer.sprites);
 					}
-					if (screen != null) viewer.paintScreen(screen, scene, w, height, frameTime);
+					if (screen != null) viewer.paintScreen(screen,scene,w,height,frameTime);
 				} finally { scene.dispose(); }
 			}
 		}
 		if (creator) return;
 		if (!notice.isEmpty()) {
 			g.setColor(LABEL);
-			g.drawString(notice, max(8, (w - g.getFontMetrics().stringWidth(notice))/2), h/2);
+			g.drawString(notice, max(8, (w-g.getFontMetrics().stringWidth(notice))/2), h/2);
 		}
 		g.setColor(EDGE);
-		g.drawRect(0, 0, w - 1, h - 1);
+		g.drawRect(0,0,w-1,h-1);
 		g.setColor(GOLD);
-		g.drawString("REPLAY", 10, 18);
+		g.drawString("REPLAY",10,18);
 		g.setColor(LABEL);
-		if (w >= 330) g.drawString(timestamp, 74, 18);
+		if (w>=330) g.drawString(timestamp,74,18);
 		g.setColor(hover(Action.RESET) ? GOLD : LABEL);
-		g.drawString("Reset view", w - 109, 18);
+		g.drawString("Reset view",w-109,18);
 		g.setColor(hover(Action.CLOSE) ? GOLD : LABEL);
-		g.drawLine(w - 18, 9, w - 10, 17);
-		g.drawLine(w - 18, 17, w - 10, 9);
-		int middle = h - BAR/2;
+		g.drawLine(w-18,9,w-10,17);
+		g.drawLine(w-18,17,w-10,9);
+		int middle=h-BAR/2;
 		g.setColor(hover(Action.PLAY) ? GOLD : LABEL);
 		if (playing) {
-			g.fillRect(13, middle - 6, 4, 12);
-			g.fillRect(20, middle - 6, 4, 12);
+			g.fillRect(13,middle-6,4,12);
+			g.fillRect(20,middle-6,4,12);
 		} else {
-			g.fillPolygon(new int[]{14, 14, 25}, new int[]{middle - 7, middle + 7, middle}, 3);
+			g.fillPolygon(new int[]{14, 14, 25}, new int[]{middle-7, middle+7, middle}, 3);
 		}
-		int length = w - 65;
-		int progress = duration == 0 ? 0 : (int) round(length*elapsed/duration);
+		int length=w-65;
+		int progress=duration==0 ? 0 : (int) round(length*elapsed/duration);
 		g.setColor(EDGE);
-		g.fillRoundRect(40, middle - 2, length, 4, 4, 4);
+		g.fillRoundRect(40,middle-2,length,4,4,4);
 		g.setColor(GOLD);
-		g.fillRoundRect(40, middle - 2, progress, 4, 4, 4);
-		g.fillOval(35 + progress, middle - 5, 10, 10);
+		g.fillRoundRect(40,middle-2,progress,4,4,4);
+		g.fillOval(35+progress, middle-5, 10, 10);
 		g.setColor(hover(Action.RESIZE) ? GOLD : EDGE);
-		g.drawLine(w - 14, h - 4, w - 4, h - 14);
-		g.drawLine(w - 8, h - 4, w - 4, h - 8);
+		g.drawLine(w-14, h-4, w-4, h-14);
+		g.drawLine(w-8, h-4, w-4, h-8);
 	}
 
 	private boolean hover(Action target) { return pointer != null && hit(pointer) == target; }
 
 	private Action hit(Point p) {
 		if (!open || !bounds.contains(p)) return null;
-		int x = p.x - bounds.x, y = p.y - bounds.y;
+		int x=p.x-bounds.x, y=p.y-bounds.y;
 		if (creator) return Action.ORBIT;
-		if (y < HEADER) return x >= bounds.width - 28 ? Action.CLOSE : x >= bounds.width - 118 ? Action.RESET : Action.MOVE;
-		if (y >= bounds.height - BAR) {
-			if (x >= bounds.width - GRIP && y >= bounds.height - GRIP) return Action.RESIZE;
-			return x < 34 ? Action.PLAY : Action.SEEK;
+		if (y < HEADER) return x >= bounds.width-28 ? Action.CLOSE : x >= bounds.width-118 ? Action.RESET : Action.MOVE;
+		if (y >= bounds.height-BAR) {
+			if (x >= bounds.width-GRIP && y >= bounds.height-GRIP) return Action.RESIZE;
+			return x<34 ? Action.PLAY : Action.SEEK;
 		}
 		return Action.ORBIT;
 	}
 
 	private void scrub(Point p) {
-		double fraction = (p.x - bounds.x - 40.0)/(bounds.width - 65);
+		double fraction = (p.x-bounds.x-40.0)/(bounds.width-65);
 		viewer.scrub(max(0, min(1, fraction))*duration);
 	}
 
 	@Override
 	public synchronized MouseEvent mousePressed(MouseEvent event) {
-		int button = event.getButton();
-		int mask = 1 << button;
+		int button=event.getButton();
+		int mask=1 << button;
 		clicks &= ~mask;
 		if (pressed == button) {
-			pressed = 0;
+			pressed=0;
 			drag = null;
 		}
 		pointer = event.getPoint();
@@ -216,7 +217,7 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 		if (action == null) return event;
 		event.consume();
 		clicks |= mask;
-		if (pressed == 0) {
+		if (pressed==0) {
 			pressed = button;
 			start = pointer;
 			initial = new Rectangle(bounds);
@@ -231,16 +232,16 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 	public synchronized MouseEvent mouseDragged(MouseEvent event) {
 		Point last = pointer;
 		pointer = event.getPoint();
-		if (pressed == 0) return event;
+		if (pressed==0) return event;
 		event.consume();
 		if (drag == null || bounds.isEmpty()) return event;
-		int dx = pointer.x - start.x, dy = pointer.y - start.y;
+		int dx=pointer.x-start.x, dy=pointer.y-start.y;
 		switch (drag) {
 			case MOVE:
-				location = new Point(initial.x + dx, initial.y + dy - (creator ? HEADER : 0));
+				location = new Point(initial.x+dx, initial.y+dy-(creator ? HEADER : 0));
 				break;
 			case RESIZE:
-				width = max(240, initial.width + (abs(dx) >= abs(dy) ? dx : dy*16/9));
+				width = max(240, initial.width+(abs(dx) >= abs(dy) ? dx : dy*16/9));
 				location = initial.getLocation();
 				break;
 			case SEEK:
@@ -249,7 +250,7 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 			case ORBIT:
 				if (last != null) {
 					float scale = (float) ReplayRaster.WIDTH/bounds.width;
-					camera = camera.drag((pointer.x - last.x)*scale, (pointer.y - last.y)*scale, event.isShiftDown());
+					camera = camera.drag((pointer.x-last.x)*scale, (pointer.y-last.y)*scale, event.isShiftDown());
 				}
 				break;
 			default:
@@ -261,15 +262,15 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 	@Override
 	public synchronized MouseEvent mouseReleased(MouseEvent event) {
 		pointer = event.getPoint();
-		if ((clicks & (1 << event.getButton())) != 0) event.consume();
+		if ((clicks & (1 << event.getButton()))!=0) event.consume();
 		if (pressed == event.getButton()) {
-			pressed = 0;
+			pressed=0;
 			Action released = drag;
 			drag = null;
 			if (released != null && released == hit(pointer)) {
 				switch (released) {
 					case PLAY: viewer.toggle(); break;
-					case RESET: camera = ReplayCamera.HOME; break;
+					case RESET: camera=ReplayCamera.HOME; break;
 					case CLOSE: viewer.clear(); break;
 					default: break;
 				}
@@ -280,14 +281,14 @@ final class FloatingOverlay extends Overlay implements MouseListener, MouseWheel
 
 	@Override
 	public synchronized MouseEvent mouseClicked(MouseEvent event) {
-		int mask = 1 << event.getButton();
-		if ((clicks & mask) != 0) {
+		int mask=1 << event.getButton();
+		if ((clicks & mask)!=0) {
 			event.consume();
 			clicks &= ~mask;
-			if (creator && event.getButton() == MouseEvent.BUTTON1 && event.getClickCount() == 2 && hit(event.getPoint()) == Action.ORBIT) {
+			if (creator && event.getButton() == MouseEvent.BUTTON1 && event.getClickCount()==2 && hit(event.getPoint()) == Action.ORBIT) {
 				viewer.creator(false);
 			}
-			if (event.getButton() == MouseEvent.BUTTON2 && event.getClickCount() == 2 && hit(event.getPoint()) == Action.ORBIT) {
+			if (event.getButton() == MouseEvent.BUTTON2 && event.getClickCount()==2 && hit(event.getPoint()) == Action.ORBIT) {
 				camera = ReplayCamera.HOME;
 			}
 		}

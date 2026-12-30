@@ -76,6 +76,68 @@ public class ReplayWorldEffectsTest
 		assertEquals(64, ReplayActorsTest.read(many).sceneAt(0).effects.slots.size());
 	}
 
+	private static String spell(int graphic, double start, double end, String target) {
+		return "{'type':'osrs.projectile','payload':{'graphic':" + graphic + ",'target':'" + target
+			+ "','from':[10,10,0],'to':[13,10,0],'start_in':" + start + ",'end_in':" + end + "}}";
+	}
+
+	private static String cast(double t, int graphic) {
+		return "{'type':'player.position','elapsed_s':" + t + ",'payload':{'osrs':{'world_x':10,'world_y':10,'graphic':" + graphic + "}}}";
+	}
+
+	@Test
+	public void iceAndStaffUseArrivalAndSeekingIsReversible() throws Exception {
+		for (int[] pair : new int[][]{{368,369},{1040,1042},{1040,85}}) {
+			var r = ReplayActorsTest.read(cast(0,pair[1]), spell(pair[0],1,1.87,"player"),
+				cast(.6,pair[1]), cast(1.2,pair[1]), cast(1.8,pair[1]));
+			var actor = r.sceneAt(0).actors.get("player");
+			for (double t : new double[]{1.87,1.869,0,2,1.87}) {
+				var effect = actor.sample(t).graphic;
+				if (t < 1.87) assertNull(effect);
+				else assertEquals(1.87, effect.start, 1e-9);
+			}
+		}
+	}
+
+	@Test
+	public void consecutiveSplashesCanStartWithoutAnEmptyTick() throws Exception {
+		var r = ReplayActorsTest.read(cast(0,85), spell(1040,1,2.1,"player"),spell(1040,3.4,4.5,"player"),
+			cast(.6,85),cast(1.2,85),cast(1.8,85),cast(2.4,85),cast(3,85),cast(3.6,85),cast(4.2,85));
+		var actor = r.sceneAt(0).actors.get("player");
+		assertEquals(4.5,actor.sample(4.5).graphic.start,1e-9);
+		assertNull(actor.sample(3).graphic);
+		assertEquals(2.1,actor.sample(2.2).graphic.start,1e-9);
+	}
+
+	@Test
+	public void unrelatedShotsNeverDelayMagic() throws Exception {
+		for (String shot : new String[]{spell(1040,1,2,"player"),spell(368,1,2,"npc"),
+			spell(368,1.1,2,"player"),spell(368,.8,2,"player")}) {
+			var r = ReplayActorsTest.read(cast(0,369), shot);
+			assertEquals(0, r.sceneAt(0).actors.get("player").sample(.1).graphic.start, 0);
+		}
+	}
+
+	@Test
+	public void sameTargetSimultaneousProjectilesUseMatchingSpell() throws Exception {
+		var r = ReplayActorsTest.read(cast(0,369), spell(368,1,1.8,"player"), spell(1040,1,1.5,"player"),
+			cast(.6,369), cast(1.2,369));
+		var actor = r.sceneAt(0).actors.get("player");
+		assertNull(actor.sample(1.79).graphic);
+		assertEquals(1.8, actor.sample(1.8).graphic.start, 0);
+	}
+
+	@Test
+	public void immediateLaunchUsesArrivalButClearedEffectsStayCleared() throws Exception {
+		var r = ReplayActorsTest.read(cast(0,-1), spell(22,.1,1,"player"), cast(.6,74),
+			cast(1.2,-1), cast(1.8,74));
+		var actor = r.sceneAt(0).actors.get("player");
+		assertNull(actor.sample(.9).graphic);
+		assertEquals(1, actor.sample(1).graphic.start, 0);
+		assertNull(actor.sample(1.3).graphic);
+		assertEquals(1.8, actor.sample(1.8).graphic.start, 0);
+	}
+
 	private static FloatingScene viewer()
 	{
 		Client client = mock(Client.class);
@@ -107,6 +169,7 @@ public class ReplayWorldEffectsTest
 			for (int round = 0; round < 6; round++) frame = scene.capture(recording, time, ReplayCamera.HOME);
 			assertEquals(12, frame.effects.stream().filter(e -> e.height == 296).map(e -> e.x).distinct().count());
 			assertEquals(time == .60 ? 14 : time == .30 ? 13 : 12, frame.effects.size());
+			assertEquals(1, frame.effects.stream().map(e -> e.mesh).distinct().count());
 		}
 	}
 

@@ -35,6 +35,10 @@ final class FloatingPlayer {
 				seekVersion = clock.seekVersion();
 				lastTime = -1;
 			}
+			if (scene.showHits != overlay.hits()) {
+				scene.showHits = overlay.hits();
+				lastTime = -1;
+			}
 			overlay.update(clock.time(), clock.duration(), clock.playing());
 		}
 		ReplayCamera camera = overlay.camera();

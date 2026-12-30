@@ -208,26 +208,16 @@ public final class OsrsCapture {
 		String targetId = target == me ? PLAYER : actorId(target);
 		if (targetId == null) return;
 		if (stopAtLimit(hitCount >= MAX_HITS, "hit")) return;
-		var payload = fields("target", targetId, "amount", max(0, amount));
-		if (type >= 0) {
-			payload.addProperty("hitsplat_type", type);
-			payload.addProperty("hitsplat_remaining", remaining);
-			payload.addProperty("hitsplat_tint_disabled", client.getVarbitValue(VarbitID.HITSPLAT_TINT_DISABLED));
-			payload.addProperty("hitsplat_maxhit_disabled", client.getVarbitValue(VarbitID.HITSPLAT_MAXHIT_DISABLED));
-		}
-		Actor attacker = mine || target != me ? null : attacker(me);
-		String source = mine ? PLAYER : (attacker != null && eventActor(attacker, me) ? actorId(attacker) : null);
-		if (source != null) payload.addProperty("source", source);
-		int ratio = target.getHealthRatio();
-		int scale = target.getHealthScale();
-		if (target == me) {
-			ratio = client.getBoostedSkillLevel(Skill.HITPOINTS);
-			scale = max(1, client.getRealSkillLevel(Skill.HITPOINTS));
-		}
-		if (ratio >= 0 && scale > 0) {
-			payload.addProperty("health_ratio", ratio);
-			payload.addProperty("health_scale", scale);
-		}
+		var attacker = mine || target != me ? null : attacker(me);
+		String source = mine ? PLAYER : attacker != null && eventActor(attacker, me) ? actorId(attacker) : null;
+		int ratio = target == me ? client.getBoostedSkillLevel(Skill.HITPOINTS) : target.getHealthRatio();
+		int scale = target == me ? max(1, client.getRealSkillLevel(Skill.HITPOINTS)) : target.getHealthScale();
+		boolean health = ratio >= 0 && scale > 0;
+		var payload = fields("target", targetId, "amount", max(0, amount),
+			"hitsplat_type", type < 0 ? null : type, "hitsplat_remaining", type < 0 ? null : remaining,
+			"hitsplat_tint_disabled", type < 0 ? null : client.getVarbitValue(VarbitID.HITSPLAT_TINT_DISABLED),
+			"hitsplat_maxhit_disabled", type < 0 ? null : client.getVarbitValue(VarbitID.HITSPLAT_MAXHIT_DISABLED),
+			"source", source, "health_ratio", health ? ratio : null, "health_scale", health ? scale : null);
 		if (emitInScene(HIT, t, payload, targetId)) hitCount++;
 	}
 
@@ -1364,35 +1354,19 @@ public final class OsrsCapture {
 	}
 
 	private static JsonObject coordinates(int[] cell) {
-		var coords = new JsonObject();
-		coords.addProperty("x", cell[0]);
-		coords.addProperty("y", cell[1]);
-		coords.addProperty("z", cell[2]);
-		return coords;
+		return fields("x", cell[0], "y", cell[1], "z", cell[2]);
 	}
 
 	private void pose(WorldView view, Actor actor, String id, WorldPoint at, double t, boolean look, int npcId) {
 		if (stopAtLimit(poseCount >= MAX_POSES, "pose")) return;
-		var payload = new JsonObject();
-		payload.add("coords", coordinates(objectCell(at.getX(), at.getY(), at.getPlane(), tileHeight(view, at))));
-		payload.addProperty("dimension", session.dimension);
-		payload.addProperty("plane", at.getPlane());
-		payload.addProperty("yaw", yawDegrees(facing(actor)));
-		if (look) payload.addProperty("pitch", 0);
-		var osrs = fields("world_x", at.getX(), "world_y", at.getY());
-		if (npcId >= 0) osrs.addProperty("npc_id", npcId);
-		osrs.addProperty("orientation", facing(actor));
-		osrs.addProperty("animation", actor.getAnimation());
-		osrs.addProperty("pose_animation", actor.getPoseAnimation());
-		osrs.addProperty("animation_frame", actor.getAnimationFrame());
-		osrs.addProperty("graphic", actor.getGraphic());
-		osrs.addProperty("graphic_height", actor.getGraphicHeight());
-		osrs.addProperty("logical_height", actor.getLogicalHeight());
-		osrs.addProperty("health_ratio", actor.getHealthRatio());
-		osrs.addProperty("health_scale", actor.getHealthScale());
-		String interacting = interactingId(actor, client.getLocalPlayer());
-		if (interacting != null) osrs.addProperty("interacting", interacting);
-		payload.add("osrs", osrs);
+		int yaw = facing(actor);
+		var osrs = fields("world_x", at.getX(), "world_y", at.getY(), "npc_id", npcId >= 0 ? npcId : null,
+			"orientation", yaw, "animation", actor.getAnimation(), "pose_animation", actor.getPoseAnimation(),
+			"animation_frame", actor.getAnimationFrame(), "graphic", actor.getGraphic(), "graphic_height", actor.getGraphicHeight(),
+			"logical_height", actor.getLogicalHeight(), "health_ratio", actor.getHealthRatio(), "health_scale", actor.getHealthScale(),
+			"interacting", interactingId(actor, client.getLocalPlayer()));
+		var payload = fields("coords", coordinates(objectCell(at.getX(), at.getY(), at.getPlane(), tileHeight(view, at))),
+			"dimension", session.dimension, "plane", at.getPlane(), "yaw", yawDegrees(yaw), "pitch", look ? 0 : null, "osrs", osrs);
 		if (emit(POSITION, t, payload, id)) poseCount++;
 	}
 

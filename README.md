@@ -203,6 +203,9 @@ The window draws the recorded player's floor, nearby actors and scenery,
 and Sailing boats when the recording includes their deck and motion data.
 Local replays also show recorded projectiles, ground effects, dropped
 items and sky colours. These extra records stay out of party clips.
+Scenery that changes appearance keeps its original footprint when available.
+When the file includes a matching projectile, spell impacts such as Ice
+Barrage and powered staff splashes follow its recorded arrival time.
 Foreground scenery fades when it would hide the recorded player.
 
 When several people or NPCs stop on a tile, the window shows the one with
@@ -227,11 +230,13 @@ tab to play that lead-up again, or **Restart** to see the whole clip.
 - **-1 tick** and **+1 tick** pause and move to the previous or next
   recorded game tick. For older recordings without enough tick samples,
   each step moves 0.6 seconds.
-- **Hits and prayers** shows recorded hit amounts and overhead prayer names
-  above characters in a local replay. It uses overhead icons, independently
-  of the inventory and prayer book. The panel shows incoming damage and your recorded HP
-  when available. This is off by default and unavailable for party
-  replays. The numbers come from the saved file.
+- **Hits and prayers** shows game hitsplats, health bars and prayer icons
+  above characters in a local replay. It works without recording the interface.
+  Hitsplats use the game cache and the recorded tint and max hit settings.
+  Missing sprites fall back to numbers, coloured bars and prayer names.
+  The panel shows incoming damage and your recorded HP when available.
+  The Prison of Raeun jump charge uses a yellow meter. This option is off
+  by default and unavailable for party replays. The numbers come from the saved file.
 - **Show game interface** shows recorded windows and side tabs, including
   inventory and bank items. **Show clicks** marks where you clicked on the
   original game screen. The marks stay at those screen positions if you turn
@@ -277,7 +282,7 @@ effects such as level-up fireworks, scenery and ground. For local recordings,
 it draws recorded interface panels with sprites and item icons from RuneLite.
 Older files with only the side tab and item slots use a simple inventory or
 equipment grid. The floating window leaves out chat, the minimap picture,
-3D interface models, overhead prayer icons and health bars. Party replays and
+3D interface models and the separate boss health panel. Party replays and
 thumbnails omit the interface and clicks. The plugin adds no information
 about live players or NPCs. For older recordings that missed scenery under
 bridges, the viewer can fill gaps from the local map when the game revision

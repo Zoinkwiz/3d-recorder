@@ -6,7 +6,7 @@ import lombok.RequiredArgsConstructor;
 final class Recording {
 	int revision;
 	double duration;
-	double clipAt = Double.NaN;
+	double clipAt=Double.NaN;
 	final ReplayReview review = new ReplayReview();
 	final ReplayScreen screen = new ReplayScreen();
 	int rows;
@@ -17,21 +17,19 @@ final class Recording {
 	final Map<String, List<Appearance>> appearances = new LinkedHashMap<>();
 
 	int skyAt(double time) {
-		int i = floor(sky, time);
-		if (i < 0) return ReplayRaster.BACKGROUND;
+		int i=floor(sky, time);
+		if (i<0) return ReplayRaster.BACKGROUND;
 		var key = sky.get(i);
 
-		if (key.id == 0 && i + 1 < sky.size() && sky.get(i + 1).id != 0) {
-			if (i == 0 && key.t < .05 && sky.get(1).t <= .6) return sky.get(1).id;
-			if (i > 0 && sky.get(i + 1).t - key.t <= .2) return sky.get(i - 1).id;
+		if (key.id==0 && i+1 < sky.size() && sky.get(i+1).id!=0) {
+			if (i==0 && key.t<.05 && sky.get(1).t<=.6) return sky.get(1).id;
+			if (i>0 && sky.get(i+1).t-key.t<=.2) return sky.get(i-1).id;
 		}
 		return key.id;
 	}
 
 	Scene sceneAt(double time) {
-		var result = scenes.get(0);
-		for (var scene : scenes) { if (scene.start > time) { break; } result = scene; }
-		return result;
+		return scenes.get(Math.max(0, floor(scenes, time)));
 	}
 
 	Appearance appearance(String id, double time) { return at(appearances.get(id), time); }
@@ -40,24 +38,22 @@ final class Recording {
 
 	static <T extends Timed> int floor(List<T> list, double time) {
 		if (list == null) return -1;
-		int lo = 0, hi = list.size() - 1, found = -1;
-		while (lo <= hi) {
-			int mid = (lo + hi) >>> 1;
-			if (list.get(mid).time() <= time) {
-				found = mid;
-				lo = mid + 1;
-			} else {
-				hi = mid - 1;
-			}
+		int lo=0, hi=list.size();
+		while (lo < hi) {
+			int mid = (lo+hi) >>> 1;
+			if (list.get(mid).time() <= time) lo = mid+1;
+			else hi = mid;
 		}
-		return found;
+		return lo-1;
 	}
 
 	static <T extends Timed> T at(List<T> list, double time) {
-		int i = floor(list, time); return i < 0 ? null : list.get(i);
+		int i=floor(list, time); return i<0 ? null : list.get(i);
 	}
 
-	static final class Scene {
+	static final class Scene implements Timed {
+		public double time() { return start; }
+
 		final double start;
 		final String dimension;
 		final Map<String, Actor> actors = new LinkedHashMap<>();
@@ -83,7 +79,7 @@ final class Recording {
 		}
 
 		double height(double x, double y, int plane) {
-			double h = terrain.surface(x, y, plane);
+			double h=terrain.surface(x,y,plane);
 			if (Double.isFinite(h)) return h;
 			var g = ground.get(groundKey((int) Math.floor(x), (int) Math.floor(y), plane));
 			return g == null ? 0 : g.height;
@@ -110,7 +106,7 @@ final class Recording {
 	@RequiredArgsConstructor
 	static final class Drop implements Timed {
 		final double start;
-		double end = Double.POSITIVE_INFINITY;
+		double end=Double.POSITIVE_INFINITY;
 		final int x, y, plane, id, quantity;
 		public double time() { return start; }
 	}
@@ -124,7 +120,7 @@ final class Recording {
 
 	static final class Actor {
 		final String id;
-		int npcId = -1;
+		int npcId=-1;
 		final List<Sample> poses = new ArrayList<>();
 		final List<Sample> motion = new ArrayList<>();
 		final List<Presence> presence = new ArrayList<>();
@@ -133,23 +129,23 @@ final class Recording {
 		Actor(String id) { this.id = id; }
 
 		Sample sample(double time) {
-			int poseIndex = floor(poses, time);
-			if (poseIndex < 0) return null;
+			int poseIndex=floor(poses, time);
+			if (poseIndex<0) return null;
 			Sample coarse = poses.get(poseIndex);
 			Presence state = at(presence, time);
 			Variant shown = at(variants, time);
 			if ((state != null && (!state.present || coarse.t < state.t))
-				|| (shown != null && shown.id < 0)) {
+				|| (shown != null && shown.id<0)) {
 				return null;
 			}
-			if (time - coarse.t > 2) return null;
-			int index = floor(motion, time);
-			Sample fine = index < 0 ? null : motion.get(index);
-			boolean precise = fine != null && fine.plane == coarse.plane && (state == null || fine.t >= state.t);
+			if (time-coarse.t>2) return null;
+			int index=floor(motion, time);
+			Sample fine = index<0 ? null : motion.get(index);
+			boolean precise=fine != null && fine.plane == coarse.plane && (state == null || fine.t >= state.t);
 			Sample result = precise ? interpolate(motion, index, time) : interpolate(poses, poseIndex, time);
 			result.npcId = shown == null ? coarse.npcId : shown.id;
 
-			result.graphic = coarse.graphic;
+			result.graphic = coarse.graphic != null && coarse.graphic.start <= time ? coarse.graphic : null;
 			result.slot = coarse.slot;
 			result.precise = precise;
 			return result;
@@ -157,17 +153,17 @@ final class Recording {
 
 		private Sample interpolate(List<Sample> list, int index, double time) {
 			Sample a = list.get(index), out = a.copy();
-			if (index + 1 < list.size()) {
-				var b = list.get(index + 1);
-				double gap = b.t - a.t;
-				int boundary = floor(presence, a.t) + 1;
-				boolean continuous = boundary >= presence.size() || presence.get(boundary).t > b.t;
-				if (continuous && gap > 0 && gap <= 1.2 && a.plane == b.plane && Math.hypot(b.x - a.x, b.y - a.y) <= 8) {
-					double f = Math.max(0, Math.min(1, (time - a.t)/gap));
-					out.x += (b.x - a.x)*f;
-					out.y += (b.y - a.y)*f;
-					int turn = ((b.orientation - a.orientation + 1024) & 2047) - 1024;
-					out.orientation = (a.orientation + (int) Math.round(turn*f)) & 2047;
+			if (index+1 < list.size()) {
+				var b = list.get(index+1);
+				double gap=b.t-a.t;
+				int boundary=floor(presence, a.t)+1;
+				boolean continuous=boundary >= presence.size() || presence.get(boundary).t > b.t;
+				if (continuous && gap>0 && gap<=1.2 && a.plane == b.plane && Math.hypot(b.x-a.x, b.y-a.y)<=8) {
+					double f=Math.max(0, Math.min(1, (time-a.t)/gap));
+					out.x += (b.x-a.x)*f;
+					out.y += (b.y-a.y)*f;
+					int turn = ((b.orientation-a.orientation+1024) & 2047)-1024;
+					out.orientation = (a.orientation+(int) Math.round(turn*f)) & 2047;
 				}
 			}
 			return out;
@@ -180,12 +176,13 @@ final class Recording {
 		final double start;
 	}
 
-	static final class Sample implements Timed {
+	static final class Sample implements Timed, Cloneable {
 		final double t;
 		double poseStart, frameStart;
 		double x, y;
 		final int plane, animation, frame, pose;
-		int orientation, npcId, slot = -1;
+		int orientation, npcId, slot=-1, logicalHeight;
+		ReplayHit.Bar bar;
 		Graphic graphic;
 		boolean precise;
 		Sample(double t, double x, double y, int plane, int orientation, int animation, int frame, int pose, int npcId) {
@@ -203,15 +200,9 @@ final class Recording {
 
 		public double time() { return t; }
 
-		Sample copy() {
-			var copy = new Sample(t, x, y, plane, orientation, animation, frame, pose, npcId);
-			copy.poseStart = poseStart;
-			copy.frameStart = frameStart;
-			copy.graphic = graphic;
-			copy.slot = slot;
-			copy.precise = precise;
-			return copy;
-		}
+		// Graphic and bar data are immutable. Only the interpolated pose is edited.
+		@lombok.SneakyThrows(CloneNotSupportedException.class)
+		Sample copy() { return (Sample) super.clone(); }
 	}
 
 	@RequiredArgsConstructor
@@ -240,36 +231,25 @@ final class Recording {
 		public double time() { return t; }
 	}
 
+	@RequiredArgsConstructor
 	static final class Scenery implements Timed {
 		final double t;
-		double animationStart;
-		int animation = -1;
+		double animationStart=Double.NaN;
+		int animation=-1, original=-1;
 		final int x, y, plane, id, type, orientation, kind;
 		final boolean present;
-		Scenery(double t, int x, int y, int plane, int id, int type, int orientation, int kind, boolean present) {
-			this.t = t;
-			this.animationStart = t;
-			this.x = x;
-			this.y = y;
-			this.plane = plane;
-			this.id = id;
-			this.type = type;
-			this.orientation = orientation;
-			this.kind = kind;
-			this.present = present;
-		}
+		double animationStart() { return Double.isNaN(animationStart) ? t : animationStart; }
 
 		public double time() { return t; }
 
 		double centreX(Definitions.ObjectDef def) {
-			return x + (kind != 0 || def == null ? 1 : (orientation & 1) == 0 ? def.sizeX : def.sizeY)*.5;
+			return x+(kind!=0 || def == null ? 1 : (orientation & 1)==0 ? def.sizeX : def.sizeY)*.5;
 		}
 
 		double centreY(Definitions.ObjectDef def) {
-			return y + (kind != 0 || def == null ? 1 : (orientation & 1) == 0 ? def.sizeY : def.sizeX)*.5;
+			return y+(kind!=0 || def == null ? 1 : (orientation & 1)==0 ? def.sizeY : def.sizeX)*.5;
 		}
 
-		String key() { return key(id); }
-		String key(int originalId) { return groundKey(x, y, plane) + ":" + kind + ":" + originalId + ":" + type + ":" + orientation; }
+		String key() { return groundKey(x,y,plane) + ":" + kind + ":" + (original<0 ? id : original) + ":" + type + ":" + orientation; }
 	}
 }
