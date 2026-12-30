@@ -39,8 +39,8 @@ import org.mockito.ArgumentCaptor;
 public class ClipWebhooksTest
 {
 	private static final String HOOK = "https://hooks.example.org/one?destination=1";
-	private static final String GUEST = ClipShare.SITE + "/replay/guest-id#claim=preview";
-	private static final String ACCOUNT = ClipShare.SITE + "/watch/?share=watch-link";
+	private static final String GUEST = ReplayLink.guest("00000000-0000-4000-8000-000000000001", "v".repeat(43), true);
+	private static final String ACCOUNT = ReplayLink.share("s".repeat(43));
 	private final List<Call> calls = new ArrayList<>();
 	private final List<Boolean> completed = new ArrayList<>();
 	private final ClipWebhooks hooks = new ClipWebhooks(request ->
@@ -121,12 +121,12 @@ public class ClipWebhooksTest
 	{
 		String poster = "k1." + "aB-_".repeat(4) + "." + "x9_-".repeat(32);
 		String path = ClipShare.SITE + "/replay/00000000-0000-4000-8000-000000000001";
-		String link = path + "?poster=" + poster + "#claim=preview";
+		String link = path + "?poster=" + poster + "#claim=" + "v".repeat(43);
 		assertTrue(hooks.add(HOOK, Set.of("pet")));
 		List<String> invalid = List.of(link + "&key=owner", link.replace("#claim=", "&key=owner#claim="),
 			link.replace("#claim=", "&poster=" + poster + "#claim="), link.replace("poster=", "other="),
 			link.replace(poster, "missing"), link.replace(poster, poster + "%26key=owner"),
-			link.replace("#claim=preview", ""), ACCOUNT + "&poster=" + poster);
+			link.substring(0, link.indexOf("#claim=")), ACCOUNT + "&poster=" + poster);
 		for (String url : invalid) { hooks.send(hooks.plan("pet"), url, completed::add); }
 		assertTrue(calls.isEmpty());
 		assertEquals(Collections.nCopies(invalid.size(), false), completed);
@@ -186,8 +186,10 @@ public class ClipWebhooksTest
 	public void privateOrUnrelatedLinksCannotBeSentAndNetworkErrorsAreIsolated()
 	{
 		hooks.add(HOOK, Set.of("pet"));
-		for (String url : List.of("https://example.org/watch/?share=other", GUEST + "&owner=private",
-			ACCOUNT + "#owner=private", "file:///replay.e4d", ClipShare.SITE + "/connect#code=private"))
+		List<String> invalid = List.of("https://example.org/watch/?share=other", GUEST + "&owner=private", GUEST + "#key=private",
+			GUEST + "?poster=bad", GUEST.replace("/r/p", "/r/x"), ACCOUNT + "/extra",
+			ACCOUNT + "#owner=private", "file:///replay.e4d", ClipShare.SITE + "/connect#code=private");
+		for (String url : invalid)
 		{
 			hooks.send(hooks.plan("pet"), url, completed::add);
 		}
@@ -197,7 +199,7 @@ public class ClipWebhooksTest
 		ClipWebhooks rejected = new ClipWebhooks(request -> { throw new IllegalStateException("dispatcher stopped"); });
 		rejected.add(HOOK, Set.of("plugin"));
 		rejected.send(rejected.plan("plugin"), ACCOUNT, completed::add);
-		assertEquals(Collections.nCopies(7, false), completed);
+		assertEquals(Collections.nCopies(invalid.size() + 2, false), completed);
 		rejected.send(rejected.plan("plugin"), ACCOUNT, ok -> { throw new IllegalStateException("panel closed"); });
 	}
 

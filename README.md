@@ -609,6 +609,10 @@ that webhook. Keep **Always ask before uploading** on to review each upload.
 A webhook routes the links from your uploads. It does not start recordings
 for other players or limit which clips **Upload every clip** uploads.
 
+The plugin copies the same `https://embertide.gg/r/<code>` watch link it
+sends to Discord. The code grants viewing access. The save key stays on
+the original computer. Earlier watch links keep their original expiry.
+
 Each matching webhook receives one JSON POST containing
 `{"content":"<watch link>"}` after the first successful upload. Copying
 the link again, sharing with your party or opening an older recording

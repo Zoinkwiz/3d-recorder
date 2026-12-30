@@ -9,7 +9,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.security.*;
 import java.util.*;
 import java.util.function.Predicate;
-import java.util.regex.*;
 import java.util.zip.*;
 import lombok.AllArgsConstructor;
 import okhttp3.HttpUrl;
@@ -19,7 +18,6 @@ final class ClipShare {
 	private static final ResourceBundle MESSAGES = ResourceBundle.getBundle("gg.embertide.runelite.sharing", Locale.ROOT);
 	static final String API = "https://api.embertide.gg";
 	static final String SITE = "https://embertide.gg";
-	static final String POSTER_PATTERN = "[a-z0-9]{1,8}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]{64,512}";
 
 	static final Set<String> STORAGE_HOSTS = Set.of("embertide-media.s3.us-east-1.amazonaws.com",
 		"embertide-prod-media-789165946529.s3.us-east-1.amazonaws.com");
@@ -222,7 +220,7 @@ final class ClipShare {
 			try {
 				var request = include.microphone ? Map.of("client_id", id, "card", card, "voice_included", true) : target;
 				shared = asDevice("/media/guest/shares", request, ShareResponse.class);
-				if (!archive.recordingId.equals(shared.recordingId) || empty(shared.generation) || empty(shared.token)) {
+				if (!archive.recordingId.equals(shared.recordingId) || empty(shared.generation) || empty(shared.token) || !shared.token.matches(ReplayLink.TOKEN)) {
 					throw failure("unmatched");
 				}
 				if (!shared.confirmsVoice(include.microphone)) {
@@ -241,26 +239,12 @@ final class ClipShare {
 			var copy = Map.of("recording_id", shared.recordingId, "generation", shared.generation);
 			send(begin("share_copy", copy, file), file, percent -> progress.at(50 + percent/2));
 			progress.at(100);
-			return new Link(SITE + "/watch/?share=" + shared.token, expires, shared.recordingId, null);
+			return new Link(ReplayLink.share(shared.token), expires, shared.recordingId, null);
 		}
 		long started = System.currentTimeMillis();
 		Guest guest = guest(card, file, progress);
-		String poster = hasThumbnail ? posterQuery(guest) : "";
-		return new Link(SITE + "/replay/" + guest.id + poster + "#claim=" + guest.preview, started + LINK_MILLIS, guest.id, guest.owner);
-	}
-
-	private static final class PosterResponse { String poster; }
-
-	private String posterQuery(Guest guest) {
-		if (!guest.id.matches("[A-Za-z0-9_-]{1,64}")) { return ""; }
-		try {
-			Answer answer = sender.send("POST", SITE + "/api/recordings/" + guest.id + "/poster",
-				Map.of("content-type", "application/json", "Origin", SITE), bytes(Map.of("token", guest.preview)));
-			if (answer.status != 200 || answer.body.length() > 1024) return "";
-			PosterResponse result = gson.fromJson(answer.body, PosterResponse.class);
-			if (result != null && result.poster != null && result.poster.matches(POSTER_PATTERN)) return "?poster=" + result.poster;
-		} catch (IOException | RuntimeException ignored) { /* A preview failure must never lose a working link. */ }
-		return "";
+		return new Link(ReplayLink.guest(guest.id, guest.preview, hasThumbnail),
+			started + LINK_MILLIS, guest.id, guest.owner);
 	}
 
 	@AllArgsConstructor
@@ -306,10 +290,6 @@ final class ClipShare {
 		return preview(guest.id, guest.preview).url;
 	}
 
-	private static final Pattern PREVIEW = Pattern.compile(Pattern.quote(SITE) +
-		"/replay/([a-f0-9-]{36})(?:\\?poster=[a-zA-Z0-9_.-]{1,550})?#claim=([A-Za-z0-9_-]{32,128})");
-	private static final Pattern SHARE = Pattern.compile(Pattern.quote(SITE) + "/watch/\\?share=([A-Za-z0-9_-]{32,128})");
-
 	private static final class ShareGrant {
 		@SerializedName("recording_id") String recordingId;
 		@SerializedName("expires_at") Long expiresAt;
@@ -319,18 +299,17 @@ final class ClipShare {
 	private static final class ShareFile { String url; }
 
 	ClipLinks.Kept checkLink(ClipLinks.Kept link) throws IOException {
-		Matcher guest = PREVIEW.matcher(link.url);
-		Matcher account = SHARE.matcher(link.url);
+		var viewer = ReplayLink.read(link.url);
+		if (viewer == null) return null;
 		try {
-			if (guest.matches()) {
-				String id = guest.group(1);
+			if (viewer.id != null) {
+				String id = viewer.id;
 				if (link.recordingId != null && !id.equals(link.recordingId)) return null;
-				PreviewGrant grant = preview(id, guest.group(2));
+				PreviewGrant grant = preview(id, viewer.token);
 				if (!grant.claimed) return link;
 				return link.asShare(id, expiry(grant.expiresAt));
 			}
-			if (!account.matches()) return null;
-			Answer answer = patiently("GET", API + "/media/shares/" + account.group(1), Map.of(), null);
+			Answer answer = patiently("GET", API + "/media/shares/" + viewer.token, Map.of(), null);
 			ShareGrant grant = read(answer, ShareGrant.class);
 			if (empty(grant.recordingId) || (link.recordingId != null && !link.recordingId.equals(grant.recordingId))
 				|| grant.copy == null || empty(grant.copy.url)) {

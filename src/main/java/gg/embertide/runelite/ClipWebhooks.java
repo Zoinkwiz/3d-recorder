@@ -6,7 +6,6 @@ import java.net.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 import okhttp3.*;
 import okhttp3.Authenticator;
 import okhttp3.EventListener;
@@ -17,8 +16,6 @@ final class ClipWebhooks {
 	private static final int MAX_PENDING = 16;
 	static final List<String> REASONS = List.of("clip_key", "death", "drop", "level", "pet", "collection_log", "kill",
 		ClipTriggers.PVP_KILL, "plugin");
-	private static final Pattern WATCH = Pattern.compile(Pattern.quote(ClipShare.SITE)
-		+ "/(?:watch/\\?share=[A-Za-z0-9_-]+|replay/[A-Za-z0-9_-]+(?:\\?poster=" + ClipShare.POSTER_PATTERN + ")?#claim=[A-Za-z0-9_-]+)");
 
 	static final class Route {
 		final String host;
@@ -101,7 +98,7 @@ final class ClipWebhooks {
 		plan.sent = true;
 		plan.routes.retainAll(endpoints.keySet());
 		if (plan.routes.isEmpty()) return;
-		if (watchUrl == null || watchUrl.length() > 2048 || !WATCH.matcher(watchUrl).matches()
+		if (watchUrl == null || watchUrl.length() > 2048 || ReplayLink.read(watchUrl) == null
 			|| running.size() + plan.routes.size() > MAX_PENDING) {
 			report(done, false);
 			return;
