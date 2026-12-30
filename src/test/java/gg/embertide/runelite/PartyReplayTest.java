@@ -163,7 +163,7 @@ public class PartyReplayTest
 			return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("OK")
 				.code(200).body(ResponseBody.create(null, copy)).build();
 		}).build();
-		media = new PartyMedia(new ClipShare(this::api, new Gson()), http);
+		media = new PartyMedia(wire, new ClipShare(this::api, wire), http);
 		host = new Peer(1, Runnable::run);
 		guest = new Peer(2, Runnable::run);
 	}

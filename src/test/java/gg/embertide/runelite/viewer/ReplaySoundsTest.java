@@ -22,7 +22,7 @@ public class ReplaySoundsTest
 			+ "{'type':'player.position','payload':{'osrs':{'world_x':10,'world_y':10}}}\n"
 			+ events + "{'type':'mccr.capture_end','elapsed_s':1}\n";
 		byte[] bytes = rows.replace('\'', '"').getBytes(StandardCharsets.UTF_8);
-		assertTrue(new PartyClip(bytes).recording.sounds.empty());
+		assertTrue(new PartyClip(TestJson.GSON, bytes).recording.sounds.empty());
 		Filepath file = mock(Filepath.class);
 		when(file.isFile()).thenReturn(true);
 		when(file.openInputStream()).thenReturn(new ByteArrayInputStream(bytes));
@@ -32,7 +32,7 @@ public class ReplaySoundsTest
 		when(preferences.getAreaSoundEffectVolume()).thenReturn(50);
 		clock.load(1, 0);
 		clock.play(true, 0);
-		return new RecordingReader().read(file);
+		return new RecordingReader(TestJson.GSON).read(file);
 	}
 
 	private void tick(Recording recording, long millis)

@@ -16,7 +16,7 @@ import static gg.embertide.runelite.RawFrames.*;
 public final class RawRecordingReader {
 	private static final Instant FIRST=Instant.parse("0000-01-01T00:00:00Z");
 	private static final Instant LAST=Instant.parse("9999-12-31T23:59:59.999999999Z");
-	private static final TypeAdapter<JsonElement> PARSER=new Gson().getAdapter(JsonElement.class);
+	private final TypeAdapter<JsonElement> parser;
 	private final InputStream input;
 	private final MotionReader motion=new MotionReader();
 	private byte[] buffer=new byte[4096];
@@ -27,13 +27,14 @@ public final class RawRecordingReader {
 	private int serial, ticks;
 	private Instant timestamp;
 
-	public RawRecordingReader(InputStream decompressed) throws IOException {
+	public RawRecordingReader(Gson gson, InputStream decompressed) throws IOException {
+		parser=gson.getAdapter(JsonElement.class);
 		input=new RecordingReader.LimitedInput(decompressed);
 		readMagic(input);
 	}
 
-	static RawRecordingReader detect(BufferedInputStream in) throws IOException {
-		return detected(in) ? new RawRecordingReader(in) : null;
+	static RawRecordingReader detect(Gson gson, BufferedInputStream in) throws IOException {
+		return detected(in) ? new RawRecordingReader(gson,in) : null;
 	}
 
 	/** Returns an independent, absolute-coordinate row, or null at a frame boundary at EOF. */
@@ -143,7 +144,7 @@ public final class RawRecordingReader {
 		reject(text.indexOf('\n')>=0 || text.indexOf('\r')>=0);
 		RecordingReader.depth(text);
 		var reader=new JsonReader(new StringReader(text));
-		JsonElement value=PARSER.read(reader);
+		JsonElement value=parser.read(reader);
 		reject(reader.peek() != JsonToken.END_DOCUMENT || body.skip(length) != length);
 		return value;
 	}

@@ -1,5 +1,6 @@
 package gg.embertide.runelite;
 
+import com.google.gson.Gson;
 import gg.embertide.runelite.viewer.PartyClip;
 import java.io.*;
 import java.util.concurrent.TimeUnit;
@@ -11,10 +12,12 @@ import okhttp3.*;
 class PartyMedia {
 	private static final String UUID="[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
 	private static final Pattern ARCHIVE=Pattern.compile("/embertide-studio/rec/(" + UUID + ")/" + UUID + "\\.mccr\\.gz");
+	private final Gson gson;
 	private final ClipShare guest;
 	private final OkHttpClient downloads;
 
-	PartyMedia(ClipShare guest, OkHttpClient client){
+	PartyMedia(Gson gson, ClipShare guest, OkHttpClient client){
+		this.gson=gson;
 		this.guest=guest;
 		this.downloads=client.newBuilder().followRedirects(false).followSslRedirects(false)
 			.cookieJar(CookieJar.NO_COOKIES).cache(null).callTimeout(45,TimeUnit.SECONDS).build();
@@ -38,9 +41,9 @@ class PartyMedia {
 		if(!file.isFile() || file.size() > PartyClip.MAX_BYTES) throw new IOException("Clip unavailable or too large.");
 		byte[] bytes;
 		try (InputStream in=file.openInputStream()){
-			bytes=PartyClip.scene(in);
+			bytes=PartyClip.scene(gson,in);
 		}
-		var clip=new PartyClip(bytes);
+		var clip=new PartyClip(gson,bytes);
 		if(cancelled.getAsBoolean()) throw new IOException("Sharing cancelled.");
 		return new Upload(guest.party(bytes), clip, bytes);
 	}
@@ -83,7 +86,7 @@ class PartyMedia {
 			if(bytes.length != size || !ClipShare.hex(ClipShare.sha256(bytes)).equals(fields[1])){
 				throw new IOException("Incomplete clip.");
 			}
-			return new PartyClip(bytes);
+			return new PartyClip(gson,bytes);
 		}
 	}
 }

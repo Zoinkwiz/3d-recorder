@@ -41,7 +41,7 @@ public class ReplayReviewTest
 		Filepath file = mock(Filepath.class);
 		when(file.isFile()).thenReturn(true);
 		when(file.openInputStream()).thenAnswer(x -> new ByteArrayInputStream(data));
-		return new RecordingReader().read(file);
+		return new RecordingReader(TestJson.GSON).read(file);
 	}
 
 	@Test
@@ -63,7 +63,7 @@ public class ReplayReviewTest
 	@Test
 	public void partyAndThumbnailSourcesIgnoreEvenInjectedReviewRows() throws Exception
 	{
-		Recording r = new PartyClip(recording("death")).recording;
+		Recording r = new PartyClip(TestJson.GSON, recording("death")).recording;
 		assertFalse(r.review.hasCombat());
 		assertTrue(r.sceneAt(3.2).hits.isEmpty());
 		assertTrue(Double.isNaN(r.review.reviewStart));
@@ -95,7 +95,7 @@ public class ReplayReviewTest
 		f.actor.presence.add(new Recording.Presence(1.25, true));
 		ReplayHit.collect(labels, scene, f, 1.5, null);
 		assertEquals(3, labels.size());
-		Recording party = new PartyClip(bytes).recording;
+		Recording party = new PartyClip(TestJson.GSON, bytes).recording;
 		assertFalse(party.review.hasCombat());
 		assertTrue(party.sceneAt(1).prayers.isEmpty());
 	}
@@ -344,7 +344,7 @@ public class ReplayReviewTest
 		assertNull(markers(replay, "player", 1).get(0).bar);
 		assertNotNull(markers(replay, "player", .2).get(0).bar);
 		assertEquals(Color.YELLOW.getRGB(), paint(marks, sprites).getRGB(352, 187));
-		var party = new PartyClip(rows).recording;
+		var party = new PartyClip(TestJson.GSON, rows).recording;
 		assertFalse(party.review.hasBars);
 		assertTrue(markers(party, "player", 0).isEmpty());
 	}

@@ -91,7 +91,7 @@ public class BinaryMotionTest
 		append(malformed, 0);
 		var second = motion("one:r3", time, 0, SECOND);
 		append(second, 2);
-		var reader = new RawRecordingReader(new ByteArrayInputStream(out.toByteArray()));
+		var reader = new RawRecordingReader(gson, new ByteArrayInputStream(out.toByteArray()));
 		reader.next();
 		assertEquals(first, reader.next());
 		assertEquals(malformed, reader.next());
@@ -122,7 +122,7 @@ public class BinaryMotionTest
 		var row = motion("demo:r3", "2026-12-28T03:04:05Z", 0, "[['actor',0,1,0,0,0,0,0]]");
 		row.addProperty("elapsed_s", 0);
 		out.writeBytes(encoder.encode(row));
-		var reader = new RawRecordingReader(new ByteArrayInputStream(out.toByteArray()));
+		var reader = new RawRecordingReader(gson, new ByteArrayInputStream(out.toByteArray()));
 		reader.next();
 		assertEquals(gson.toJson(reader.next()).getBytes(StandardCharsets.UTF_8).length + 1, encoder.plain());
 	}
@@ -156,7 +156,7 @@ public class BinaryMotionTest
 		append(unchanged, 2);
 		encode(motion("test:r4", time, 0, SECOND));
 		append(last, 2);
-		var reader = new RawRecordingReader(new ByteArrayInputStream(out.toByteArray()));
+		var reader = new RawRecordingReader(gson, new ByteArrayInputStream(out.toByteArray()));
 		reader.next();
 		for (var row : new JsonObject[]{first, second, unchanged, last}) assertEquals(row, reader.next());
 	}

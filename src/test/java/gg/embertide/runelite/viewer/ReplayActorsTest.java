@@ -19,7 +19,7 @@ public class ReplayActorsTest
 	{
 		String header = "{'type':'mccr.header','format':'mccr/0.1','game':'osrs'}\n";
 		String data = (header + String.join("\n", rows)).replace('\'', '"');
-		return new RecordingReader().read(new ByteArrayInputStream(data.getBytes(StandardCharsets.UTF_8)));
+		return new RecordingReader(TestJson.GSON).read(new ByteArrayInputStream(data.getBytes(StandardCharsets.UTF_8)));
 	}
 
 	private static String poses(double t, String... entries)

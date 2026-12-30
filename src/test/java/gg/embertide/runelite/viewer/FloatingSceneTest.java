@@ -28,7 +28,7 @@ public class FloatingSceneTest
 			+ "{\"type\":\"osrs.object\",\"elapsed_s\":0.6,\"payload\":{\"scope\":\"despawned\",\"objects\":[{\"id\":8,\"x\":3203,\"y\":3200}]}}\n"
 			+ "{\"type\":\"mccr.scene\",\"elapsed_s\":120,\"payload\":{\"dimension\":\"osrs:instance\"}}\n"
 			+ "{\"type\":\"osrs.poses\",\"elapsed_s\":120,\"payload\":{\"poses\":[[\"player\",3200,3200,1,0,0,-1,-1,0,0,7]]}}\n";
-		return new RecordingReader().read(new ByteArrayInputStream(data.getBytes(StandardCharsets.UTF_8)));
+		return new RecordingReader(TestJson.GSON).read(new ByteArrayInputStream(data.getBytes(StandardCharsets.UTF_8)));
 	}
 
 	static Model triangle()

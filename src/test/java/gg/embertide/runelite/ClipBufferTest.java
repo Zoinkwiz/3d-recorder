@@ -90,7 +90,7 @@ public class ClipBufferTest
 	{
 		try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(files.get(files.size() - 1).toByteArray())))
 		{
-			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(in);
+			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(gson, in);
 			var result = new StringBuilder();
 			for (JsonObject row; (row = reader.next()) != null; ) result.append(gson.toJson(row)).append('\n');
 			return result.toString();
@@ -294,7 +294,7 @@ public class ClipBufferTest
 			bytes.write(encoder.encode(header()));
 			encoder.kept();
 			for (var chunk : packed.chunks) chunk.writeTo(bytes);
-			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(new ByteArrayInputStream(bytes.toByteArray()));
+			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(gson, new ByteArrayInputStream(bytes.toByteArray()));
 			reader.next();
 			assertEquals(large, reader.next());
 			assertEquals(row(1), reader.next());

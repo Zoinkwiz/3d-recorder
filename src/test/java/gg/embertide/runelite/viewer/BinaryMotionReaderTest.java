@@ -43,7 +43,7 @@ public class BinaryMotionReaderTest
 
 	private static Recording read(byte[] data) throws IOException
 	{
-		return new RecordingReader().read(new ByteArrayInputStream(data));
+		return new RecordingReader(TestJson.GSON).read(new ByteArrayInputStream(data));
 	}
 
 	@Test
@@ -84,7 +84,7 @@ public class BinaryMotionReaderTest
 	{
 		byte[] input = gzip(file("binary-v1", packed(FIRST), array(1000, 3000),
 			"{'type':'osrs.microphone','payload':{'voice':'private'}}", packed(SECOND), array(-25, 20), packed(THIRD)));
-		byte[] clip = PartyClip.scene(new ByteArrayInputStream(input));
+		byte[] clip = PartyClip.scene(TestJson.GSON, new ByteArrayInputStream(input));
 		try (var in = new GZIPInputStream(new ByteArrayInputStream(clip)))
 		{
 			String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -94,7 +94,7 @@ public class BinaryMotionReaderTest
 		}
 		for (byte[] bytes : new byte[][]{input, clip})
 		{
-			var player = new PartyClip(bytes).recording.scenes.get(0).actors.get("player").motion;
+			var player = new PartyClip(TestJson.GSON, bytes).recording.scenes.get(0).actors.get("player").motion;
 			assertEquals(6, player.size());
 			assertEquals(0.975, player.get(4).x, 0);
 			assertEquals(3.02, player.get(4).y, 0);
@@ -105,7 +105,7 @@ public class BinaryMotionReaderTest
 	@Test
 	public void plainAndDeltaFilesStillPlayAndEachFileStartsFresh() throws IOException
 	{
-		var reader = new RecordingReader();
+		var reader = new RecordingReader(TestJson.GSON);
 		reader.read(new ByteArrayInputStream(file("binary-v1", packed(FIRST))));
 		assertThrows(IOException.class, () -> reader.read(new ByteArrayInputStream(file("binary-v1", packed(SECOND)))));
 		for (byte[] bytes : new byte[][]{

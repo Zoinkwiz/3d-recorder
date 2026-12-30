@@ -52,7 +52,7 @@ public class RecordingPickerTest
 			data = out.toByteArray();
 		}
 		when(file.openInputStream()).thenReturn(new ByteArrayInputStream(data));
-		return RecordingEntry.read(file);
+		return RecordingEntry.read(TestJson.GSON, file);
 	}
 
 	@Test
@@ -96,7 +96,7 @@ public class RecordingPickerTest
 			compressed.write(99); // A broken later frame does not affect preview.
 		}
 		when(file.openInputStream()).thenReturn(new ByteArrayInputStream(out.toByteArray()));
-		RecordingEntry clip = RecordingEntry.read(file);
+		RecordingEntry clip = RecordingEntry.read(TestJson.GSON, file);
 		assertTrue(clip.clip);
 		assertEquals("A sailing trip", clip.title);
 	}
@@ -176,7 +176,7 @@ public class RecordingPickerTest
 		Filepath two = file("second.e4d", 2);
 		when(one.size()).thenReturn(2048L);
 		when(two.size()).thenReturn(1024L);
-		List<RecordingEntry> entries = List.of(RecordingEntry.read(one), RecordingEntry.read(two));
+		List<RecordingEntry> entries = List.of(RecordingEntry.read(TestJson.GSON, one), RecordingEntry.read(TestJson.GSON, two));
 		List<Component> components = new ArrayList<>();
 		List<Filepath> deleted = new ArrayList<>();
 		CompletableFuture<Void> result = new CompletableFuture<>();

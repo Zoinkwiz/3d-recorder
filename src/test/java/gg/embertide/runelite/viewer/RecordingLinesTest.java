@@ -22,7 +22,7 @@ public class RecordingLinesTest
 			stream.write(json.getBytes(StandardCharsets.UTF_8));
 		}
 		try (var input = new BufferedInputStream(new ByteArrayInputStream(bytes.toByteArray()));
-			var rows = RecordingRows.open(input, 1024))
+			var rows = RecordingRows.open(TestJson.GSON, input, 1024))
 		{
 			return rows.header().get("title").getAsString();
 		}

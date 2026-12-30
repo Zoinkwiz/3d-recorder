@@ -166,7 +166,7 @@ public class WorldHopTest
 	{
 		try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(file.toByteArray())))
 		{
-			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(in);
+			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(gson, in);
 			List<JsonObject> result = new java.util.ArrayList<>();
 			for (JsonObject row; (row = reader.next()) != null; ) result.add(row);
 			return result;
@@ -583,7 +583,7 @@ public class WorldHopTest
 		for (ByteArrayOutputStream output : files)
 		{
 			// Read both gzip files through RuneLite's replay parser as well as checking the event rows.
-			new gg.embertide.runelite.viewer.PartyClip(output.toByteArray());
+			new gg.embertide.runelite.viewer.PartyClip(gson, output.toByteArray());
 			List<JsonObject> events = rows(output);
 			JsonObject clip = events.get(0).getAsJsonObject("clip");
 			String reason = clip.get("reason").getAsString();

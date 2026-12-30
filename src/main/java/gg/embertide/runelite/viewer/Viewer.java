@@ -1,5 +1,6 @@
 package gg.embertide.runelite.viewer;
 
+import com.google.gson.Gson;
 import gg.embertide.runelite.MccrFileRecorder;
 import java.awt.*;
 import java.io.IOException;
@@ -29,6 +30,7 @@ import gg.embertide.runelite.viewer.WatchPanel.View;
 @Slf4j
 public class Viewer {
 	@Inject private Client client;
+	@Inject private Gson gson;
 	@Inject private ClientThread clientThread;
 	@Inject private OverlayManager overlays;
 	@Inject private MouseManager mouse;
@@ -150,7 +152,7 @@ public class Viewer {
 		worker.execute(() -> {
 			List<RecordingEntry> entries;
 			try {
-				entries=recordings(where).stream().map(name -> RecordingEntry.read(where.joinSegment(name)))
+				entries=recordings(where).stream().map(name -> RecordingEntry.read(gson,where.joinSegment(name)))
 					.collect(Collectors.toList());
 			} catch(IOException | RuntimeException e){
 				notice("Could not list your recordings: " + e.getMessage());
@@ -206,7 +208,7 @@ public class Viewer {
 		});
 		loadTask=worker.submit(() -> {
 			try {
-				Recording result=new RecordingReader().read(file);
+				Recording result=new RecordingReader(gson).read(file);
 				onClient(() -> {
 					if(token != generation.get()) return;
 					install(name,title,result);

@@ -18,6 +18,7 @@ final class RecordingReader {
 	static final long MAX_GROUND_VALUES=40_000_000;
 	static final int MAX_SCENE_OBJECTS=100_000, MAX_OBJECTS=2_000_000;
 	private static final String PLAIN_GROUND="osrs:ground";
+	private final Gson gson;
 	private int itemChanges, samples, cells, objects, actors, appearances, terrainValues;
 	private long groundValues;
 	private boolean binaryMotion;
@@ -27,6 +28,8 @@ final class RecordingReader {
 	private Set<Actor> crowd=new HashSet<>();
 	private int boatRows, boatCorners, boatSamples;
 	private long boatCells;
+
+	RecordingReader(Gson gson){ this.gson=gson; }
 
 	Recording read(Filepath file) throws IOException {
 		reject(!file.isFile() || file.size() > MAX_BYTES, "Choose a recording file smaller than 128 MiB.");
@@ -47,7 +50,7 @@ final class RecordingReader {
 		binaryMotion=false;
 		var recording=new Recording();
 		try (var in=new BufferedInputStream(source);
-			var rows=RecordingRows.open(in,16384)){
+			var rows=RecordingRows.open(gson,in,16384)){
 			Scene scene=null;
 			double previous=0;
 			DoubleFunction<MotionReader.Sink> replay=t -> sink(last(recording.scenes), t);
