@@ -323,7 +323,7 @@ public class Viewer {
 	}
 
 	void paintScreen(ReplayScreen screen, Graphics2D g, int width, int height, double time){
-		if(showInterface || showClicks) screen.paint(g, width, height, time, showInterface, showClicks, items, sprites);
+		if(showInterface || showClicks) screen.paint(g, width, height, time, showInterface, showClicks, items, sprites, client);
 	}
 
 	private void seek(double time, boolean pause){

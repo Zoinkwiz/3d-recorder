@@ -4,6 +4,8 @@ import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import net.runelite.api.Client;
+import net.runelite.api.SpritePixels;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SpriteManager;
@@ -19,6 +21,7 @@ public class ReplayScreenTest
 		+ "{'type':'player.position','payload':{'osrs':{'world_x':4,'world_y':8}}}\n";
 	private static final String INVENTORY = "{'items':[[995,7]" + ",[-1,0]".repeat(27) + "]}";
 	private static final int GOLD = new Color(255, 200, 65).getRGB();
+	private final Client client = mock(Client.class);
 	private final ItemManager items = mock(ItemManager.class);
 	private final SpriteManager sprites = mock(SpriteManager.class);
 
@@ -44,7 +47,7 @@ public class ReplayScreenTest
 	{
 		var out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
 		var g = out.createGraphics();
-		try { screen.paint(g, w, h, time, ui, clicks, items, sprites); }
+		try { screen.paint(g, w, h, time, ui, clicks, items, sprites, client); }
 		finally { g.dispose(); }
 		return out;
 	}
@@ -57,6 +60,95 @@ public class ReplayScreenTest
 		g.fillRect(0, 0, 36, 32);
 		g.dispose();
 		return image;
+	}
+
+	private static int ink(BufferedImage image, int x, int y, int w, int h)
+	{
+		int pixels = 0;
+		for (int i = x; i < x + w; i++)
+			for (int j = y; j < y + h; j++)
+				if (image.getRGB(i, j) >>> 24 != 0) pixels++;
+		return pixels;
+	}
+
+	@Test
+	public void prayerTooltipKeepsLineBreaksWrapsAndSeeks() throws Exception
+	{
+		var screen = local(widgets(0, "{'group':541,'whole':true,'c':[{'k':1,'type':4,'font':495,"
+			+ "'at':[20,20,140,64],'align':[0,0,15],'text':'<col=ffffff>Level 37</col><br>Protect from Magic<br>Protection from magical attacks'}]}")
+			+ widgets(1, "{'group':541,'c':[{'k':1,'text':'Level 43'}]}"));
+		for (double t : new double[]{0, 1, 0})
+		{
+			var image = paint(screen, 765, 503, t, true, false);
+			assertTrue(ink(image, 20, 20, 70, 15) > 0);
+			assertEquals(0, ink(image, 90, 20, 70, 15));
+			for (int line = 1; line <= 3; line++)
+				assertEquals(t == 0, ink(image, 20, 20 + 15 * line, 140, 15) > 0);
+			assertEquals(0, ink(image, 160, 20, 10, 64));
+		}
+	}
+
+	@Test
+	public void sidebarAndItsClicksKeepTheirShapeInAWideReplay() throws Exception
+	{
+		var screen = local(widgets(0, "{'canvas':[800,600],'rel':true}")
+			+ widgets(0, "{'group':541,'whole':true,'c':[{'k':0,'type':3,'at':[700,500,80,80],'filled':true,'color':65280}]}")
+			+ row(.1, "click", "{'at':[740,540],'action':'cc_op','group':541}"));
+		var image = paint(screen, 640, 360, .1, true, true);
+		assertEquals(0, image.getRGB(579, 300));
+		assertEquals(Color.GREEN.getRGB(), image.getRGB(580, 300));
+		assertEquals(Color.GREEN.getRGB(), image.getRGB(627, 347));
+		assertEquals(0, image.getRGB(628, 348));
+		assertEquals(GOLD, image.getRGB(604, 324));
+	}
+
+	@Test
+	public void prayerSpritesKeepTheirCacheMarginsAcrossWidgetUpdates() throws Exception
+	{
+		var graphic = icon(Color.BLUE).getSubimage(0, 0, 14, 8);
+		when(sprites.getSprite(42, 0)).thenReturn(graphic);
+		var frame = mock(SpritePixels.class);
+		when(frame.getMaxWidth()).thenReturn(24);
+		when(frame.getMaxHeight()).thenReturn(24);
+		when(frame.getOffsetX()).thenReturn(5);
+		when(frame.getOffsetY()).thenReturn(9);
+		when(client.getSprites(null, 42, 0)).thenReturn(new SpritePixels[]{frame});
+		var screen = local(widgets(0, "{'group':541,'whole':true,'c':[{'k':0,'type':5,'sprite':42,'at':[10,10,24,24]}]}")
+			+ widgets(1, "{'group':541,'c':[{'k':0,'at':[30,10,24,24]}]}"));
+		for (int i = 0; i < 2; i++)
+		{
+			var image = paint(screen, 765, 503, i, true, false);
+			int x = 15 + i * 20;
+			assertEquals(14 * 8, ink(image, 0, 0, 60, 40));
+			assertEquals(Color.BLUE.getRGB(), image.getRGB(x, 19));
+			assertEquals(Color.BLUE.getRGB(), image.getRGB(x + 13, 26));
+		}
+		verify(client).getSprites(null, 42, 0);
+	}
+
+	@Test
+	public void worldClicksUseTheWalkAndInteractionCrossFrames() throws Exception
+	{
+		var screen = local(row(1, "click", "{'at':[400,300],'canvas':[800,600],'action':'walk'}")
+			+ row(2, "click", "{'at':[400,300],'canvas':[800,600],'action':'npc_first_option'}")
+			+ row(3, "click", "{'at':[400,300],'canvas':[800,600],'action':'widget_target_on_game_object'}"));
+		var frames = new SpritePixels[8];
+		for (int i = 0; i < frames.length; i++)
+		{
+			frames[i] = mock(SpritePixels.class);
+			when(frames[i].toBufferedImage()).thenReturn(icon(i < 4 ? Color.YELLOW : Color.RED));
+		}
+		when(client.getCrossSprites()).thenReturn(frames);
+		assertEquals(Color.YELLOW.getRGB(), paint(screen, 640, 360, 1.21, false, true).getRGB(320, 180));
+		verify(frames[2]).toBufferedImage();
+		assertEquals(Color.RED.getRGB(), paint(screen, 640, 360, 2.31, false, true).getRGB(320, 180));
+		verify(frames[7]).toBufferedImage();
+		assertEquals(0, paint(screen, 640, 360, 2.4, false, true).getRGB(320, 180));
+		assertEquals(Color.RED.getRGB(), paint(screen, 640, 360, 3, false, true).getRGB(320, 180));
+		assertEquals(0, paint(screen, 640, 360, 3, true, false).getRGB(320, 180));
+		when(client.getCrossSprites()).thenReturn(null);
+		assertEquals(Color.RED.getRGB(), paint(screen, 640, 360, 2, false, true).getRGB(320, 180));
+		assertEquals(Color.YELLOW.getRGB(), paint(screen, 640, 360, 1, false, true).getRGB(320, 180));
 	}
 
 	@Test
