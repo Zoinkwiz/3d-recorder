@@ -51,9 +51,8 @@ public class Viewer {
 	private final AtomicLong drag=new AtomicLong();
 	private final AtomicLong lifecycle=new AtomicLong();
 	private final PlaybackClock clock=new PlaybackClock();
-	private VoicePlayback voice;
-	private volatile PlaybackMix mix=PlaybackMix.DEFAULT;
-	private boolean muted, playEffects;
+	private volatile int effectsVolume=100;
+	private boolean playEffects;
 	private boolean creator, hitsplats, showInterface, showClicks;
 	private long controls;
 	private Recording recording;
@@ -63,8 +62,7 @@ public class Viewer {
 
 	public void startUp(){
 		lifecycle.incrementAndGet();
-		voice=new VoicePlayback();
-		mix=PlaybackMix.DEFAULT;
+		effectsVolume=100;
 		creator=hitsplats=false;
 		showInterface=showClicks=true;
 		enabled=true;
@@ -87,7 +85,6 @@ public class Viewer {
 
 	public void shutDown(){
 		enabled=false;
-		voice.close();
 		mouse.unregisterMouseListener(window);
 		mouse.unregisterMouseWheelListener(window);
 		overlays.remove(window);
@@ -104,7 +101,7 @@ public class Viewer {
 	}
 
 	public JComponent panel(){
-		var created=new WatchPanel(this,mix);
+		var created=new WatchPanel(this,effectsVolume);
 		panel=created;
 		onClient(this::publish);
 		return created;
@@ -364,8 +361,7 @@ public class Viewer {
 		draw();
 	}
 
-	void mix(PlaybackMix levels){ mix=levels; }
-	void mute(boolean mute){ onClient(() -> { muted=mute; publish(); }); }
+	void effectsVolume(int percent){ effectsVolume=percent; }
 	void playEffects(boolean play){ onClient(() -> { playEffects=play; publish(); }); }
 	public boolean playingEffect(){ return recording != null && recording.sounds.playing(); }
 	void speed(double speed){ onClient(() -> { controls++; clock.speed(speed, nanoTime()); syncAudio(); }); }
@@ -451,9 +447,7 @@ public class Viewer {
 
 	private void syncAudio(){
 		boolean play=enabled && !loading && floating != null && loggedIn();
-		PlaybackMix levels=mix;
-		voice.sync(play && !muted ? recording.voice : null, clock, levels);
-		if(recording != null) recording.sounds.sync(client, recording, clock, play && playEffects ? levels.effects : 0);
+		if(recording != null) recording.sounds.sync(client, recording, clock, play && playEffects ? effectsVolume : 0);
 	}
 
 	private void publish(){
@@ -462,12 +456,10 @@ public class Viewer {
 		if(current == null) return;
 		String file=filename, label=title, notice=message;
 		boolean ready=recording != null;
-		boolean hasVoice=ready && !recording.voice.empty(), silent=muted;
 		boolean hasEffects=ready && !recording.sounds.empty(), effects=playEffects;
 		String detail=!ready ? "" : recording.scenes.size() + " recorded scene(s)"
 			+ (recording.revision != client.getRevision() ? " · recorded cache " + recording.revision + ", current " + client.getRevision() : "")
-			+ (floating != null ? "\n" + floating.status() : "")
-			+ (hasVoice && !silent && mix.voice>0 && voice.unavailable() ? "\n" + help("audioRetry") : "");
+			+ (floating != null ? "\n" + floating.status() : "");
 		double elapsed=clock.time(), total=clock.duration(), rate=clock.speed();
 		boolean looping=clock.looping();
 		boolean clean=creator, showHits=hitsplats;
@@ -480,7 +472,7 @@ public class Viewer {
 		boolean playing=clock.playing(), busy=loading;
 		SwingUtilities.invokeLater(() -> {
 			if(enabled && current == panel){
-				current.playback(rate, looping, hasVoice, silent, hasEffects, effects);
+			current.playback(rate, looping, hasEffects, effects);
 				current.review(death, hasHits, showHits, clean, hit);
 				current.screen(hasInterface, hasClicks, game, clicks, clean);
 				current.update(file, label, notice, detail, elapsed, total, playing, ready, busy, state);

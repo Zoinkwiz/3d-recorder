@@ -3,7 +3,7 @@
 Record your gameplay as a 3D replay and [watch it in RuneLite](#watch-in-runelite).
 Move the camera freely, [save clips](#how-to-make-a-clip) and
 [watch together with your RuneLite party](#watch-with-your-runelite-party).
-You can also [review game sounds and voice](#game-sounds-and-microphone) in RuneLite.
+You can also [review game sounds](#game-sounds) in RuneLite.
 
 You can record and watch replays in RuneLite without an Embertide account
 or any additional software.
@@ -62,13 +62,14 @@ The plugin splits long sessions into several files. If you hop worlds or
 reconnect within five minutes of losing your connection, the plugin starts
 a new file in the same recording. Logging out ends it.
 
-## Game sounds and microphone
+## Game sounds
 
 **Record game effects** is on by default. The file saves the game's
 sound effect IDs, their timing and your volume settings. Turn the setting
 off to leave these out. On the **Watch** tab, tick **Play game effects**
-to hear them alongside your recorded voice. This works with older clips
-that include sound events too.
+to hear effects from any clip that contains sound events. Adjust **Game**
+to change the playback volume for this session. **Reset audio** returns
+it to 100%.
 
 RuneLite plays the effects from the current game cache. Their start times
 follow replay speed, but each effect plays at its usual speed. Check the
@@ -77,81 +78,11 @@ effects use the recorded player's position for range. Volume and distance
 can sound different from the original game. Music, desktop audio and other
 apps aren't captured.
 
-Open **Record → Audio settings** to choose an input or use **System default**.
-**Refresh** looks for new devices. Your choice stays on this computer.
-If two inputs have identical device descriptions, set the one you want
-as the system default.
-
-Before recording, press **Test mic (3 s)** and confirm. Speak when the
-panel prompts you. The meter should move as you speak. The plugin plays
-your voice back once and discards the test. You can do this even with
-**Record microphone** off. Mic capture in recordings and clips pauses
-for the test. Press **Stop test** or leave the tab to cancel.
-
-After playback, hover over the test result for advice on silence, quiet
-audio or possible distortion. **Mic level OK** checks volume only.
-For a comparison, use the same microphone and headphones in another
-recording app, then listen to a clip at 1× with voice at 100% and game
-effects off. The test plays the same 16 kHz mono input used for clips.
-
-**Record microphone** is off by default. Turn it on to save your chosen
-input inside local `.e4d` recordings and clips. Allow RuneLite to use
-the microphone if your system asks. Get permission from anyone nearby
-whose voice might be picked up.
-
-**Always clip keeps listening between clips**, even after you stop a full
-recording. Death clips are on by default. A **MIC** light stays visible
-while the microphone is running, even if you hide the recording light.
-Turn off **Record microphone** to stop listening. Logging out or hopping
-also stops the input. The Record tab shows the live level in dB relative
-to full scale. **Mic · quiet** means the input is connected and very
-quiet. **Mic on standby** means the setting is on and the plugin is
-waiting for a recording or clip buffer.
-
-If the mic disconnects, gameplay recording continues. The plugin retries
-the chosen input automatically. A named device never falls back to the
-system default. If access is denied, check system permissions, then turn
-**Record microphone** off and on. A saved file marked **MIC** contains
-mic samples, which may include silence.
-
-Open the file on the **Watch** tab in RuneLite. Voice follows the replay
-when you pause, seek, loop or change speed. Speed also changes the pitch.
-Use **Game** and **Voice** to adjust their levels separately. Select
-**Mute recorded voice** to listen to game effects alone. Gaps in
-microphone capture stay silent.
-
-If your voice sounds late, move **Sync** left. For example, try −100 ms
-for a Bluetooth microphone with a noticeable delay. Positive values
-move voice later. **Reset audio** restores both levels to 100% and sync
-to 0 ms without changing the mute or game effects checkboxes. These
-Watch controls affect your current review session only.
-
-To apply a correction to new recordings and clip buffers, set **Mic
-shift (ms)** under **Record → Audio settings**. You can shift voice up to one
-second either way. The adjustment is part of the file and applies on
-the website too if you include voice. A buffer already running keeps
-its previous setting. Use 0 to remove the adjustment for new files.
-
-The track uses 16 kHz mono audio and adds up to about 2 MiB per minute
-to the compressed file. Anyone who receives the original file can hear it.
-
-New recordings with voice start with `mic-osrs-`. Older versions of Studio
-skip these files when scanning for recordings and recovering interrupted
-sessions. Keep the prefix. Opening the original manually in an older Studio
-can include voice in account backups. This naming change does not protect
-files you saved previously.
-
-To hear your microphone on the website, press **Upload** on a saved clip
-and tick **Include microphone audio**. The box appears only on clips with
-a microphone track and starts unchecked every time. Anyone with the link
-can hear the audio. Get permission before sharing other people's voices.
-
-The choice applies to that upload only. **Remember choice** saves only
-your interface setting. Automatic uploads without confirmation and
-party replays always leave out your microphone. To choose for each
-automatic upload, turn on **Always ask before uploading**. For a clip
-with a local mic track, the panel shows **Link includes voice** or
-**Link excludes voice** after upload.
+The plugin does not record or play microphone audio. Older files marked
+**MIC** may contain a voice track. The plugin leaves the original file
+alone and excludes that track from new uploads and party replays. For
+previously shared clips, check **Link includes voice** or **Link excludes
+voice** before you copy a link.
 
 ## Boss fights
 
@@ -292,8 +223,7 @@ matches the recording. This applies only outside instances.
   and what they do: animations, projectiles, hits and deaths.
 - The prayer and skull icons over heads, and the health bar the game shows
   at the top of the screen.
-- [Game sound effects and volume settings](#game-sounds-and-microphone)
-  by default, and microphone audio if you turn it on.
+- [Game sound effects and volume settings](#game-sounds) by default.
 - The scenery and ground items in the area the game has loaded, and when
   they change.
 - The ground of the area the game has loaded, with its colours, shapes and
@@ -358,8 +288,7 @@ For **manual clips only**, turn off the triggers and plugin requests.
 **Manual clip buffer** is on by default. You can turn it off under
 **Always clip** or on the **Record** tab when no triggers are active.
 Turning off both manual buffering and all triggers stops buffering and
-finishes any clip in progress. If **Record microphone** is on, the buffer keeps listening
-between clips. Turn off **Record microphone** to capture gameplay alone.
+finishes any clip in progress.
 
 The buffer keeps recent play in memory using your recording settings. It
 starts collecting play when enabled and writes a clip only when requested
@@ -376,7 +305,7 @@ always get their own clip.
 
 In busy scenes, clips keep tracking your movement every client tick
 and spread extra updates for nearby actors across ticks. Replays
-interpolate between updates. If a crowded scene or microphone audio
+interpolate between updates. If a crowded scene
 fills the buffer early, the oldest play drops out first. The saved
 clip shows its actual duration. The 32 MiB party limit still applies.
 
@@ -449,7 +378,7 @@ settings alone.
 To give another plugin the actual `.e4d` file without an Embertide upload,
 also turn on **Let plugins read original clips**. This is off by default.
 When a plugin requests a file, **every installed RuneLite plugin can read and copy
-the original for 60 seconds**. It may contain microphone audio, chat,
+the original for 60 seconds**. It may contain chat,
 interface data and clicks even when a shared replay excludes them. Only
 enable this if you trust all your installed plugins. Turning it off stops
 further reads but cannot recall copies. Leave **Upload every clip** off
@@ -608,7 +537,7 @@ inside gzip. Detect the container after decompression. Older saves use
 JSON Lines and need no migration. The [Python example](examples/read_clip.py)
 reads a local file and writes an `osrs-timeline/1` JSON Lines timeline.
 It uses the standard library and leaves out chat, names, interfaces and
-microphone audio. Add `--positions` to include movement.
+any legacy microphone audio. Add `--positions` to include movement.
 
 ```sh
 python3 examples/read_clip.py "clip.e4d" > timeline.jsonl
@@ -674,8 +603,7 @@ Under **Always clip** in the plugin settings, you can choose how uploads work.
   every time, including when you use the hotkey or turn on **Upload every clip**.
   Both settings are off by default.
 - **Ask about my interface** lets you choose what to include when a clip
-  contains interface data or clicks. **Upload the scene only** (called
-  **Upload without interface** on clips with a microphone track) removes the
+  contains interface data or clicks. **Upload the scene only** removes the
   recorded inventory, equipment panel, spellbook, open windows (including
   your bank), chatbox and clicks from the upload. Both choices keep your
   character name, recorded active prayers and any public chat you recorded.
@@ -717,9 +645,6 @@ restarting RuneLite. That file stays on your computer.
 Studio runs in your browser and keeps the recording on your computer unless
 you make a share link. You don't need an account.
 
-Recording and sharing [microphone audio](#game-sounds-and-microphone)
-are separate choices. Both default to off.
-
 ## Where the recordings are
 
 The default folder is `.runelite/plugin-data/3d-recorder/`. Each session
@@ -732,16 +657,14 @@ being written stay where they are. **Use default** returns to the
 plugin folder. Subfolders there are remembered across restarts.
 For a folder outside the plugin directory, select it again each time
 you start RuneLite. Pins for those files last for the current session.
-Device settings and link credentials stay in the plugin folder.
+Link credentials stay in the plugin folder.
 
 Desktop Studio checks the default folder and remembers up to eight recent
 subfolders it has seen you select. For external folders, open **Settings →
 Recording → RuneLite recording folders → Add folder** in desktop Studio.
 It remembers up to eight folders on this computer. **Forget** stops
 watching that folder and leaves the files and imported recordings intact.
-Automatic imports and account backups omit the recorder’s microphone track.
-The original file keeps it. In browser Studio, drag in the `.e4d` file or
-choose **Open a file**.
+In browser Studio, drag in the `.e4d` file or choose **Open a file**.
 
 **Watch → Open recording…** shows each finished file's size and how
 much space the recordings in the selected folder use. Select a file to
@@ -778,7 +701,7 @@ the same moment from different angles.
 ## Working on the plugin
 
 See the [recorder maintenance notes](docs/recorder-internals.md) for clip
-timing, microphone privacy, crash recovery, tests and the source budget.
+timing, upload privacy, crash recovery, tests and the source budget.
 
 ## Questions and help
 

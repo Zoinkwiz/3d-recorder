@@ -245,7 +245,7 @@ public class ViewerTest
 	}
 
 	@Test
-	public void muteOnlyAppearsForLocalRecordingsWithVoice() throws Exception
+	public void legacyVoiceRowsLoadWithoutPlaybackControls() throws Exception
 	{
 		WatchPanel panel = watchPanel();
 		watch(GameState.LOGIN_SCREEN);
@@ -256,14 +256,9 @@ public class ViewerTest
 		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(rows.getBytes(StandardCharsets.UTF_8)));
 		load();
 		SwingUtilities.invokeAndWait(() -> {
-			JCheckBox mute = controls(panel).filter(JCheckBox.class::isInstance).map(JCheckBox.class::cast)
-				.filter(box -> box.getText().equals("Mute recorded voice")).findFirst().orElseThrow();
-			assertFalse(mute.isSelected());
-			mute.doClick(0);
+			assertEquals(1, controls(panel).filter(JCheckBox.class::isInstance).count());
+			assertEquals(1, controls(panel).filter(JSlider.class::isInstance).count());
 		});
-		next();
-		SwingUtilities.invokeAndWait(() -> assertEquals(2, controls(panel).filter(JCheckBox.class::isInstance)
-			.map(JCheckBox.class::cast).filter(JCheckBox::isSelected).count()));
 	}
 
 	private static JSlider slider(WatchPanel panel, String name)
@@ -391,10 +386,9 @@ public class ViewerTest
 	}
 
 	@Test
-	public void watchMixIsSessionOnlyAndResetKeepsTheMuteAndEffectChoices() throws Exception
+	public void gameVolumePersistsForTheSessionAndResetKeepsEffectsEnabled() throws Exception
 	{
 		WatchPanel panel = watchPanel();
-		// Stay logged out so this UI test never opens a speaker.
 		watch(GameState.LOGIN_SCREEN);
 		SwingUtilities.invokeAndWait(() -> {
 			assertEquals(1, controls(panel).filter(JSlider.class::isInstance).count());
@@ -410,38 +404,22 @@ public class ViewerTest
 		long before = viewer.controls();
 		SwingUtilities.invokeAndWait(() -> {
 			JSlider effects = slider(panel, "Game effect volume");
-			JSlider voice = slider(panel, "Recorded voice volume");
-			JSlider sync = slider(panel, "Voice sync in milliseconds");
-			for (JSlider slider : new JSlider[]{effects, voice, sync})
-			{
-				assertTrue(slider.getToolTipText().contains("<br>"));
-				slider.getParent().setSize(180, 24);
-				slider.getParent().doLayout();
-				assertTrue(slider.getWidth() >= 50);
-			}
-			assertEquals(-1000, sync.getMinimum());
-			assertEquals(1000, sync.getMaximum());
+			assertTrue(effects.getToolTipText().contains("<br>"));
+			effects.getParent().setSize(180, 24);
+			effects.getParent().doLayout();
+			assertTrue(effects.getWidth() >= 50);
 			effects.setValue(25);
-			voice.setValue(75);
-			sync.setValue(150);
 			controls(panel).filter(JCheckBox.class::isInstance).map(JCheckBox.class::cast)
 				.filter(box -> !"Loop".equals(box.getText())).forEach(box -> box.doClick(0));
 		});
 		next();
-		next();
 		WatchPanel reopened = watchPanel();
 		SwingUtilities.invokeAndWait(() -> {
 			JSlider effects = slider(reopened, "Game effect volume");
-			JSlider voice = slider(reopened, "Recorded voice volume");
-			JSlider sync = slider(reopened, "Voice sync in milliseconds");
 			assertEquals(25, effects.getValue());
-			assertEquals(75, voice.getValue());
-			assertEquals(150, sync.getValue());
 			button(reopened, "Reset audio").doClick(0);
 			assertEquals(100, effects.getValue());
-			assertEquals(100, voice.getValue());
-			assertEquals(0, sync.getValue());
-			assertEquals(3, controls(reopened).filter(JCheckBox.class::isInstance)
+			assertEquals(2, controls(reopened).filter(JCheckBox.class::isInstance)
 				.map(JCheckBox.class::cast).filter(JCheckBox::isSelected).count());
 		});
 		assertEquals(before, viewer.controls());

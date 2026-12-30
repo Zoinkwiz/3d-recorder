@@ -10,9 +10,7 @@ final class RowEncoder {
 	private final RowWriter text=new RowWriter();
 	private Template template, staged;
 	private int plain;
-	private boolean microphone, pendingMicrophone;
 
-	boolean hasMicrophone(){ return microphone; }
 	boolean raw(){ return binary != null; }
 
 	RowEncoder(Gson gson, boolean compact){
@@ -25,7 +23,6 @@ final class RowEncoder {
 	byte[] encode(JsonObject record){
 		var type=record.get("type");
 		String name=type != null && type.isJsonPrimitive() ? type.getAsString() : "";
-		pendingMicrophone=RowTypes.MICROPHONE.equals(name);
 		if(!raw()){
 			byte[] line=text.line(gson,record);
 			plain=line.length;
@@ -90,7 +87,6 @@ final class RowEncoder {
 	}
 
 	void kept(){
-		microphone |= pendingMicrophone;
 		if(staged == null) return;
 		binary.kept();
 		clock.kept();

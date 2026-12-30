@@ -79,8 +79,7 @@ public class EmbertidePlugin extends Plugin {
 		SavedFile pin;
 		boolean canClip;
 		Keybind clipHotkey;
-		boolean showManualBuffer, manualBuffer, microphoneEnabled, gameEffectsEnabled, audioReady;
-		int micTiming;
+		boolean showManualBuffer, manualBuffer, gameEffectsEnabled;
 		int clipBefore, clipAfter, clipHistory, clipTarget, clipAvailable=-1;
 		boolean connected, connecting;
 		long usedBytes, quotaBytes;
@@ -115,10 +114,6 @@ public class EmbertidePlugin extends Plugin {
 	private volatile long connectingUntil;
 	private final ClipToast toast=new ClipToast(() -> this.nanos.getAsLong());
 	private final RecordingLight light=new RecordingLight(this::lightShown, this::lightLabel);
-	private final Microphone microphone=new Microphone(() -> this.nanos.getAsLong());
-	private final MicrophoneChoice microphoneChoice=new MicrophoneChoice();
-	private final MicrophoneCheck microphoneCheck=new MicrophoneCheck();
-	private Object pendingCheck;
 	Consumer<String> clipboard=url -> Toolkit.getDefaultToolkit().getSystemClipboard()
 		.setContents(new java.awt.datatransfer.StringSelection(url), null);
 
@@ -226,7 +221,7 @@ public class EmbertidePlugin extends Plugin {
 	protected void shutDown(){
 		enabled=false;
 		clipChat.clear();
-		stopSharingAndListening();
+		endSharing();
 		continuing=false;
 		keyManager.unregisterKeyListener(hotkey);
 		keyManager.unregisterKeyListener(clipKey);
@@ -326,7 +321,6 @@ public class EmbertidePlugin extends Plugin {
 		loggedIn=event.getGameState() == GameState.LOGGED_IN;
 		if(!loggedIn){
 			pvpKills.reset();
-			stopMicrophone();
 		}
 		if(loggedIn && clips.hopping() && clips.resumeHop(accountKey())) changeScene();
 		forAllCaptures(c -> c.gameState(event.getGameState().name()));
@@ -372,7 +366,6 @@ public class EmbertidePlugin extends Plugin {
 	@Subscribe
 	public void onGameTick(GameTick event){
 		loggedIn=inGame();
-		drainMicrophone();
 		watchFights();
 		var snapshot=tickClips();
 		var current=capture;
@@ -409,23 +402,10 @@ public class EmbertidePlugin extends Plugin {
 		var replay=partyReplay;
 		if(replay != null) replay.tick();
 		var current=capture;
-		if(!microphoneCheck.active()){
-			microphone.enable(enabled && loggedIn && !microphoneChoice.blocked()
-				&& ((current != null && current.opened()) || clips.ready()) && config.recordMicrophone());
-			drainMicrophone();
-		}
 		if(current != null && current.recording() && !rediscover && inGame()){
 			current.clientTick();
 		}
 		if(inGame()) clips.clientTick();
-	}
-
-	private void drainMicrophone(){
-		if(microphoneCheck.active()) return;
-		for(Microphone.Block block=microphone.poll(); block != null; block=microphone.poll()){
-			var samples=block;
-			forAllCaptures(c -> c.microphone(samples));
-		}
 	}
 
 	private SceneSnapshot tickClips(){
@@ -648,14 +628,13 @@ public class EmbertidePlugin extends Plugin {
 	public void onClientShutdown(ClientShutdown event){
 		enabled=false;
 		pvpKills.reset();
-		stopSharingAndListening();
+		endSharing();
 		event.waitFor(clips.stop());
 		event.waitFor(endCapture("client closed",false));
 	}
 
-	private void stopSharingAndListening(){
+	private void endSharing(){
 		links.endUploads();
-		stopMicrophone();
 		clipResults.clear();
 	}
 
@@ -670,7 +649,6 @@ public class EmbertidePlugin extends Plugin {
 				try { locations.restore(); } catch(IOException | RuntimeException e){
 					toast.notice("Saved folder unavailable. Using the default.");
 				}
-				microphoneChoice.read(into,microphone);
 				try { pin.read(into,gson); }
 				catch(IOException | RuntimeException e){ log.warn("Could not read the pinned recording",e); }
 				recordings=locations;
@@ -758,15 +736,6 @@ public class EmbertidePlugin extends Plugin {
 		var current=capture;
 		var files=new ArrayList<>(saved);
 		var text=new StringBuilder();
-		if(microphoneCheck.active()){
-			text.append(help("micTesting"));
-		} else if(microphone.status() == Microphone.Status.RETRYING){
-			text.append(help("micRetry"));
-		} else if(microphone.failed()){
-			text.append(help("micUnavailable"));
-		} else if(microphone.listening()){
-			text.append(current == null ? "Microphone on for clips.\n\n" : "Microphone on.\n\n");
-		}
 		if(current == null){
 			var pending=pendingSave;
 			boolean recover=saveFailed(pending);
@@ -813,10 +782,7 @@ public class EmbertidePlugin extends Plugin {
 		state.clipHotkey=config.clipHotkey();
 		state.showManualBuffer=!wanted.hasTriggers();
 		state.manualBuffer=wanted.manual;
-		state.microphoneEnabled=config.recordMicrophone();
 		state.gameEffectsEnabled=config.recordGameSounds();
-		state.micTiming=config.micTiming();
-		state.audioReady=enabled && folder != null;
 		state.clipBefore=config.clipBefore();
 		state.clipHistory=clips.historySeconds();
 		state.clipAfter=config.clipAfter();
@@ -922,7 +888,7 @@ public class EmbertidePlugin extends Plugin {
 		String title=trigger.title;
 		if("clip_key".equals(trigger.reason)){ title="Clip · " + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")); }
 		String name=fileName(file,title);
-		var savedClip=new SavedFile(name, finished.seconds, title, finished.microphone);
+		var savedClip=new SavedFile(name, finished.seconds, title);
 		if(file instanceof MccrFileRecorder) savedClip.at(((MccrFileRecorder) file).path());
 		savedClips.add(savedClip);
 		Filepath path=file.state() == Recorder.State.COMPLETE ? savedClip.path : null;
@@ -978,8 +944,7 @@ public class EmbertidePlugin extends Plugin {
 					return;
 				}
 
-				// An unattended upload never includes the mic.
-				queueUpload(from, name, title, new ClipShare.Parts(includeScreen,false), parts.microphone);
+				queueUpload(from, name, title, includeScreen, parts.microphone);
 			} catch(IOException | RuntimeException e){
 				failedLink(name,title,e);
 			}
@@ -997,7 +962,7 @@ public class EmbertidePlugin extends Plugin {
 		});
 	}
 
-	void answerLink(String name, String title, Boolean screen, boolean remember, boolean includeMicrophone){
+	void answerLink(String name, String title, Boolean screen, boolean remember){
 		var from=folder;
 		var prompt=linkState(name);
 		if(prompt.kind != Kind.ASKING) return;
@@ -1012,11 +977,11 @@ public class EmbertidePlugin extends Plugin {
 			config.setClipShareAsk(false);
 		}
 		agreeToUploads();
-		queueUpload(from, name, title, new ClipShare.Parts(screen, includeMicrophone && prompt.hasMicrophone), prompt.hasMicrophone);
+		queueUpload(from, name, title, screen, prompt.hasMicrophone);
 	}
 
 	// One file in memory at a time. Waiting for the client snapshot leaves the network worker free.
-	private synchronized void queueUpload(Filepath from, String name, String title, ClipShare.Parts include, boolean hasMicrophone){
+	private synchronized void queueUpload(Filepath from, String name, String title, boolean includeScreen, boolean hasMicrophone){
 		var on=network;
 		if(on==null || !enabled){ links.cancel(name); return; }
 		links.uploading(name,0);
@@ -1031,7 +996,7 @@ public class EmbertidePlugin extends Plugin {
 				return image.thenAcceptAsync(bytes -> {
 					if(!enabled || network!=on) return;
 					byte[] thumbnail=preview && bytes==null ? new byte[0] : bytes;
-					try { uploadClip(from,name,title,file,include,hasMicrophone,thumbnail); }
+					try { uploadClip(from,name,title,file,includeScreen,hasMicrophone,thumbnail); }
 					catch(IOException e){ throw new CompletionException(e); }
 				},on);
 			} catch(IOException e){
@@ -1054,7 +1019,6 @@ public class EmbertidePlugin extends Plugin {
 		if(!EmbertideConfig.GROUP.equals(event.getGroup())) return;
 		String key=event.getKey();
 		boolean on="true".equals(event.getNewValue());
-		if("recordMicrophone".equals(key)) stopMicrophone();
 		if("clipPlugins".equals(key) || "clipPluginResults".equals(key)) clipResults.clear();
 		if("clipPluginFiles".equals(key)) clipResults.revokeFiles();
 		if("clipPvpKills".equals(key)) clientThread.invoke(pvpKills::reset);
@@ -1062,7 +1026,6 @@ public class EmbertidePlugin extends Plugin {
 			clientThread.invoke(() -> {
 				if(new ClipTriggers.Wanted(config).any()) return;
 				clips.stop();
-				if(capture == null && !microphoneCheck.active()) microphone.enable(false);
 			});
 		}
 		if("clipShareEvery".equals(key) && on) agreeToUploads();
@@ -1076,18 +1039,18 @@ public class EmbertidePlugin extends Plugin {
 		}
 	}
 
-	private void uploadClip(Filepath from, String name, String title, byte[] file, ClipShare.Parts include,
+	private void uploadClip(Filepath from, String name, String title, byte[] file, boolean includeScreen,
 		boolean hasMicrophone, byte[] thumbnail) throws IOException {
 		var share=share(from);
 		var local=savedFile(name);
 		double seconds=local == null ? 0 : local.seconds;
-		var link=share.upload(file, title, name, seconds, include, thumbnail,
+		var link=share.upload(file, title, name, seconds, includeScreen, thumbnail,
 			percent -> {
 				links.uploading(name,percent);
 				toast.hold("Uploading clip… " + percent + "%");
 			});
 		var kept=new Kept(name, title, seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey,
-			hasMicrophone, include.microphone);
+			hasMicrophone, false);
 		if(local != null && local.path != null) kept.subfolder=RecordingFolders.relative(from, local.path.getParent());
 		latestUpload = name;
 		if (enabled) links.preparing(kept); else links.ready(kept);
@@ -1349,44 +1312,6 @@ public class EmbertidePlugin extends Plugin {
 	void setManualBuffer(boolean on){ config.setClipManual(on); }
 
 	void setRecordGameSounds(boolean on){ config.setRecordGameSounds(on); }
-	void setRecordMicrophone(boolean on){ config.setRecordMicrophone(on); }
-	void setMicTiming(int ms){ config.setMicTiming(ms); }
-	Microphone microphone(){ return microphone; }
-	MicrophoneCheck microphoneCheck(){ return microphoneCheck; }
-	MicrophoneChoice microphoneChoice(){ return microphoneChoice; }
-
-	void selectMicrophone(String id){
-		var into=folder;
-		if(!enabled || into == null) return;
-		cancelMicTest();
-		microphoneChoice.select(microphone,id);
-		executor.execute(() -> microphoneChoice.save(into,microphone));
-	}
-
-	void testMicrophone(){
-		var request=new Object();
-		synchronized (microphoneCheck){ pendingCheck=request; }
-		clientThread.invoke(() -> {
-			synchronized (microphoneCheck){
-				if(pendingCheck != request) return;
-				pendingCheck=null;
-				if(!enabled || folder == null || microphoneChoice.blocked()) return;
-				microphoneCheck.start(microphone);
-			}
-		});
-	}
-
-	void cancelMicTest(){
-		synchronized (microphoneCheck){
-			pendingCheck=null;
-			microphoneCheck.cancel();
-		}
-	}
-
-	private void stopMicrophone(){
-		cancelMicTest();
-		microphone.enable(false);
-	}
 
 	void clipThat(){
 		clientThread.invoke(() -> {
@@ -1398,16 +1323,13 @@ public class EmbertidePlugin extends Plugin {
 	}
 
 	private String lightLabel(){
-		if(microphoneCheck.active()) return "MIC TEST";
 		long at=clippedAt;
-		String label=at>=0 && nanos.getAsLong()-at < CLIPPED_SHOWN_NANOS ? "CLIPPED" : "REC";
-		if(!microphone.listening()) return label;
-		return capture == null || !config.recordingLight() ? "MIC" : label + " + MIC";
+		return at>=0 && nanos.getAsLong()-at < CLIPPED_SHOWN_NANOS ? "CLIPPED" : "REC";
 	}
 
 	private boolean lightShown(){
 		var current=capture;
-		return microphone.listening() || (config.recordingLight() && current != null && current.recording());
+		return config.recordingLight() && current != null && current.recording();
 	}
 
 	void chooseRecordOnLogin(boolean onLogin){
@@ -1548,9 +1470,7 @@ public class EmbertidePlugin extends Plugin {
 
 	private CompletableFuture<Void> endCapture(String reason, boolean openStudio){
 		var current=capture;
-		drainMicrophone();
 		capture=null;
-		if(!clips.ready() && !microphoneCheck.active()) microphone.enable(false);
 		if(current == null) return save;
 		pendingSave=current;
 		handingOff=true;
@@ -1564,7 +1484,7 @@ public class EmbertidePlugin extends Plugin {
 			if(throwable == null){
 				if(current.recorder().state() == Recorder.State.COMPLETE){
 					var part=new SavedFile(fileName(current.recorder(), "recording " + current.part()),
-						current.seconds(), null, current.hasMicrophone());
+						current.seconds(), null);
 					if(current.recorder() instanceof MccrFileRecorder) part.at(((MccrFileRecorder) current.recorder()).path());
 					saved.add(part);
 				}

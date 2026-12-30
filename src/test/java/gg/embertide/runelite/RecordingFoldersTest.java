@@ -6,7 +6,6 @@ import gg.embertide.runelite.EmbertidePlugin.SavedFile;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.attribute.FileTime;
@@ -48,22 +47,21 @@ public class RecordingFoldersTest
 	}
 
 	@Test
-	public void retryVoiceSwitchAfterTruncatedRead() throws Exception
+	public void retryAfterTruncatedPartialRead() throws Exception
 	{
-		retryVoiceSwitch(true);
+		retryPartial(true);
 	}
 
 	@Test
-	public void retryVoiceSwitchEvenIfReplacementCleanupFails() throws Exception
+	public void retryEvenIfReplacementCleanupFails() throws Exception
 	{
-		retryVoiceSwitch(false);
+		retryPartial(false);
 	}
 
-	private void retryVoiceSwitch(boolean truncated) throws Exception
+	private void retryPartial(boolean truncated) throws Exception
 	{
 		Filepath folder = mock(Filepath.class), old = mock(Filepath.class), failed = mock(Filepath.class);
 		ByteArrayOutputStream original = new ByteArrayOutputStream();
-		when(old.getFileName()).thenReturn("osrs-test.e4d.partial");
 		when(old.openOutputStream(any(), any())).thenReturn(original);
 		when(old.openInputStream()).thenAnswer(call -> {
 			if (truncated) return new ByteArrayInputStream(new byte[0]);
@@ -71,15 +69,16 @@ public class RecordingFoldersTest
 		}).thenAnswer(call -> new ByteArrayInputStream(original.toByteArray()));
 		when(failed.openOutputStream(any(), any())).thenReturn(new ByteArrayOutputStream());
 		if (!truncated) doThrow(new IOException("busy")).when(failed).deleteIfExists();
+		var attempts = new java.util.ArrayDeque<>(List.of(old, failed));
 		when(folder.joinSegment(any(String.class))).thenAnswer(call -> {
 			String name = call.getArgument(0);
-			if (name.endsWith(".partial") && name.startsWith("osrs-")) return old;
-			if (name.equals("mic-osrs-test.e4d.partial")) return failed;
+			if (name.endsWith(".partial") && !attempts.isEmpty()) return attempts.remove();
 			return root.joinSegment(name);
 		});
 		MccrFileRecorder writer = new MccrFileRecorder(gson, folder, () -> "osrs-test", Runnable::run);
-		writer.open(gson.fromJson("{'type':'mccr.header'}", JsonObject.class)).join();
-		assertTrue(writer.enqueue(gson.fromJson("{'type':'osrs.microphone'}", JsonObject.class), false));
+		JsonObject header = gson.fromJson("{'type':'mccr.header','osrs':{}}", JsonObject.class);
+		writer.open(header).join();
+		writer.dropStream();
 		CompletionException failure = assertThrows(CompletionException.class, () -> writer.finish().join());
 		if (!truncated) assertEquals("read failed", failure.getCause().getMessage());
 		verify(old, never()).deleteIfExists();
@@ -87,55 +86,16 @@ public class RecordingFoldersTest
 		verify(old).deleteIfExists();
 		try (var in = new GZIPInputStream(writer.path().openInputStream()))
 		{
-			String rows = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-			assertEquals("{\"type\":\"mccr.header\"}\n{\"type\":\"osrs.microphone\"}\n", rows);
+			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(gson, in);
+			assertEquals(header, reader.next());
+			assertNull(reader.next());
 		}
 	}
 
 	@Test
-	public void legacyReaderAlreadyWatchingCannotFollowVoice() throws Exception
+	public void legacyVoiceFileStillShowsItsRecordingTime()
 	{
-		MccrFileRecorder writer = new MccrFileRecorder(gson, root, () -> "osrs-20261227-1310", Runnable::run);
-		writer.open(gson.fromJson("{'type':'mccr.header'}", JsonObject.class)).join();
-		try (var files = root.walk(1);
-			InputStream old = files.filter(f -> f.getFileName().endsWith(".partial"))
-				.findFirst().orElseThrow().openInputStream())
-		{
-			JsonObject mic = gson.fromJson("{'type':'osrs.microphone','payload':{'pcm16le':'AQIDBA=='}}", JsonObject.class);
-			assertTrue(writer.enqueue(mic, false));
-			writer.finish().join();
-			assertFalse(ClipShare.contents(old, gson).microphone);
-			assertTrue(ClipShare.contents(writer.path().openInputStream(), gson).microphone);
-			assertEquals("From 13:10", EmbertidePanel.partName(writer.path().getFileName(), "part"));
-		}
-	}
-
-	@Test
-	public void onlyRecordingsWithMicPacketsLeaveTheLegacyWatch() throws Exception
-	{
-		JsonObject mic = new JsonObject();
-		mic.addProperty("type", RowTypes.MICROPHONE);
-		mic.add("payload", gson.fromJson("{\"pcm16le\":\"AQIDBA==\"}", JsonObject.class));
-		JsonObject sound = new JsonObject();
-		sound.addProperty("type", "osrs.sound");
-		for (boolean buffered : List.of(false, true))
-		{
-			for (boolean voice : List.of(false, true))
-			{
-				MccrFileRecorder writer = new MccrFileRecorder(gson, root, () -> "osrs-20261227-1200", Runnable::run);
-				ClipBuffer clip = new ClipBuffer(null, gson, Runnable::run);
-				Recorder target = buffered ? clip : writer;
-				target.open(new JsonObject()).join();
-				assertTrue(target.enqueue(sound, false));
-				if (voice) assertTrue(target.enqueue(mic, false));
-				if (buffered) assertTrue(clip.keep(writer, new JsonObject()));
-				target.finish().join();
-				String name = writer.path().getFileName();
-				assertTrue(name.startsWith(voice ? "mic-osrs-" : "osrs-"));
-				assertTrue(name.endsWith(".e4d"));
-				assertEquals(voice, ClipShare.contents(writer.path().openInputStream(), gson).microphone);
-			}
-		}
+		assertEquals("From 13:10", EmbertidePanel.partName("mic-osrs-20261227-1310-test.e4d", "part"));
 	}
 
 	@Test

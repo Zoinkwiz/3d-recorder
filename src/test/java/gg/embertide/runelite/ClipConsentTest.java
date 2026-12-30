@@ -107,7 +107,7 @@ public class ClipConsentTest
 		plugin.shareClip(FILE, TITLE);
 		inspect(RowTypes.POSITION);
 		assertEquals(ClipLinks.Screen.OMIT, plugin.linkState(FILE).screen);
-		plugin.answerLink(FILE, TITLE, null, false, false);
+		plugin.answerLink(FILE, TITLE, null, false);
 		assertEquals(ClipLinks.Kind.NONE, plugin.linkState(FILE).kind);
 		verify(config, never()).setClipShareAgreed(anyBoolean());
 		verifyNoInteractions(network);
@@ -123,8 +123,8 @@ public class ClipConsentTest
 		inspect("osrs.click");
 		assertEquals(ClipLinks.Screen.ASK, plugin.linkState(FILE).screen);
 		verifyNoInteractions(network);
-		plugin.answerLink(FILE, TITLE, false, true, false);
-		plugin.answerLink(FILE, TITLE, true, true, false);
+		plugin.answerLink(FILE, TITLE, false, true);
+		plugin.answerLink(FILE, TITLE, true, true);
 		verify(config).setClipShareAgreed(true);
 		verify(config).setClipShareAsk(false);
 		verify(config).setClipShareScreen(false);
@@ -177,7 +177,7 @@ public class ClipConsentTest
 	}
 
 	@Test
-	public void manualUploadAlwaysOffersVoiceForThisClipEvenAfterPriorConsent() throws IOException
+	public void manualUploadExplainsLegacyVoiceExclusionEvenAfterPriorConsent() throws IOException
 	{
 		when(config.clipShareAgreed()).thenReturn(true);
 		plugin.shareClip(FILE, TITLE);

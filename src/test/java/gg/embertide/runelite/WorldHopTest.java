@@ -7,7 +7,6 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.matches;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
@@ -15,7 +14,6 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,13 +27,11 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -43,7 +39,6 @@ import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
-import javax.sound.sampled.TargetDataLine;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -263,28 +258,17 @@ public class WorldHopTest
 		state(GameState.LOGIN_SCREEN);
 		Widget screen = mock(Widget.class);
 		when(client.getWidget(InterfaceID.WelcomeScreen.UNIVERSE)).thenReturn(screen);
-		TargetDataLine input = mock(TargetDataLine.class);
-		when(input.isOpen()).thenReturn(true);
-		Microphone microphone = new Microphone(plugin.nanos, () -> input);
-		set("microphone", microphone);
-		when(config.recordMicrophone()).thenReturn(true);
-		try
-		{
-			state(GameState.LOGGED_IN);
-			tick(1);
-			tick(45);
-			plugin.onClientTick(new ClientTick());
-			assertFalse(plugin.panelState().canClip);
-			assertEquals(Microphone.Status.OFF, microphone.status());
-			when(screen.isHidden()).thenReturn(true);
-			tick(46);
-			plugin.onClientTick(new ClientTick());
-			verify(input, timeout(2000).atLeastOnce()).available();
-			tick(52);
-			assertTrue(plugin.panelState().canClip);
-			assertEquals(6, plugin.panelState().clipHistory);
-		}
-		finally { microphone.enable(false); }
+		state(GameState.LOGGED_IN);
+		tick(1);
+		tick(45);
+		plugin.onClientTick(new ClientTick());
+		assertFalse(plugin.panelState().canClip);
+		when(screen.isHidden()).thenReturn(true);
+		tick(46);
+		plugin.onClientTick(new ClientTick());
+		tick(52);
+		assertTrue(plugin.panelState().canClip);
+		assertEquals(6, plugin.panelState().clipHistory);
 	}
 
 	private SceneTilePaint paintedTile()
@@ -459,34 +443,22 @@ public class WorldHopTest
 	}
 
 	@Test
-	public void stoppingManualBufferClosesTheMicrophoneAndFinishesOnlyAnActiveClip() throws Exception
+	public void stoppingManualBufferFinishesOnlyAnActiveClip() throws Exception
 	{
 		when(config.clipDeaths()).thenReturn(false);
 		when(config.clipManual()).thenReturn(true);
-		when(config.recordMicrophone()).thenReturn(true);
-		TargetDataLine input = mock(TargetDataLine.class);
-		when(input.isOpen()).thenReturn(true);
-		Microphone mic = new Microphone(plugin.nanos, () -> input);
-		set("microphone", mic);
-		try
-		{
-			tick(1);
-			plugin.onClientTick(new ClientTick());
-			verify(input, timeout(2000).atLeastOnce()).available();
-			assertTrue(plugin.panelState().text.contains("Microphone on for clips"));
-			plugin.clipThat();
-			tick(2);
-			disableManualBuffer();
-			verify(input, timeout(2000)).close();
-			assertFalse(plugin.panelState().canClip);
-			assertEquals(1, plugin.panelState().clips.size());
-			assertFalse(plugin.panelState().clips.get(0).hasMicrophone);
-			plugin.clipThat();
-			tick(3);
-			tick(10);
-			assertEquals(1, plugin.panelState().clips.size());
-		}
-		finally { mic.enable(false); }
+		tick(1);
+		plugin.onClientTick(new ClientTick());
+		plugin.clipThat();
+		tick(2);
+		disableManualBuffer();
+		assertFalse(plugin.panelState().canClip);
+		assertEquals(1, plugin.panelState().clips.size());
+		assertFalse(plugin.panelState().clips.get(0).hasMicrophone);
+		plugin.clipThat();
+		tick(3);
+		tick(10);
+		assertEquals(1, plugin.panelState().clips.size());
 	}
 
 	@Test
@@ -824,7 +796,7 @@ public class WorldHopTest
 			assertEquals(1, uploaded.size());
 			try (java.io.InputStream in = first.path.openInputStream())
 			{
-				assertArrayEquals(ClipShare.forUpload(in.readAllBytes(), gson, new ClipShare.Parts(false, false), null), uploaded.get(0));
+				assertArrayEquals(ClipShare.forUpload(in.readAllBytes(), gson, false, null), uploaded.get(0));
 			}
 			assertTrue(root.joinSegment(ClipLinks.FILE).isFile());
 			assertFalse(destination.joinSegment(ClipLinks.FILE).exists());
@@ -871,13 +843,12 @@ public class WorldHopTest
 			assertTrue("upload did not resume", next != null);
 			next.run();
 		}
-		var parts = new ClipShare.Parts(false, false);
-		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, parts, new byte[0]), uploaded.get(0));
-		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, parts, null), uploaded.get(1));
+		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, false, new byte[0]), uploaded.get(0));
+		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, false, null), uploaded.get(1));
 	}
 
 	@Test
-	public void microphoneApprovalDoesNotCarryOverToTheNextAutomaticUpload() throws Exception
+	public void manualAndAutomaticUploadsBothExcludeLegacyVoice() throws Exception
 	{
 		try (GZIPOutputStream clip = new GZIPOutputStream(file))
 		{
@@ -899,15 +870,15 @@ public class WorldHopTest
 		plugin.shareClip("first.e4d", "First");
 		assertTrue(plugin.linkState("first.e4d").hasMicrophone);
 		assertTrue(uploaded.isEmpty());
-		plugin.answerLink("first.e4d", "First", true, true, true);
+		plugin.answerLink("first.e4d", "First", true, true);
 		plugin.shareClip("second.e4d", "Second", true);
 		assertTrue(plugin.linkState("first.e4d").hasMicrophone);
-		assertTrue(plugin.linkState("first.e4d").voiceIncluded);
+		assertFalse(plugin.linkState("first.e4d").voiceIncluded);
 		assertTrue(plugin.linkState("second.e4d").hasMicrophone);
 		assertFalse(plugin.linkState("second.e4d").voiceIncluded);
 		assertEquals(2, uploaded.size());
-		assertArrayEquals(file.toByteArray(), uploaded.get(0));
-		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, new ClipShare.Parts(true, false), null), uploaded.get(1));
+		assertArrayEquals(uploaded.get(1), uploaded.get(0));
+		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, true, null), uploaded.get(1));
 	}
 
 	@Test
@@ -929,7 +900,7 @@ public class WorldHopTest
 		assertEquals("saved", replies.get(0).get("status"));
 		assertTrue(uploadSteps.isEmpty());
 		assertEquals(ClipLinks.Kind.ASKING, plugin.linkState("clip.e4d").kind);
-		plugin.answerLink("clip.e4d", "Plugin clip", false, false, false);
+		plugin.answerLink("clip.e4d", "Plugin clip", false, false);
 		assertEquals(ClipLinks.Kind.READY, plugin.linkState("clip.e4d").kind);
 		assertEquals("uploaded", replies.get(1).get("status"));
 		assertEquals("pb", replies.get(1).get("requestId"));
@@ -963,7 +934,7 @@ public class WorldHopTest
 				event.setNewValue("false");
 				plugin.onConfigChanged(event);
 			}
-			plugin.answerLink("clip.e4d", "Plugin clip", null, false, false);
+			plugin.answerLink("clip.e4d", "Plugin clip", null, false);
 		}
 		assertEquals(List.of("saved", "uploadCancelled", "saved"),
 			replies.stream().map(reply -> reply.get("status")).collect(Collectors.toList()));
@@ -1138,7 +1109,7 @@ public class WorldHopTest
 		plugin.shareLastClip();
 		assertEquals(ClipLinks.Kind.ASKING, plugin.linkState(clip.name).kind);
 		assertEquals(List.of(clip), plugin.panelState().clips);
-		plugin.answerLink(clip.name, clip.title, null, false, false);
+		plugin.answerLink(clip.name, clip.title, null, false);
 		assertEquals(ClipLinks.Kind.NONE, plugin.linkState(clip.name).kind);
 	}
 
@@ -1369,117 +1340,23 @@ public class WorldHopTest
 	}
 
 	@Test
-	public void aMicCheckNeverReachesTheRollingBufferOrFullRecording() throws Exception
+	public void newRecordingsAndClipsContainNoMicrophoneRows() throws Exception
 	{
 		ByteArrayOutputStream recording = new ByteArrayOutputStream();
 		when(folder.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)).thenReturn(recording, file);
-		TargetDataLine input = mock(TargetDataLine.class);
-		CountDownLatch captured = new CountDownLatch(1);
-		when(input.isOpen()).thenReturn(true);
-		when(input.available()).thenReturn(Microphone.BYTES).thenAnswer(call -> {
-			captured.countDown();
-			return 0;
-		});
-		when(input.read(any(byte[].class), eq(0), eq(Microphone.BYTES))).thenReturn(Microphone.BYTES);
-		Microphone mic = new Microphone(plugin.nanos, () -> input);
-		set("microphone", mic);
-		try
-		{
-			plugin.startRecording();
-			tick(1);
-			tick(2);
-			plugin.testMicrophone();
-			assertTrue(captured.await(2, TimeUnit.SECONDS));
-			plugin.onClientTick(new ClientTick());
-			tick(3);
-			plugin.clipThat();
-			plugin.stopRecording();
-			assertTrue(mic.listening());
-			assertTrue(plugin.microphoneCheck().active());
-			plugin.cancelMicTest();
-			verify(input, timeout(2000)).close();
-			tick(4);
-			tick(8);
-			assertTrue(payloads(rows(recording), RowTypes.MICROPHONE).isEmpty());
-			assertTrue(payloads(rows(), RowTypes.MICROPHONE).isEmpty());
-			assertFalse(plugin.panelState().saved.get(0).hasMicrophone);
-			assertFalse(plugin.panelState().clips.get(0).hasMicrophone);
-			assertFalse(plugin.panelState().microphoneEnabled);
-		}
-		finally { plugin.cancelMicTest(); }
-	}
-
-	@org.junit.Rule public final org.junit.rules.TemporaryFolder audioFolder = new org.junit.rules.TemporaryFolder();
-
-	private void readVoiceFile(EmbertidePlugin.SavedFile saved, ByteArrayOutputStream target) throws IOException
-	{
-		assertTrue(saved.name.startsWith("mic-osrs-"));
-		try (var input = saved.path.openInputStream())
-		{
-			input.transferTo(target);
-		}
-	}
-
-	@Test
-	public void oneInputKeepsDistinctTimesInLocalClipAndFullRecording() throws Exception
-	{
-		set("folder", Filepath.Unchecked.getRooted(audioFolder.getRoot().toPath()));
-		ByteArrayOutputStream recording = new ByteArrayOutputStream();
-		TargetDataLine input = mock(TargetDataLine.class);
-		CountDownLatch captured = new CountDownLatch(1);
-		when(input.isOpen()).thenReturn(true);
-		when(input.available()).thenReturn(Microphone.BYTES).thenAnswer(call -> {
-			captured.countDown();
-			return 0;
-		});
-		when(input.read(any(byte[].class), eq(0), eq(Microphone.BYTES))).thenAnswer(call -> {
-			call.getArgument(0, byte[].class)[0] = 42;
-			return Microphone.BYTES;
-		});
-		Microphone mic = new Microphone(plugin.nanos, () -> input);
-		set("microphone", mic);
-		try
-		{
-			plugin.startRecording();
-			tick(1);
-			tick(2);
-			when(config.recordMicrophone()).thenReturn(true);
-			when(config.recordGameSounds()).thenReturn(true);
-			plugin.onClientTick(new ClientTick());
-			assertTrue(captured.await(2, TimeUnit.SECONDS));
-			SoundEffectPlayed sound = new SoundEffectPlayed(player);
-			sound.setSoundId(10);
-			plugin.onSoundEffectPlayed(sound);
-			tick(3);
-			plugin.clipThat();
-			plugin.stopRecording();
-			assertTrue(plugin.panelState().text.contains("Microphone on for clips"));
-			when(config.recordMicrophone()).thenReturn(false);
-			plugin.onClientTick(new ClientTick());
-			verify(input, timeout(2000)).close();
-			tick(4);
-			tick(8);
-			readVoiceFile(plugin.panelState().saved.get(0), recording);
-			readVoiceFile(plugin.panelState().clips.get(0), file);
-			List<JsonObject> sessionAudio = payloads(rows(recording), RowTypes.MICROPHONE);
-			List<JsonObject> clipAudio = payloads(rows(), RowTypes.MICROPHONE);
-			assertEquals(1, sessionAudio.size());
-			assertEquals(1, clipAudio.size());
-			assertTrue(plugin.panelState().saved.get(0).hasMicrophone);
-			assertTrue(plugin.panelState().clips.get(0).hasMicrophone);
-			for (List<JsonObject> recordingRows : List.of(rows(recording), rows()))
-			{
-				JsonObject effect = recordingRows.stream().filter(row -> row.get("type").getAsString().equals("osrs.sound"))
-					.findFirst().orElseThrow();
-				double start = payloads(recordingRows, RowTypes.MICROPHONE).get(0).get("start_s").getAsDouble();
-				assertEquals(start + .1, effect.get("elapsed_s").getAsDouble(), .00001);
-			}
-			assertEquals(.9, sessionAudio.get(0).get("start_s").getAsDouble(), .00001);
-			assertEquals(1.9, clipAudio.get(0).get("start_s").getAsDouble(), .00001);
-			assertEquals(sessionAudio.get(0).get("pcm16le"), clipAudio.get(0).get("pcm16le"));
-			assertEquals(42, Base64.getDecoder().decode(clipAudio.get(0).get("pcm16le").getAsString())[0]);
-		}
-		finally { mic.enable(false); }
+		plugin.startRecording();
+		tick(1);
+		tick(2);
+		plugin.onClientTick(new ClientTick());
+		tick(3);
+		plugin.clipThat();
+		plugin.stopRecording();
+		tick(4);
+		tick(8);
+		assertTrue(payloads(rows(recording), RowTypes.MICROPHONE).isEmpty());
+		assertTrue(payloads(rows(), RowTypes.MICROPHONE).isEmpty());
+		assertFalse(plugin.panelState().saved.get(0).hasMicrophone);
+		assertFalse(plugin.panelState().clips.get(0).hasMicrophone);
 	}
 
 	@Test
@@ -1816,34 +1693,6 @@ public class WorldHopTest
 		assertEquals(0, count(saved, InterfaceRows.CHATBOX));
 		assertEquals(1, count(saved, "osrs.click"));
 		return saved;
-	}
-
-	@Test
-	public void rollingAudioIsCutAtTheClipStartButNotAtTheNextCheckpoint() throws Exception
-	{
-		set("folder", Filepath.Unchecked.getRooted(audioFolder.getRoot().toPath()));
-		when(config.clipBefore()).thenReturn(60);
-		when(config.recordMicrophone()).thenReturn(true);
-		Field field = EmbertidePlugin.class.getDeclaredField("clips");
-		field.setAccessible(true);
-		ClipBuffers buffers = (ClipBuffers) field.get(plugin);
-		tick(1);
-		tick(10);
-		byte[] pcm = new byte[Microphone.BYTES];
-		buffers.each(c -> c.microphone(new Microphone.Block(9_950_000_000L, pcm)));
-		tick(61);
-		buffers.each(c -> c.microphone(new Microphone.Block(60_950_000_000L, pcm)));
-		tick(70);
-		plugin.clipThat();
-		tick(75);
-		readVoiceFile(plugin.panelState().clips.get(0), file);
-		checkWindow(file, 60, 65);
-		List<JsonObject> audio = payloads(rows(), RowTypes.MICROPHONE);
-		assertEquals(2, audio.size());
-		assertEquals(0, audio.get(0).get("start_s").getAsDouble(), 0.001);
-		assertEquals(pcm.length / 2, Base64.getDecoder().decode(audio.get(0).get("pcm16le").getAsString()).length);
-		assertEquals(50.95, audio.get(1).get("start_s").getAsDouble(), 0.001);
-		assertEquals(pcm.length, Base64.getDecoder().decode(audio.get(1).get("pcm16le").getAsString()).length);
 	}
 
 	@Test

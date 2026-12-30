@@ -142,23 +142,13 @@ public final class MccrFileRecorder implements Recorder {
 
 	private void writePending() throws IOException {
 		List<PackedRows.Chunk> chunks;
-		boolean protect;
 		synchronized (this){
-			// Snapshot the rows and their mic flag together, including an adopted clip.
 			chunks=new ArrayList<>(pending);
-			protect=encoder.hasMicrophone() && !name.startsWith("mic-");
-			if(protect){
-				sealed=directory.joinSegment("mic-" + name+EXTENSION);
-				name="mic-" + name;
-			}
 		}
-		// A rename would let an open legacy reader follow the first mic packet.
-		Filepath promoted=protect && partial != null ? directory.joinSegment("mic-" + partial.getFileName()) : null;
-		if(protect) closeStream();
 		if(out == null){
 			Filepath broken=partial;
 			int kept=written;
-			openPartial(promoted);
+			openPartial();
 			if(broken != null){
 				try {
 					copyRows(broken);
@@ -185,9 +175,9 @@ public final class MccrFileRecorder implements Recorder {
 		}
 	}
 
-	private void openPartial(Filepath promoted) throws IOException {
+	private void openPartial() throws IOException {
 		directory.createDirectories();
-		Filepath fresh=promoted != null ? promoted : directory.joinSegment(name + "-" + UUID.randomUUID()+EXTENSION + ".partial");
+		Filepath fresh=directory.joinSegment(name + "-" + UUID.randomUUID()+EXTENSION + ".partial");
 		out=new GZIPOutputStream(new BufferedOutputStream(
 			fresh.openOutputStream(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE), 64*1024), 64*1024, true);
 		partial=fresh;
@@ -226,9 +216,6 @@ public final class MccrFileRecorder implements Recorder {
 				if(written < want) line.write(buffer,from,read-from);
 			}
 		} catch(EOFException | ZipException cutOff){
-		}
-		if(written != want && name.startsWith("mic-")){
-			throw new EOFException("Could not recover all recorded rows before the microphone track.");
 		}
 		out.flush();
 		broken.deleteIfExists();

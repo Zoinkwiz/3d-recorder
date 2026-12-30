@@ -72,31 +72,6 @@ public interface EmbertideConfig extends Config {
 	@ConfigItem(keyName="recordGameSounds", name="", description="")
 	void setRecordGameSounds(boolean enabled);
 
-	String MIC_WARNING="Your voice is saved locally. This plugin only uploads it if you tick\n"
-		+ "Include microphone audio when sharing a clip.\n"
-		+ "Anyone with the original file can hear it. Ask before recording others.\n\n"
-		+ "The clip buffer keeps listening between clips, even after you stop\n"
-		+ "a full recording. Turn off Record microphone to stop listening.";
-
-	@ConfigItem(keyName="recordMicrophone", name="Record microphone", position=7,
-		description="Record your chosen mic in sessions and<br>clips. With Always clip on, it listens<br>"
-			+ "between clips. Watch for the MIC light.<br>Select or test a mic on the Record tab.<br>"
-			+ "Uploads exclude your mic by default.",
-		warning=MIC_WARNING)
-	default boolean recordMicrophone(){ return false; }
-
-	@ConfigItem(keyName="recordMicrophone", name="", description="")
-	void setRecordMicrophone(boolean enabled);
-
-	@ConfigItem(keyName="micTiming", name="Microphone timing (ms)", position=7,
-		description="Shift voice in new recordings and clip<br>buffers. Negative moves it earlier,<br>"
-			+ "positive later. Use 0 for no shift.")
-	@Range(min=-1000, max=1000)
-	default int micTiming(){ return 0; }
-
-	@ConfigItem(keyName="micTiming", name="", description="")
-	void setMicTiming(int milliseconds);
-
 	@ConfigItem(keyName="recordOnLogin", name="Record when you log in",
 		description="Start recording at each login. When off,<br>use Start recording in the side panel.",
 		position=8)
@@ -163,8 +138,7 @@ public interface EmbertideConfig extends Config {
 	default boolean openStudioOnLogout(){ return false; }
 
 	@ConfigItem(keyName="recordingLight", name="Show a recording light",
-		description="Show a red REC light during recordings.<br>Hold Alt to drag it. The MIC light stays<br>"
-			+ "visible while the microphone is active.",
+		description="Show a red REC light during recordings.<br>Hold Alt to drag it.",
 		position=10)
 	default boolean recordingLight(){ return true; }
 
@@ -183,7 +157,7 @@ public interface EmbertideConfig extends Config {
 	default boolean clipDeaths(){ return true; }
 
 	@ConfigItem(keyName="clipManual", name="Manual clip buffer", position=0, section=CLIPS,
-		description="Keep Save clip and its hotkey ready.<br>Includes your mic if recording it.")
+		description="Keep Save clip and its hotkey ready.")
 	default boolean clipManual(){ return true; }
 
 	@ConfigItem(keyName="clipManual", name="", description="")
@@ -231,9 +205,9 @@ public interface EmbertideConfig extends Config {
 	default boolean clipPluginResults(){ return false; }
 
 	@ConfigItem(keyName="clipPluginFiles", name="Let plugins read original clips", position=7, section=CLIPS,
-		description="Let all plugins copy requested files<br>for 60 seconds, including recorded audio.",
+		description="Let all plugins copy requested files<br>for 60 seconds.",
 		warning="Any plugin can request a file. Every plugin can copy and share the entire original, including\n"
-			+ "mic audio, interface, clicks and chat excluded from uploads. Trust all installed plugins first.")
+			+ "interface, clicks and chat excluded from uploads. Trust all installed plugins first.")
 	default boolean clipPluginFiles(){ return false; }
 
 	@ConfigItem(keyName="clipChatMessage", name="Tell me in chat",
@@ -252,7 +226,7 @@ public interface EmbertideConfig extends Config {
 	default boolean clipShareEvery(){ return false; }
 
 	@ConfigItem(keyName="clipShareAlwaysAsk", name="Always ask before uploading", position=12, section=CLIPS,
-		description="Confirm uploads and mic sharing.")
+		description="Confirm each clip upload.")
 	default boolean clipShareAlwaysAsk(){ return false; }
 
 	@ConfigItem(keyName="clipShareAsk", name="Ask about my interface", position=13, section=CLIPS,

@@ -17,35 +17,27 @@ final class WatchPanel extends JPanel {
 	private final JTextArea status=text("");
 	private View view;
 	private final JButton window, restart, play, back, next, death, reset;
-	private final JCheckBox hits, gameInterface, clicks, creator, loop, mute, effects;
+	private final JCheckBox hits, gameInterface, clicks, creator, loop, effects;
 	private final JComponent[] controls;
 	private final JLabel damage=new JLabel();
 	private final JLabel restore=new JLabel(help("reopen"));
 	private final JSlider seek=new JSlider(0,10000,0);
 	private static final double[] RATES={.25, .5, 1, 2, 4};
 	private final JComboBox<String> speed=new JComboBox<>(new String[]{"0.25×", "0.5×", "1×", "2×", "4×"});
-	private final JSlider game=new JSlider(0,100), voice=new JSlider(0,100);
-	private final JSlider delay=new JSlider(-PlaybackMix.MAX_DELAY_MS, PlaybackMix.MAX_DELAY_MS);
+	private final JSlider game=new JSlider(0,100);
 	private final JPanel gameRow=level("Game", game, "Game effect volume",
 		help("game"));
-	private final JPanel voiceRow=level("Voice", voice, "Recorded voice volume",
-		help("voiceLevel"));
-	private final JPanel delayRow=level("Sync", delay, "Voice sync in milliseconds",
-		help("sync"));
 	private final JLabel time=new JLabel("0:00 / 0:00");
 	private boolean updating;
 	private double duration;
 
-	WatchPanel(Viewer viewer, PlaybackMix mix){
+	WatchPanel(Viewer viewer, int effectsVolume){
 		play=button("Play", () -> viewer.toggle());
 		restart=button("Restart", () -> viewer.seek(0));
 		back=button("-1 tick", () -> viewer.step(false));
 		next=button("+1 tick", () -> viewer.step(true));
 		death=button("Review death", () -> viewer.reviewDeath());
-		reset=button("Reset audio", () -> {
-			setLevels(PlaybackMix.DEFAULT);
-			viewer.mix(PlaybackMix.DEFAULT);
-		});
+		reset=button("Reset audio", () -> game.setValue(100));
 		window=button("", () -> {
 			if(view == View.CLOSED) viewer.showWindow();
 			else viewer.clear();
@@ -58,7 +50,6 @@ final class WatchPanel extends JPanel {
 		loop=option("Loop", viewer::loop);
 		loop.setSelected(true);
 		controls=new JComponent[]{window, restart, seek, speed, loop};
-		mute=option("Mute recorded voice", viewer::mute);
 		effects=option("Play game effects", viewer::playEffects);
 
 		setOpaque(false);
@@ -84,11 +75,10 @@ final class WatchPanel extends JPanel {
 		fullWidth(death);
 		tip(back,"back");
 		tip(next,"next");
-		mute.setVisible(false);
 		effects.setVisible(false);
 		tip(effects,"effects");
 		tip(reset,"reset");
-		setLevels(mix);
+		game.setValue(effectsVolume);
 		JTextArea hint=text(help("camera"));
 		hint.setVisible(false);
 		var camera=button("Camera controls", () -> hint.setVisible(!hint.isVisible()));
@@ -105,7 +95,7 @@ final class WatchPanel extends JPanel {
 		tools.add(window,CENTER);
 		for(var c : new JComponent[]{file, seek, time, pair(play,restart), pair(back,next), pair(speed,loop),
 			death, hits, damage, gameInterface, clicks, creator, restore,
-			effects, gameRow, mute, voiceRow, delayRow, reset, tools, hint}){
+			effects, gameRow, reset, tools, hint}){
 			c.setAlignmentX(LEFT_ALIGNMENT);
 			if(c instanceof JPanel) player.add(Box.createVerticalStrut(5));
 			player.add(c);
@@ -125,11 +115,7 @@ final class WatchPanel extends JPanel {
 			if(!updating && !seek.getValueIsAdjusting()) viewer.seek(duration*seek.getValue()/10000.0);
 		});
 		speed.addActionListener(e -> { if(!updating) viewer.speed(RATES[speed.getSelectedIndex()]); });
-		for(var slider : new JSlider[]{game, voice, delay}){
-			slider.addChangeListener(e -> {
-				if(!updating) viewer.mix(new PlaybackMix(game.getValue(), voice.getValue(), delay.getValue()));
-			});
-		}
+		game.addChangeListener(e -> viewer.effectsVolume(game.getValue()));
 	}
 
 	private static void fullWidth(JComponent c){
@@ -147,28 +133,16 @@ final class WatchPanel extends JPanel {
 		return option;
 	}
 
-	private void setLevels(PlaybackMix mix){
-		updating=true;
-		game.setValue(mix.effects);
-		voice.setValue(mix.voice);
-		delay.setValue(mix.delayMs);
-		updating=false;
-	}
-
-	void playback(double rate, boolean looping, boolean hasVoice, boolean muted, boolean hasEffects, boolean playEffects){
+	void playback(double rate, boolean looping, boolean hasEffects, boolean playEffects){
 		updating=true;
 		for(int i=0; i < RATES.length; i++){
 			if(rate == RATES[i] && speed.getSelectedIndex() != i) speed.setSelectedIndex(i);
 		}
 		loop.setSelected(looping);
-		mute.setVisible(hasVoice);
-		mute.setSelected(muted);
-		voiceRow.setVisible(hasVoice);
-		delayRow.setVisible(hasVoice);
 		effects.setVisible(hasEffects);
 		effects.setSelected(playEffects);
 		gameRow.setVisible(hasEffects);
-		reset.setVisible(hasVoice || hasEffects);
+		reset.setVisible(hasEffects);
 		updating=false;
 	}
 

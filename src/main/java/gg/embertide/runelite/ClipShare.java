@@ -42,13 +42,13 @@ final class ClipShare {
 		final boolean screen, microphone;
 	}
 
-	static byte[] forUpload(byte[] file, Gson gson, Parts include, byte[] thumbnail) throws IOException {
+	static byte[] forUpload(byte[] file, Gson gson, boolean includeScreen, byte[] thumbnail) throws IOException {
 		var out=new ByteArrayOutputStream(file.length);
 		try (var zip=new GZIPOutputStream(out)){
 			filter(gson, new ByteArrayInputStream(file), zip, line -> {
 				String type=rowType(line,gson);
-				return (!include.microphone && RowTypes.MICROPHONE.equals(type)) || (type.isEmpty() && line.contains("\"pcm16le\""))
-					|| (!include.screen && SCREEN_ROWS.contains(type));
+				return RowTypes.MICROPHONE.equals(type) || (type.isEmpty() && line.contains("\"pcm16le\""))
+					|| (!includeScreen && SCREEN_ROWS.contains(type));
 			});
 		}
 		byte[] gzip=out.toByteArray();
@@ -181,31 +181,30 @@ final class ClipShare {
 		Long expiresAt;
 
 		// Older servers may omit the flag. Reject a string masquerading as a boolean.
-		boolean confirmsVoice(boolean requested){
-			if(voiceIncluded == null) return !requested;
+		boolean excludesVoice(){
+			if(voiceIncluded == null) return true;
 			return voiceIncluded.isJsonPrimitive() && voiceIncluded.getAsJsonPrimitive().isBoolean()
-				&& voiceIncluded.getAsBoolean() == requested;
+				&& !voiceIncluded.getAsBoolean();
 		}
 	}
 
-	synchronized Link upload(byte[] file, String title, String fileName, double seconds, Parts include,
+	synchronized Link upload(byte[] file, String title, String fileName, double seconds, boolean includeScreen,
 		byte[] thumbnail, Progress progress) throws IOException {
 		if(file.length==0) throw new IOException("The clip is empty.");
 		if (thumbnail != null && thumbnail.length > ClipThumbnail.MAX_BYTES) thumbnail = null;
-		file=forUpload(file,gson,include,thumbnail);
+		file=forUpload(file,gson,includeScreen,thumbnail);
 		Card card=new Card(clip(title,200), clip(fileName,255),
 			Double.isFinite(seconds) && seconds>0 ? seconds : null);
 		for(int attempt=0; ; attempt++){
 			boolean paired=status().connected;
-			try { return upload(card, file, progress, paired, include, thumbnail != null); }
+			try { return upload(card, file, progress, paired, thumbnail != null); }
 			catch(ConnectionChanged e){
 				if(attempt!=0) throw e;
 			}
 		}
 	}
 
-	private Link upload(Card card, byte[] file, Progress progress, boolean paired,
-		Parts include, boolean previewEnabled) throws IOException {
+	private Link upload(Card card, byte[] file, Progress progress, boolean paired, boolean previewEnabled) throws IOException {
 		if(paired){
 			String id=clientId();
 			var target=Map.of("client_id",id,"card",card);
@@ -213,21 +212,17 @@ final class ClipShare {
 			ShareResponse shared;
 			long expires;
 			try {
-				var request=include.microphone ? Map.of("client_id",id,"card",card,"voice_included",true) : target;
-				shared=asDevice("/media/guest/shares", request, ShareResponse.class);
+				shared=asDevice("/media/guest/shares", target, ShareResponse.class);
 				if(!archive.recordingId.equals(shared.recordingId) || empty(shared.generation) || empty(shared.token) || !shared.token.matches(ReplayLink.TOKEN)){
 					throw failure("unmatched");
 				}
-				if(!shared.confirmsVoice(include.microphone)){
+				if(!shared.excludesVoice()){
 					throw failure("voiceRefused");
 				}
 				expires=expiry(shared.expiresAt);
 			} catch(IOException e){
 				try { asDevice("/media/guest/uploads/" + archive.uploadId + "/abort", new Empty(), Empty.class); }
 				catch(IOException cleanup){ e.addSuppressed(cleanup); }
-				if(include.microphone && e instanceof Refusal && "media_invalid_request".equals(((Refusal) e).code)){
-					throw new IOException(MESSAGES.getString("voiceUnavailable"), e);
-				}
 				throw e;
 			}
 			send(archive, file, percent -> progress.at(percent/2));

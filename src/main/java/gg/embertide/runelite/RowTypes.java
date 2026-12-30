@@ -16,7 +16,7 @@ public final class RowTypes {
 	public static final Set<String> REPLAY_SCREEN=Set.of(InterfaceRows.INVENTORY, InterfaceRows.EQUIPMENT,
 		InterfaceRows.LAYOUT, WidgetRows.TYPE, "osrs.click", "osrs.camera");
 	public static final Set<String> NOT_SHOWN_IN_GAME=Set.of(HEAD_ICONS, PRAYERS, "osrs.boss_hp", "osrs.vitals",
-		"osrs.spellbook", "osrs.chatbox");
+		"osrs.spellbook", "osrs.chatbox", MICROPHONE);
 
 	private RowTypes(){
 	}
