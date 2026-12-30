@@ -20,40 +20,40 @@ final class SceneSnapshot {
 		final JsonObject data;
 	}
 
-	private List<ObjectRow> previous, current = List.of();
+	private List<ObjectRow> previous, current=List.of();
 	private int cursor;
 
-	void begin(WorldView view, String dimension, int world, boolean fresh) {
-		if (scene != view.getScene() || baseX != view.getBaseX() || baseY != view.getBaseY()
-			|| this.world != world || !dimension.equals(this.dimension)) {
-			scene = view.getScene();
-			baseX = view.getBaseX();
-			baseY = view.getBaseY();
-			this.world = world;
-			this.dimension = dimension;
-			terrain = GroundRows.of(view, dimension);
-			current = List.of();
+	void begin(WorldView view, String dimension, int world, boolean fresh){
+		if(scene != view.getScene() || baseX != view.getBaseX() || baseY != view.getBaseY()
+			|| this.world != world || !dimension.equals(this.dimension)){
+			scene=view.getScene();
+			baseX=view.getBaseX();
+			baseY=view.getBaseY();
+			this.world=world;
+			this.dimension=dimension;
+			terrain=GroundRows.of(view,dimension);
+			current=List.of();
 		}
-		if (fresh) {
-			previous = current;
-			current = new ArrayList<>(previous.size());
-			cursor = 0;
+		if(fresh){
+			previous=current;
+			current=new ArrayList<>(previous.size());
+			cursor=0;
 		}
 	}
 
 	// Release objects that disappeared as soon as the new scan is complete.
-	List<JsonObject> finish() {
-		previous = null;
+	List<JsonObject> finish(){
+		previous=null;
 		return terrain;
 	}
 
 	// Match the scan order so a placement or removal only affects its own tile.
-	JsonObject object(long signature, int x, int y, int plane) {
-		long tile = SceneMapper.key(plane, x, y);
-		while (cursor < previous.size() && previous.get(cursor).tile < tile) cursor++;
-		ObjectRow row = cursor < previous.size() ? previous.get(cursor) : null;
-		if (row != null && row.tile == tile && row.signature == signature) cursor++;
-		else row = new ObjectRow(tile, signature, OsrsCapture.entry(signature, x, y, plane));
+	JsonObject object(long signature, int x, int y, int plane){
+		long tile=SceneMapper.key(plane,x,y);
+		while(cursor < previous.size() && previous.get(cursor).tile < tile) cursor++;
+		ObjectRow row=cursor < previous.size() ? previous.get(cursor) : null;
+		if(row != null && row.tile == tile && row.signature == signature) cursor++;
+		else row=new ObjectRow(tile, signature, OsrsCapture.entry(signature,x,y,plane));
 		current.add(row);
 		return row.data;
 	}

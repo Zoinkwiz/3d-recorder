@@ -7,108 +7,108 @@ final class Recording {
 	int revision;
 	double duration;
 	double clipAt=Double.NaN;
-	final ReplayReview review = new ReplayReview();
-	final ReplayScreen screen = new ReplayScreen();
+	final ReplayReview review=new ReplayReview();
+	final ReplayScreen screen=new ReplayScreen();
 	int rows;
-	final VoiceTrack voice = new VoiceTrack();
-	final ReplaySounds sounds = new ReplaySounds();
-	final List<Variant> sky = new ArrayList<>();
-	final List<Scene> scenes = new ArrayList<>();
-	final Map<String, List<Appearance>> appearances = new LinkedHashMap<>();
+	final VoiceTrack voice=new VoiceTrack();
+	final ReplaySounds sounds=new ReplaySounds();
+	final List<Variant> sky=new ArrayList<>();
+	final List<Scene> scenes=new ArrayList<>();
+	final Map<String, List<Appearance>> appearances=new LinkedHashMap<>();
 
-	int skyAt(double time) {
-		int i=floor(sky, time);
-		if (i<0) return ReplayRaster.BACKGROUND;
-		var key = sky.get(i);
+	int skyAt(double time){
+		int i=floor(sky,time);
+		if(i<0) return ReplayRaster.BACKGROUND;
+		var key=sky.get(i);
 
-		if (key.id==0 && i+1 < sky.size() && sky.get(i+1).id!=0) {
-			if (i==0 && key.t<.05 && sky.get(1).t<=.6) return sky.get(1).id;
-			if (i>0 && sky.get(i+1).t-key.t<=.2) return sky.get(i-1).id;
+		if(key.id==0 && i+1 < sky.size() && sky.get(i+1).id!=0){
+			if(i==0 && key.t<.05 && sky.get(1).t<=.6) return sky.get(1).id;
+			if(i>0 && sky.get(i+1).t-key.t<=.2) return sky.get(i-1).id;
 		}
 		return key.id;
 	}
 
-	Scene sceneAt(double time) {
-		return scenes.get(Math.max(0, floor(scenes, time)));
+	Scene sceneAt(double time){
+		return scenes.get(Math.max(0, floor(scenes,time)));
 	}
 
-	Appearance appearance(String id, double time) { return at(appearances.get(id), time); }
+	Appearance appearance(String id, double time){ return at(appearances.get(id), time); }
 
 	interface Timed { double time(); }
 
-	static <T extends Timed> int floor(List<T> list, double time) {
-		if (list == null) return -1;
+	static <T extends Timed> int floor(List<T> list, double time){
+		if(list == null) return -1;
 		int lo=0, hi=list.size();
-		while (lo < hi) {
-			int mid = (lo+hi) >>> 1;
-			if (list.get(mid).time() <= time) lo = mid+1;
-			else hi = mid;
+		while(lo < hi){
+			int mid=(lo+hi) >>> 1;
+			if(list.get(mid).time() <= time) lo=mid+1;
+			else hi=mid;
 		}
 		return lo-1;
 	}
 
-	static <T extends Timed> T at(List<T> list, double time) {
-		int i=floor(list, time); return i<0 ? null : list.get(i);
+	static <T extends Timed> T at(List<T> list, double time){
+		int i=floor(list,time); return i<0 ? null : list.get(i);
 	}
 
 	static final class Scene implements Timed {
-		public double time() { return start; }
+		public double time(){ return start; }
 
 		final double start;
 		final String dimension;
-		final Map<String, Actor> actors = new LinkedHashMap<>();
-		final Map<String, List<Variant>> prayers = new HashMap<>();
-		final Map<String, List<ReplayHit>> hits = new LinkedHashMap<>();
-		final ReplayWorldEffects effects = new ReplayWorldEffects();
-		final List<List<Drop>> drops = new ArrayList<>();
-		final Map<String, List<ReplayBoat>> boats = new LinkedHashMap<>();
-		final Map<String, Ground> ground = new LinkedHashMap<>();
-		final Map<String, List<Scenery>> objects = new LinkedHashMap<>();
+		final Map<String, Actor> actors=new LinkedHashMap<>();
+		final Map<String, List<Variant>> prayers=new HashMap<>();
+		final Map<String, List<ReplayHit>> hits=new LinkedHashMap<>();
+		final ReplayWorldEffects effects=new ReplayWorldEffects();
+		final List<List<Drop>> drops=new ArrayList<>();
+		final Map<String, List<ReplayBoat>> boats=new LinkedHashMap<>();
+		final Map<String, Ground> ground=new LinkedHashMap<>();
+		final Map<String, List<Scenery>> objects=new LinkedHashMap<>();
 
-		final Map<Long, List<List<Scenery>>> nearby = new LinkedHashMap<>();
-		final Terrain terrain = new Terrain();
+		final Map<Long, List<List<Scenery>>> nearby=new LinkedHashMap<>();
+		final Terrain terrain=new Terrain();
 		int objectEntries;
-		Scene(double start, String dimension) {
-			this.start = start;
-			this.dimension = dimension;
-			terrain.instance = dimension.startsWith("osrs:instance");
+		Scene(double start, String dimension){
+			this.start=start;
+			this.dimension=dimension;
+			terrain.instance=dimension.startsWith("osrs:instance");
 		}
 
-		static long block(int x, int y, int plane) {
+		static long block(int x, int y, int plane){
 			return ((long) plane << 60) | ((x & 0x3fffffffL) << 30) | (y & 0x3fffffffL);
 		}
 
-		double height(double x, double y, int plane) {
+		double height(double x, double y, int plane){
 			double h=terrain.surface(x,y,plane);
-			if (Double.isFinite(h)) return h;
-			var g = ground.get(groundKey((int) Math.floor(x), (int) Math.floor(y), plane));
+			if(Double.isFinite(h)) return h;
+			var g=ground.get(groundKey((int) Math.floor(x), (int) Math.floor(y), plane));
 			return g == null ? 0 : g.height;
 		}
 
-		Sample origin(double time) {
-			var player = actors.get("player");
-			if (player != null) {
-				Sample sample = player.sample(time);
-				if (sample != null) return sample;
-				if (!player.motion.isEmpty()) return player.motion.get(0);
-				if (!player.poses.isEmpty()) return player.poses.get(0);
+		Sample origin(double time){
+			var player=actors.get("player");
+			if(player != null){
+				Sample sample=player.sample(time);
+				if(sample != null) return sample;
+				if(!player.motion.isEmpty()) return player.motion.get(0);
+				if(!player.poses.isEmpty()) return player.poses.get(0);
 			}
-			for (var actor : actors.values()) {
-				Sample sample = actor.sample(time);
-				if (sample != null) return sample;
+			for(var actor : actors.values()){
+				Sample sample=actor.sample(time);
+				if(sample != null) return sample;
 			}
 			return null;
 		}
 	}
 
-	static String groundKey(int x, int y, int plane) { return x + ":" + y + ":" + plane; }
+	static String groundKey(int x, int y, int plane){ return x + ":" + y + ":" + plane; }
 
 	@RequiredArgsConstructor
 	static final class Drop implements Timed {
 		final double start;
 		double end=Double.POSITIVE_INFINITY;
 		final int x, y, plane, id, quantity;
-		public double time() { return start; }
+		public double time(){ return start; }
 	}
 
 	@RequiredArgsConstructor
@@ -121,49 +121,49 @@ final class Recording {
 	static final class Actor {
 		final String id;
 		int npcId=-1;
-		final List<Sample> poses = new ArrayList<>();
-		final List<Sample> motion = new ArrayList<>();
-		final List<Presence> presence = new ArrayList<>();
-		final List<Variant> variants = new ArrayList<>();
+		final List<Sample> poses=new ArrayList<>();
+		final List<Sample> motion=new ArrayList<>();
+		final List<Presence> presence=new ArrayList<>();
+		final List<Variant> variants=new ArrayList<>();
 		Sample lastAnimationSample;
-		Actor(String id) { this.id = id; }
+		Actor(String id){ this.id=id; }
 
-		Sample sample(double time) {
-			int poseIndex=floor(poses, time);
-			if (poseIndex<0) return null;
-			Sample coarse = poses.get(poseIndex);
-			Presence state = at(presence, time);
-			Variant shown = at(variants, time);
-			if ((state != null && (!state.present || coarse.t < state.t))
-				|| (shown != null && shown.id<0)) {
+		Sample sample(double time){
+			int poseIndex=floor(poses,time);
+			if(poseIndex<0) return null;
+			Sample coarse=poses.get(poseIndex);
+			Presence state=at(presence,time);
+			Variant shown=at(variants,time);
+			if((state != null && (!state.present || coarse.t < state.t))
+				|| (shown != null && shown.id<0)){
 				return null;
 			}
-			if (time-coarse.t>2) return null;
-			int index=floor(motion, time);
-			Sample fine = index<0 ? null : motion.get(index);
+			if(time-coarse.t>2) return null;
+			int index=floor(motion,time);
+			Sample fine=index<0 ? null : motion.get(index);
 			boolean precise=fine != null && fine.plane == coarse.plane && (state == null || fine.t >= state.t);
-			Sample result = precise ? interpolate(motion, index, time) : interpolate(poses, poseIndex, time);
-			result.npcId = shown == null ? coarse.npcId : shown.id;
+			Sample result=precise ? interpolate(motion,index,time) : interpolate(poses,poseIndex,time);
+			result.npcId=shown == null ? coarse.npcId : shown.id;
 
-			result.graphic = coarse.graphic != null && coarse.graphic.start <= time ? coarse.graphic : null;
-			result.slot = coarse.slot;
-			result.precise = precise;
+			result.graphic=coarse.graphic != null && coarse.graphic.start <= time ? coarse.graphic : null;
+			result.slot=coarse.slot;
+			result.precise=precise;
 			return result;
 		}
 
-		private Sample interpolate(List<Sample> list, int index, double time) {
-			Sample a = list.get(index), out = a.copy();
-			if (index+1 < list.size()) {
-				var b = list.get(index+1);
+		private Sample interpolate(List<Sample> list, int index, double time){
+			Sample a=list.get(index), out=a.copy();
+			if(index+1 < list.size()){
+				var b=list.get(index+1);
 				double gap=b.t-a.t;
-				int boundary=floor(presence, a.t)+1;
+				int boundary=floor(presence,a.t)+1;
 				boolean continuous=boundary >= presence.size() || presence.get(boundary).t > b.t;
-				if (continuous && gap>0 && gap<=1.2 && a.plane == b.plane && Math.hypot(b.x-a.x, b.y-a.y)<=8) {
+				if(continuous && gap>0 && gap<=1.2 && a.plane == b.plane && Math.hypot(b.x-a.x,b.y-a.y)<=8){
 					double f=Math.max(0, Math.min(1, (time-a.t)/gap));
 					out.x += (b.x-a.x)*f;
 					out.y += (b.y-a.y)*f;
-					int turn = ((b.orientation-a.orientation+1024) & 2047)-1024;
-					out.orientation = (a.orientation+(int) Math.round(turn*f)) & 2047;
+					int turn=((b.orientation-a.orientation+1024) & 2047)-1024;
+					out.orientation=(a.orientation+(int) Math.round(turn*f)) & 2047;
 				}
 			}
 			return out;
@@ -185,24 +185,24 @@ final class Recording {
 		ReplayHit.Bar bar;
 		Graphic graphic;
 		boolean precise;
-		Sample(double t, double x, double y, int plane, int orientation, int animation, int frame, int pose, int npcId) {
-			this.t = t;
-			this.poseStart = this.frameStart = t;
-			this.x = x;
-			this.y = y;
-			this.plane = plane;
-			this.orientation = orientation;
-			this.animation = animation;
-			this.frame = frame;
-			this.pose = pose;
-			this.npcId = npcId;
+		Sample(double t, double x, double y, int plane, int orientation, int animation, int frame, int pose, int npcId){
+			this.t=t;
+			this.poseStart=this.frameStart=t;
+			this.x=x;
+			this.y=y;
+			this.plane=plane;
+			this.orientation=orientation;
+			this.animation=animation;
+			this.frame=frame;
+			this.pose=pose;
+			this.npcId=npcId;
 		}
 
-		public double time() { return t; }
+		public double time(){ return t; }
 
 		// Graphic and bar data are immutable. Only the interpolated pose is edited.
 		@lombok.SneakyThrows(CloneNotSupportedException.class)
-		Sample copy() { return (Sample) super.clone(); }
+		Sample copy(){ return (Sample) super.clone(); }
 	}
 
 	@RequiredArgsConstructor
@@ -210,7 +210,7 @@ final class Recording {
 		final double t;
 		final int id;
 
-		public double time() { return t; }
+		public double time(){ return t; }
 	}
 
 	@RequiredArgsConstructor
@@ -218,7 +218,7 @@ final class Recording {
 		final double t;
 		final boolean present;
 
-		public double time() { return t; }
+		public double time(){ return t; }
 	}
 
 	@RequiredArgsConstructor
@@ -228,7 +228,7 @@ final class Recording {
 		final boolean female;
 		final int npcId;
 
-		public double time() { return t; }
+		public double time(){ return t; }
 	}
 
 	@RequiredArgsConstructor
@@ -238,18 +238,18 @@ final class Recording {
 		int animation=-1, original=-1;
 		final int x, y, plane, id, type, orientation, kind;
 		final boolean present;
-		double animationStart() { return Double.isNaN(animationStart) ? t : animationStart; }
+		double animationStart(){ return Double.isNaN(animationStart) ? t : animationStart; }
 
-		public double time() { return t; }
+		public double time(){ return t; }
 
-		double centreX(Definitions.ObjectDef def) {
+		double centreX(Definitions.ObjectDef def){
 			return x+(kind!=0 || def == null ? 1 : (orientation & 1)==0 ? def.sizeX : def.sizeY)*.5;
 		}
 
-		double centreY(Definitions.ObjectDef def) {
+		double centreY(Definitions.ObjectDef def){
 			return y+(kind!=0 || def == null ? 1 : (orientation & 1)==0 ? def.sizeY : def.sizeX)*.5;
 		}
 
-		String key() { return groundKey(x,y,plane) + ":" + kind + ":" + (original<0 ? id : original) + ":" + type + ":" + orientation; }
+		String key(){ return groundKey(x,y,plane) + ":" + kind + ":" + (original<0 ? id : original) + ":" + type + ":" + orientation; }
 	}
 }

@@ -21,101 +21,101 @@ import static javax.swing.Box.createVerticalStrut;
 import static net.runelite.client.ui.ColorScheme.*;
 
 public final class EmbertidePanel extends PluginPanel {
-	private static final ResourceBundle HELP = ResourceBundle.getBundle("gg.embertide.runelite.help", Locale.ROOT);
+	private static final ResourceBundle HELP=ResourceBundle.getBundle("gg.embertide.runelite.help",Locale.ROOT);
 
-	public static String help(String key) { return HELP.getString(key); }
+	public static String help(String key){ return HELP.getString(key); }
 
-	public static void tip(JComponent component, String key) { component.setToolTipText(help(key)); }
+	public static void tip(JComponent component, String key){ component.setToolTipText(help(key)); }
 
-	static final String DISCORD_URL = "https://discord.gg/XbGqAEubSR";
-	private final JLabel headline = new JLabel("Not recording");
-	private final JTextArea status = text("");
-	private final JPanel files = column();
-	private final JPanel recent = column();
-	private final JLabel timing = new JLabel(" ", JLabel.CENTER);
-	private final JLabel history = new JLabel(" ", JLabel.CENTER);
-	private final JPanel partyCard = new JPanel();
+	static final String DISCORD_URL="https://discord.gg/XbGqAEubSR";
+	private final JLabel headline=new JLabel("Not recording");
+	private final JTextArea status=text("");
+	private final JPanel files=column();
+	private final JPanel recent=column();
+	private final JLabel timing=new JLabel(" ",JLabel.CENTER);
+	private final JLabel history=new JLabel(" ",JLabel.CENTER);
+	private final JPanel partyCard=new JPanel();
 	private PartyReplay.View partyView;
 	private String confirming;
 	private PartyReplay.Audience confirmed;
-	private final JLabel accountText = new JLabel();
-	private final JLabel webhookStatus = new JLabel();
+	private final JLabel accountText=new JLabel();
+	private final JLabel webhookStatus=new JLabel();
 	private final JButton accountAction;
-	private String accountShown = "";
+	private String accountShown="";
 	private String deleting, expanded;
-	private final JPanel choice = column();
-	private final JButton toggle = new JButton("Start");
-	private final JButton clip = new JButton("Save clip", PanelIcon.CUT);
-	private final JCheckBox manualBuffer = new JCheckBox("Manual clip buffer");
+	private final JPanel choice=column();
+	private final JButton toggle=new JButton("Start");
+	private final JButton clip=new JButton("Save clip",PanelIcon.CUT);
+	private final JCheckBox manualBuffer=new JCheckBox("Manual clip buffer");
 	private final RecordingAudioPanel audio;
-	private final JTextArea microphoneReminder = text(help("microphone"));
-	private static final int PREVIEW_COUNT = 3;
+	private final JTextArea microphoneReminder=text(help("microphone"));
+	private static final int PREVIEW_COUNT=3;
 	private boolean allParts, allClips, allRecent;
-	private List<SavedFile> recentClips = List.of();
-	private Set<SavedFile> clearable = Set.of();
+	private List<SavedFile> recentClips=List.of();
+	private Set<SavedFile> clearable=Set.of();
 	private boolean hasClearedClips;
 	private SavedFile pin;
-	private final JButton retry = new JButton("Retry saving");
-	private final JButton discard = new JButton("Discard unsaved recording");
+	private final JButton retry=new JButton("Retry saving");
+	private final JButton discard=new JButton("Discard unsaved recording");
 	private final Timer refresh;
 	private final MaterialTabGroup tabs;
 	private final MaterialTab recordTab, watchTab;
-	private final JPanel actions = transparent(new GridLayout(0, 1, 0, 6));
+	private final JPanel actions=transparent(new GridLayout(0,1,0,6));
 	private Boolean recoverShown;
-	private String drawn = "";
+	private String drawn="";
 	private final EmbertidePlugin plugin;
 
-	EmbertidePanel(EmbertidePlugin plugin) {
-		this.plugin = plugin;
-		setLayout(new BorderLayout(0, 8));
-		setBorder(createEmptyBorder(10, 10, 10, 10));
+	EmbertidePanel(EmbertidePlugin plugin){
+		this.plugin=plugin;
+		setLayout(new BorderLayout(0,8));
+		setBorder(createEmptyBorder(10,10,10,10));
 		setBackground(DARK_GRAY_COLOR);
 
-		var top = column();
+		var top=column();
 		headline.setFont(headline.getFont().deriveFont(Font.BOLD));
 		toggle.addActionListener(e -> plugin.toggleRecording());
-		top.add(ends(headline, toggle));
-		status.setBorder(createEmptyBorder(6, 0, 0, 0));
+		top.add(ends(headline,toggle));
+		status.setBorder(createEmptyBorder(6,0,0,0));
 		top.add(status);
 		top.add(createVerticalStrut(8));
 		manualBuffer.setAlignmentX(LEFT_ALIGNMENT);
 		manualBuffer.setOpaque(false);
-		tip(manualBuffer, "manualBuffer");
+		tip(manualBuffer,"manualBuffer");
 		manualBuffer.addActionListener(e -> plugin.setManualBuffer(manualBuffer.isSelected()));
 		top.add(manualBuffer);
 		microphoneReminder.setForeground(new Color(0xFFC366));
-		microphoneReminder.setBorder(createEmptyBorder(0, 0, 6, 0));
+		microphoneReminder.setBorder(createEmptyBorder(0,0,6,0));
 		top.add(microphoneReminder);
 		clip.setHorizontalAlignment(JButton.CENTER);
 		clip.setAlignmentX(LEFT_ALIGNMENT);
 		clip.setBackground(new Color(0x403423));
 		clip.setForeground(new Color(0xFFC366));
-		clip.setPreferredSize(new Dimension(0, 30));
-		clip.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+		clip.setPreferredSize(new Dimension(0,30));
+		clip.setMaximumSize(new Dimension(Integer.MAX_VALUE,30));
 		clip.addActionListener(e -> plugin.clipThat());
 		top.add(clip);
-		for (var label : List.of(timing, history)) {
+		for(var label : List.of(timing,history)){
 			label.setAlignmentX(LEFT_ALIGNMENT);
 			label.setForeground(LIGHT_GRAY_COLOR);
-			label.setBorder(createEmptyBorder(4, 0, 0, 0));
+			label.setBorder(createEmptyBorder(4,0,0,0));
 			top.add(fitHeight(label));
 		}
-		var guide = text(help("settings"));
+		var guide=text(help("settings"));
 		guide.setVisible(false);
-		var help = link("REC, chat and clicks", () -> guide.setVisible(!guide.isVisible()));
+		var help=link("REC, chat and clicks", () -> guide.setVisible(!guide.isVisible()));
 		help.setToolTipText("Show or hide settings help.");
 		top.add(help);
 		top.add(guide);
-		audio = new RecordingAudioPanel(plugin);
+		audio=new RecordingAudioPanel(plugin);
 		top.add(audio);
-		var record = transparent(new BorderLayout(0, 8));
-		record.add(top, NORTH);
+		var record=transparent(new BorderLayout(0,8));
+		record.add(top,NORTH);
 
-		var middle = column();
-		choice.setBorder(createEmptyBorder(4, 0, 8, 0));
+		var middle=column();
+		choice.setBorder(createEmptyBorder(4,0,8,0));
 		choice.add(sectionLabel("Record every time you log in?"));
-		var answers = answers();
-		answers.setBorder(createEmptyBorder(4, 0, 4, 0));
+		var answers=answers();
+		answers.setBorder(createEmptyBorder(4,0,4,0));
 		answers.add(button("Every time I log in", () -> plugin.chooseRecordOnLogin(true)));
 		answers.add(button("Only when I press Start", () -> plugin.chooseRecordOnLogin(false)));
 		choice.add(answers);
@@ -125,118 +125,118 @@ public final class EmbertidePanel extends PluginPanel {
 		middle.add(createVerticalStrut(10));
 		middle.add(files);
 		middle.add(Box.createVerticalGlue());
-		record.add(middle, CENTER);
+		record.add(middle,CENTER);
 
-		var folder = link("Folder path", this::folderDialog);
-		tip(folder, "folder");
+		var folder=link("Folder path", this::folderDialog);
+		tip(folder,"folder");
 		retry.addActionListener(e -> plugin.retrySave());
 		discard.addActionListener(e -> {
-			if (JOptionPane.showConfirmDialog(this,
+			if(JOptionPane.showConfirmDialog(this,
 				"Throw away the recording that failed to save? You can't get it back.", "Discard recording",
-				JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+				JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION){
 				plugin.discardSave();
 			}
 		});
 		showRecover(false);
-		var foot = column();
+		var foot=column();
 		foot.add(actions);
 		accountText.setForeground(LIGHT_GRAY_COLOR);
-		accountAction = link("Connect", () -> {
-			if (accountShown.startsWith("connected")) { plugin.disconnectAccount(); } else if (accountShown.startsWith("guest") && agreesToConnect()) { plugin.connectAccount(); }
+		accountAction=link("Connect", () -> {
+			if(accountShown.startsWith("connected")){ plugin.disconnectAccount(); } else if(accountShown.startsWith("guest") && agreesToConnect()){ plugin.connectAccount(); }
 		});
-		foot.add(ends(accountText, accountAction));
+		foot.add(ends(accountText,accountAction));
 		foot.add(ends(webhookStatus, link("Webhooks…", () -> {
 			WebhookPanel.show(this, plugin.webhooks());
-			drawn = "";
+			drawn="";
 			render();
 		})));
-		record.add(foot, SOUTH);
+		record.add(foot,SOUTH);
 
-		var display = transparent(new BorderLayout());
-		tabs = new MaterialTabGroup(display);
-		tabs.setLayout(new GridLayout(1, 2));
-		recordTab = new MaterialTab("Record", tabs, record);
-		var watch = transparent(new BorderLayout(0, 10));
+		var display=transparent(new BorderLayout());
+		tabs=new MaterialTabGroup(display);
+		tabs.setLayout(new GridLayout(1,2));
+		recordTab=new MaterialTab("Record",tabs,record);
+		var watch=transparent(new BorderLayout(0,10));
 		watch.add(plugin.viewer().panel(), NORTH);
-		watch.add(recent, CENTER);
-		watchTab = new MaterialTab("Watch", tabs, watch);
+		watch.add(recent,CENTER);
+		watchTab=new MaterialTab("Watch",tabs,watch);
 		tabs.addTab(recordTab);
 		tabs.addTab(watchTab);
 		tabs.select(recordTab);
-		var header = transparent(new BorderLayout(0, 6));
-		header.add(tabs, NORTH);
-		partyCard.setLayout(new BoxLayout(partyCard, BoxLayout.Y_AXIS));
+		var header=transparent(new BorderLayout(0,6));
+		header.add(tabs,NORTH);
+		partyCard.setLayout(new BoxLayout(partyCard,BoxLayout.Y_AXIS));
 		partyCard.setBackground(DARKER_GRAY_COLOR);
-		partyCard.setBorder(createEmptyBorder(8, 8, 8, 8));
+		partyCard.setBorder(createEmptyBorder(8,8,8,8));
 		partyCard.setVisible(false);
-		header.add(partyCard, CENTER);
-		add(header, NORTH);
-		add(display, CENTER);
-		var studio = link("Open Studio", () -> LinkBrowser.browse(MccrFileRecorder.STUDIO_URL));
-		tip(studio, "studio");
-		var discord = link("Discord", () -> LinkBrowser.browse(DISCORD_URL));
-		tip(discord, "discord");
-		var footer = transparent(new BorderLayout(4, 0));
-		footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, MEDIUM_GRAY_COLOR));
-		footer.add(folder, WEST);
-		footer.add(studio, CENTER);
-		footer.add(discord, EAST);
-		for (var action : List.of(folder, studio, discord)) action.setForeground(LIGHT_GRAY_COLOR);
-		add(footer, SOUTH);
+		header.add(partyCard,CENTER);
+		add(header,NORTH);
+		add(display,CENTER);
+		var studio=link("Open Studio", () -> LinkBrowser.browse(MccrFileRecorder.STUDIO_URL));
+		tip(studio,"studio");
+		var discord=link("Discord", () -> LinkBrowser.browse(DISCORD_URL));
+		tip(discord,"discord");
+		var footer=transparent(new BorderLayout(4,0));
+		footer.setBorder(BorderFactory.createMatteBorder(1,0,0,0,MEDIUM_GRAY_COLOR));
+		footer.add(folder,WEST);
+		footer.add(studio,CENTER);
+		footer.add(discord,EAST);
+		for(var action : List.of(folder,studio,discord)) action.setForeground(LIGHT_GRAY_COLOR);
+		add(footer,SOUTH);
 
-		refresh = new Timer(500, e -> render());
+		refresh=new Timer(500, e -> render());
 		refresh.setInitialDelay(0);
 		render();
 	}
 
-	private void folderDialog() {
-		var current = plugin.recordingFolder();
-		if (current == null) {
+	private void folderDialog(){
+		var current=plugin.recordingFolder();
+		if(current == null){
 			JOptionPane.showMessageDialog(this, help("notReady"));
 			return;
 		}
-		var path = new JTextArea(current.toString());
+		var path=new JTextArea(current.toString());
 		path.setEditable(false);
 		path.setLineWrap(true);
 		path.setColumns(42);
 		path.setRows(3);
 		path.selectAll();
-		Object[] details = {path,
+		Object[] details={path,
 			help("folderPath"),
 			help("external"),
 			" ",
 			help("desktop"),
 			help("addFolder"),
 			help("browser")};
-		String[] options = {"Choose folder…", "Use default", "Close"};
-		int choice = JOptionPane.showOptionDialog(this, details, "Recording folder", JOptionPane.DEFAULT_OPTION,
+		String[] options={"Choose folder…", "Use default", "Close"};
+		int choice=JOptionPane.showOptionDialog(this, details, "Recording folder", JOptionPane.DEFAULT_OPTION,
 			JOptionPane.PLAIN_MESSAGE, null, options, options[2]);
-		if (choice == 1) plugin.chooseFolder(plugin.defaultFolder());
-		if (choice != 0) return;
-		List<Filepath> selected = new Filepath.Chooser().setIsOpen().setAcceptsDirectories()
+		if(choice==1) plugin.chooseFolder(plugin.defaultFolder());
+		if(choice!=0) return;
+		List<Filepath> selected=new Filepath.Chooser().setIsOpen().setAcceptsDirectories()
 			.setDialogTitle("Save new clips and recordings here").setCurrentDirectory(current).showDialog(this);
-		if (selected != null && selected.size() == 1) plugin.chooseFolder(selected.get(0));
+		if(selected != null && selected.size()==1) plugin.chooseFolder(selected.get(0));
 	}
 
-	void showUploads() {
+	void showUploads(){
 		tabs.select(recordTab);
 		render();
 	}
 
-	private void render() {
+	private void render(){
 		drawParty();
-		var state = plugin.panelState();
-		boolean live = state.headline.startsWith("Recording");
-		String heading = "Not recording".equals(state.headline) ? (state.canClip ? "Buffering" : "Idle") : state.headline;
-		if (!heading.equals(headline.getText())) {
+		var state=plugin.panelState();
+		boolean live=state.headline.startsWith("Recording");
+		String heading="Not recording".equals(state.headline) ? (state.canClip ? "Buffering" : "Idle") : state.headline;
+		if(!heading.equals(headline.getText())){
 			headline.setText(heading);
 			headline.setIcon(live ? PanelIcon.RECORD : null);
 			headline.setForeground(live ? Color.WHITE : LIGHT_GRAY_COLOR);
 		}
-		headline.setToolTipText(live ? partName(state.current, state.headline) :
+		headline.setToolTipText(live ? partName(state.current,state.headline) :
 			state.canClip ? "Keeping recent play in memory for clips." : state.headline);
-		if (!state.text.equals(status.getText())) status.setText(state.text);
-		if (choice.isVisible() != state.askLoginChoice) choice.setVisible(state.askLoginChoice);
+		if(!state.text.equals(status.getText())) status.setText(state.text);
+		if(choice.isVisible() != state.askLoginChoice) choice.setVisible(state.askLoginChoice);
 		toggle.setText(state.recording ? "Stop" : "Start recording");
 		toggle.setEnabled(state.canToggle);
 		manualBuffer.setVisible(state.showManualBuffer);
@@ -244,310 +244,310 @@ public final class EmbertidePanel extends PluginPanel {
 		audio.update(state);
 		microphoneReminder.setVisible(state.showManualBuffer && state.microphoneEnabled && !state.manualBuffer);
 		clip.setEnabled(state.canClip);
-		boolean off = state.showManualBuffer && !state.manualBuffer;
-		int before = state.canClip ? state.clipHistory : state.clipBefore;
-		String length = before >= 60 ? clock(before) : before + "s";
+		boolean off=state.showManualBuffer && !state.manualBuffer;
+		int before=state.canClip ? state.clipHistory : state.clipBefore;
+		String length=before>=60 ? clock(before) : before + "s";
 		timing.setText(off ? "Clip buffer off" : length + " before · " + state.clipAfter + "s after");
 		timing.setToolTipText(off ? null : "<html>You asked for " + state.clipBefore + "s before the event.<br>"
 			+ (state.canClip ? "You can save " + state.clipHistory + "s of recent play." : "Buffering starts when you play.") + "</html>");
-		boolean filling = state.canClip && state.clipAvailable >= 0 && state.clipAvailable < state.clipTarget;
+		boolean filling=state.canClip && state.clipAvailable>=0 && state.clipAvailable < state.clipTarget;
 		history.setVisible(filling);
-		if (filling) {
+		if(filling){
 			history.setText("Buffer " + clock(state.clipAvailable) + " / " + clock(state.clipTarget));
-			tip(history, "history");
+			tip(history,"history");
 		}
-		String action = state.canClip ? "Save recent play from the clip buffer."
+		String action=state.canClip ? "Save recent play from the clip buffer."
 			: off ? "Turn on Manual clip buffer first." : "Waiting for login and buffered play.";
-		String shortcut = state.clipHotkey == null || Keybind.NOT_SET.equals(state.clipHotkey)
+		String shortcut=state.clipHotkey == null || Keybind.NOT_SET.equals(state.clipHotkey)
 			? "Set Clip that hotkey in plugin settings." : "Press " + state.clipHotkey + " to save a clip.";
 		clip.setToolTipText("<html>" + action + "<br>" + shortcut + "</html>");
 		status.setVisible(!state.text.isEmpty());
 		showRecover(plugin.canRecover());
 		drawAccount(state);
-		var routes = plugin.webhooks();
-		int count = routes == null ? 0 : routes.routes().size();
-		webhookStatus.setText(count == 0 ? "Off" : count + (count == 1 ? " destination" : " destinations"));
-		webhookStatus.setForeground(count == 0 ? LIGHT_GRAY_COLOR : BRAND_ORANGE);
+		var routes=plugin.webhooks();
+		int count=routes == null ? 0 : routes.routes().size();
+		webhookStatus.setText(count==0 ? "Off" : count+(count==1 ? " destination" : " destinations"));
+		webhookStatus.setForeground(count==0 ? LIGHT_GRAY_COLOR : BRAND_ORANGE);
 		drawFiles(state);
 	}
 
-	private void drawParty() {
-		var replay = plugin.partyReplay();
-		PartyReplay.View state = replay == null ? null : replay.view();
-		if (state == partyView) return;
-		partyView = state;
-		confirming = null;
+	private void drawParty(){
+		var replay=plugin.partyReplay();
+		PartyReplay.View state=replay == null ? null : replay.view();
+		if(state == partyView) return;
+		partyView=state;
+		confirming=null;
 		partyCard.removeAll();
-		boolean visible = state != null && state.stage != PartyReplay.Stage.IDLE;
+		boolean visible=state != null && state.stage != PartyReplay.Stage.IDLE;
 		partyCard.setVisible(visible);
-		if (visible) {
+		if(visible){
 			partyCard.add(heading("Party replay"));
-			partyCard.add(words(state.text, LIGHT_GRAY_COLOR));
+			partyCard.add(words(state.text,LIGHT_GRAY_COLOR));
 			partyCard.add(createVerticalStrut(6));
-			String stop = "Dismiss";
-			switch (state.stage) {
+			String stop="Dismiss";
+			switch(state.stage){
 				case INVITED:
-					partyButton("Watch replay", () -> plugin.partyAction(state, false));
-					partyButton("Watch together", () -> plugin.partyAction(state, true));
+					partyButton("Watch replay", () -> plugin.partyAction(state,false));
+					partyButton("Watch together", () -> plugin.partyAction(state,true));
 					break;
 				case UPLOADING:
 				case WAITING:
-					stop = "Cancel";
+					stop="Cancel";
 					break;
 				case HOST:
-					stop = "Stop sharing";
+					stop="Stop sharing";
 					tabs.select(watchTab);
 					break;
 				case FOLLOWING:
 				case SOLO:
-					boolean following = state.stage == PartyReplay.Stage.FOLLOWING;
+					boolean following=state.stage == PartyReplay.Stage.FOLLOWING;
 					partyButton(following ? "Watch independently" : "Follow host", () -> plugin.partyAction(state, !following));
-					stop = "Leave session";
+					stop="Leave session";
 					tabs.select(watchTab);
 					break;
 				default:
 					break;
 			}
-			partyCard.add(link(stop, () -> plugin.partyAction(state, null)));
+			partyCard.add(link(stop, () -> plugin.partyAction(state,null)));
 		}
 		refresh(partyCard);
 	}
 
-	private void partyButton(String label, Runnable action) {
-		var button = button(label, action);
+	private void partyButton(String label, Runnable action){
+		var button=button(label,action);
 		button.setAlignmentX(LEFT_ALIGNMENT);
-		button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+		button.setMaximumSize(new Dimension(Integer.MAX_VALUE,26));
 		partyCard.add(button);
 		partyCard.add(createVerticalStrut(4));
 	}
 
-	private void drawFiles(PanelState panel) {
-		var party = plugin.partyReplay();
-		if (confirming != null && (party == null || party.audience() != confirmed)) confirming = null;
-		long now = System.currentTimeMillis();
-		var key = new StringBuilder().append(allParts).append(allClips);
-		for (var file : panel.saved) key.append('|').append(file.name);
-		Set<SavedFile> removable = new LinkedHashSet<>();
-		for (var file : panel.clips) {
-			if (file == panel.pin) continue;
-			var state = plugin.linkState(file.name);
-			if (file.name.equals(deleting) && state.kind != READY) deleting = null;
-			if (!RecordingPin.matches(panel.pin, file) && !state.pending()
+	private void drawFiles(PanelState panel){
+		var party=plugin.partyReplay();
+		if(confirming != null && (party == null || party.audience() != confirmed)) confirming=null;
+		long now=System.currentTimeMillis();
+		var key=new StringBuilder().append(allParts).append(allClips);
+		for(var file : panel.saved) key.append('|').append(file.name);
+		Set<SavedFile> removable=new LinkedHashSet<>();
+		for(var file : panel.clips){
+			if(file == panel.pin) continue;
+			var state=plugin.linkState(file.name);
+			if(file.name.equals(deleting) && state.kind != READY) deleting=null;
+			if(!RecordingPin.matches(panel.pin,file) && !state.pending()
 				&& !file.name.equals(deleting) && !file.name.equals(confirming)) removable.add(file);
-			key.append("|c").append(file.name).append(':').append(linkWords(state, now)).append(state.screen)
+			key.append("|c").append(file.name).append(':').append(linkWords(state,now)).append(state.screen)
 				.append(state.hasMicrophone).append(state.voiceIncluded);
 		}
-		if (pin != panel.pin || !panel.clips.equals(recentClips)
-			|| !clearable.equals(removable) || hasClearedClips != panel.hasClearedClips) {
-			pin = panel.pin;
-			recentClips = panel.clips;
-			clearable = removable;
-			hasClearedClips = panel.hasClearedClips;
+		if(pin != panel.pin || !panel.clips.equals(recentClips)
+			|| !clearable.equals(removable) || hasClearedClips != panel.hasClearedClips){
+			pin=panel.pin;
+			recentClips=panel.clips;
+			clearable=removable;
+			hasClearedClips=panel.hasClearedClips;
 			drawRecent();
-			drawn = "";
+			drawn="";
 		}
 		key.append("|d").append(deleting).append("|m").append(expanded);
-		for (var link : panel.linksOnly) {
-			var state = plugin.linkState(link.name);
-			if (link.name.equals(deleting) && (state.kind != READY || link.ownerKey == null)) deleting = null;
-			key.append("|link").append(link.name).append(':').append(linkWords(state, now))
+		for(var link : panel.linksOnly){
+			var state=plugin.linkState(link.name);
+			if(link.name.equals(deleting) && (state.kind != READY || link.ownerKey == null)) deleting=null;
+			key.append("|link").append(link.name).append(':').append(linkWords(state,now))
 				.append(link.ownerKey != null).append(link.voiceIncluded);
 		}
 		key.append("|party").append(partyView == null ? "" : partyView.stage).append(confirming);
-		String next = key.toString();
-		if (next.equals(drawn)) return;
-		drawn = next;
+		String next=key.toString();
+		if(next.equals(drawn)) return;
+		drawn=next;
 		files.removeAll();
-		if (!recentClips.isEmpty() || hasClearedClips) files.add(recentHeading());
-		addFiles(recentClips, allClips, () -> allClips = !allClips, now);
-		if (!panel.saved.isEmpty()) files.add(heading("This session"));
-		addFiles(panel.saved, allParts, () -> allParts = !allParts, now);
-		if (!panel.linksOnly.isEmpty()) files.add(heading("Shared links"));
-		for (int i = panel.linksOnly.size() - 1; i >= 0; i--) {
-			var link = panel.linksOnly.get(i);
-			var entry = new SavedFile(link.name, link.seconds, link.title);
-			var card = column();
+		if(!recentClips.isEmpty() || hasClearedClips) files.add(recentHeading());
+		addFiles(recentClips, allClips, () -> allClips=!allClips, now);
+		if(!panel.saved.isEmpty()) files.add(heading("This session"));
+		addFiles(panel.saved, allParts, () -> allParts=!allParts, now);
+		if(!panel.linksOnly.isEmpty()) files.add(heading("Shared links"));
+		for(int i=panel.linksOnly.size()-1; i>=0; i--){
+			var link=panel.linksOnly.get(i);
+			var entry=new SavedFile(link.name, link.seconds, link.title);
+			var card=column();
 			card.add(titleLine(entry));
-			var state = plugin.linkState(link.name);
-			if (state.kind == READY) {
-				card.add(links(link("Copy link", () -> plugin.copyExistingLink(link.name, link.title)),
+			var state=plugin.linkState(link.name);
+			if(state.kind == READY){
+				card.add(links(link("Copy link", () -> plugin.copyExistingLink(link.name,link.title)),
 					link("Open link", () -> plugin.openLink(link.name))));
-				if (link.voiceIncluded) card.add(words("Link includes voice", BRAND_ORANGE));
-				if (link.ownerKey != null) guestActions(card, entry);
-			} else if (state.kind == EXPIRED) {
-				card.add(link("Check link", () -> plugin.copyExistingLink(link.name, link.title)));
+				if(link.voiceIncluded) card.add(words("Link includes voice",BRAND_ORANGE));
+				if(link.ownerKey != null) guestActions(card,entry);
+			} else if(state.kind == EXPIRED){
+				card.add(link("Check link", () -> plugin.copyExistingLink(link.name,link.title)));
 			}
-			card.add(new JLabel(linkWords(state, now)));
+			card.add(new JLabel(linkWords(state,now)));
 			files.add(fitHeight(card));
 			files.add(createVerticalStrut(5));
 		}
 		refresh(files);
 	}
 
-	private JPanel recentHeading() {
-		JButton clear = null, restore = null;
-		var targets = clearable;
-		if (!targets.isEmpty()) {
-			clear = headingAction("Clear", () -> {
+	private JPanel recentHeading(){
+		JButton clear=null, restore=null;
+		var targets=clearable;
+		if(!targets.isEmpty()){
+			clear=headingAction("Clear", () -> {
 				plugin.clearRecentClips(targets);
-				allClips = allRecent = false;
-				if (expanded != null && targets.stream().anyMatch(file -> file.name.equals(expanded))) expanded = null;
+				allClips=allRecent=false;
+				if(expanded != null && targets.stream().anyMatch(file -> file.name.equals(expanded))) expanded=null;
 				render();
 			});
-			tip(clear, "clear");
+			tip(clear,"clear");
 		}
-		if (hasClearedClips) {
-			restore = headingAction("Restore", () -> { plugin.restoreRecentClips(); render(); });
-			tip(restore, "restore");
+		if(hasClearedClips){
+			restore=headingAction("Restore", () -> { plugin.restoreRecentClips(); render(); });
+			tip(restore,"restore");
 		}
-		return ends(heading("Recent clips"), links(restore, clear));
+		return ends(heading("Recent clips"), links(restore,clear));
 	}
 
-	private static JButton headingAction(String label, Runnable action) {
-		var button = link(label, action);
+	private static JButton headingAction(String label, Runnable action){
+		var button=link(label,action);
 		button.setFont(button.getFont().deriveFont(13f));
-		button.setBorder(createEmptyBorder(0, 0, 4, 0));
+		button.setBorder(createEmptyBorder(0,0,4,0));
 		return button;
 	}
 
-	private void removeRecent(SavedFile file) {
+	private void removeRecent(SavedFile file){
 		plugin.clearRecentClips(List.of(file));
-		if (file.name.equals(expanded)) expanded = null;
+		if(file.name.equals(expanded)) expanded=null;
 		render();
 	}
 
-	private void addFiles(List<SavedFile> group, boolean all, Runnable toggle, long now) {
-		if (group.isEmpty()) return;
-		int hidden = 0;
-		for (int i = group.size() - 1; i >= 0; i--) {
-			var file = group.get(i);
-			State state = file.title == null || file == pin ? null : plugin.linkState(file.name);
+	private void addFiles(List<SavedFile> group, boolean all, Runnable toggle, long now){
+		if(group.isEmpty()) return;
+		int hidden=0;
+		for(int i=group.size()-1; i>=0; i--){
+			var file=group.get(i);
+			State state=file.title == null || file == pin ? null : plugin.linkState(file.name);
 
-			if (!all && i < group.size() - PREVIEW_COUNT && !file.name.equals(confirming)
+			if(!all && i < group.size()-PREVIEW_COUNT && !file.name.equals(confirming)
 				&& !file.name.equals(deleting) && !file.name.equals(expanded)
-				&& (state == null || state.kind == NONE || state.kind == READY || state.kind == EXPIRED)) {
+				&& (state == null || state.kind == NONE || state.kind == READY || state.kind == EXPIRED)){
 				hidden++;
 				continue;
 			}
-			files.add(clipCard(file, state, now));
+			files.add(clipCard(file,state,now));
 			files.add(createVerticalStrut(5));
 		}
 		moreFiles(files, all, group.size(), hidden, () -> { toggle.run(); render(); });
 	}
 
-	private static void moreFiles(JPanel panel, boolean all, int size, int hidden, Runnable action) {
-		if (hidden > 0 || (all && size > PREVIEW_COUNT)) panel.add(link(all ? "Show fewer" : "Show " + hidden + " earlier", action));
+	private static void moreFiles(JPanel panel, boolean all, int size, int hidden, Runnable action){
+		if(hidden>0 || (all && size > PREVIEW_COUNT)) panel.add(link(all ? "Show fewer" : "Show " + hidden + " earlier", action));
 	}
 
-	private static void refresh(JPanel panel) {
+	private static void refresh(JPanel panel){
 		panel.revalidate();
 		panel.repaint();
 	}
 
-	private void drawRecent() {
+	private void drawRecent(){
 		recent.removeAll();
-		int count = recentClips.size();
-		if (count > 0 || hasClearedClips) recent.add(recentHeading());
-		int hidden = allRecent ? 0 : Math.max(0, count - PREVIEW_COUNT);
-		for (int i = count - 1; i >= hidden; i--) {
-			var file = recentClips.get(i);
-			var row = new JButton();
-			row.setLayout(new BorderLayout(6, 0));
+		int count=recentClips.size();
+		if(count>0 || hasClearedClips) recent.add(recentHeading());
+		int hidden=allRecent ? 0 : Math.max(0,count-PREVIEW_COUNT);
+		for(int i=count-1; i >= hidden; i--){
+			var file=recentClips.get(i);
+			var row=new JButton();
+			row.setLayout(new BorderLayout(6,0));
 			row.setBackground(DARKER_GRAY_COLOR);
-			row.setBorder(createEmptyBorder(12, 9, 12, 9));
+			row.setBorder(createEmptyBorder(12,9,12,9));
 			row.setAlignmentX(LEFT_ALIGNMENT);
-			row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+			row.setMaximumSize(new Dimension(Integer.MAX_VALUE,40));
 			row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 			row.getAccessibleContext().setAccessibleName("Watch " + file.title);
 			row.setToolTipText(file.title);
 			row.add(new JLabel(PanelIcon.PLAY), WEST);
 			row.add(titleLine(file), CENTER);
 			row.addActionListener(e -> watch(file));
-			if (clearable.contains(file)) {
-				var remove = link("", () -> removeRecent(file));
+			if(clearable.contains(file)){
+				var remove=link("", () -> removeRecent(file));
 				remove.setIcon(PanelIcon.DISMISS);
 				remove.setForeground(LIGHT_GRAY_COLOR);
-				tip(remove, "remove");
+				tip(remove,"remove");
 				remove.getAccessibleContext().setAccessibleName("Remove " + file.title + " from Recent clips");
-				recent.add(ends(row, remove));
+				recent.add(ends(row,remove));
 			} else recent.add(row);
 			recent.add(createVerticalStrut(5));
 		}
-		moreFiles(recent, allRecent, count, hidden, () -> { allRecent = !allRecent; drawRecent(); });
+		moreFiles(recent, allRecent, count, hidden, () -> { allRecent=!allRecent; drawRecent(); });
 		refresh(recent);
 	}
 
-	static String partName(String file, String otherwise) {
-		var m = java.util.regex.Pattern.compile("^(?:mic-)?osrs-\\d{8}-(\\d{2})(\\d{2})").matcher(file);
+	static String partName(String file, String otherwise){
+		var m=java.util.regex.Pattern.compile("^(?:mic-)?osrs-\\d{8}-(\\d{2})(\\d{2})").matcher(file);
 		return m.find() ? "From " + m.group(1) + ":" + m.group(2) : otherwise;
 	}
 
-	static String clock(double seconds) {
-		int s = (int) Math.max(0, seconds);
-		return String.format(Locale.ROOT, "%d:%02d", s/60, s % 60);
+	static String clock(double seconds){
+		int s=(int) Math.max(0,seconds);
+		return String.format(Locale.ROOT, "%d:%02d", s/60, s%60);
 	}
 
-	private static JLabel sectionLabel(String words) {
-		var label = new JLabel(words);
+	private static JLabel sectionLabel(String words){
+		var label=new JLabel(words);
 		label.setFont(label.getFont().deriveFont(Font.BOLD));
 		label.setForeground(LIGHT_GRAY_COLOR);
 		label.setAlignmentX(LEFT_ALIGNMENT);
 		return label;
 	}
 
-	private static JPanel heading(String words) {
-		var heading = sectionLabel(words);
-		heading.setBorder(createEmptyBorder(0, 0, 4, 0));
-		var row = transparent(new BorderLayout(8, 0));
+	private static JPanel heading(String words){
+		var heading=sectionLabel(words);
+		heading.setBorder(createEmptyBorder(0,0,4,0));
+		var row=transparent(new BorderLayout(8,0));
 		row.setAlignmentX(LEFT_ALIGNMENT);
-		row.add(heading, WEST);
-		var rule = new JSeparator();
+		row.add(heading,WEST);
+		var rule=new JSeparator();
 		rule.setForeground(MEDIUM_GRAY_COLOR);
-		Box middle = Box.createVerticalBox();
+		Box middle=Box.createVerticalBox();
 		middle.add(createVerticalStrut(heading.getFontMetrics(heading.getFont()).getHeight()/2));
 		middle.add(rule);
-		row.add(middle, CENTER);
+		row.add(middle,CENTER);
 		return fitHeight(row);
 	}
 
-	private void watch(SavedFile file) {
-		if (file.path == null) plugin.viewer().load(file.name, file.title);
-		else plugin.viewer().load(file.path, file.title);
+	private void watch(SavedFile file){
+		if(file.path == null) plugin.viewer().load(file.name,file.title);
+		else plugin.viewer().load(file.path,file.title);
 
 		tabs.select(watchTab);
 	}
 
-	private void drawAccount(PanelState state) {
-		String key = state.connected ? "connected " + state.usedBytes/10_000_000 + "/" + state.quotaBytes : state.connecting ? "connecting" : "guest";
-		if (key.equals(accountShown)) return;
-		accountShown = key;
+	private void drawAccount(PanelState state){
+		String key=state.connected ? "connected " + state.usedBytes/10_000_000 + "/" + state.quotaBytes : state.connecting ? "connecting" : "guest";
+		if(key.equals(accountShown)) return;
+		accountShown=key;
 		accountAction.setVisible(state.connected || !state.connecting);
-		if (state.connected) {
+		if(state.connected){
 			accountText.setText(gigabytes(state.usedBytes) + " of " + gigabytes(state.quotaBytes) + " GB used");
-			tip(accountText, "account");
+			tip(accountText,"account");
 			accountAction.setText("Disconnect");
-			tip(accountAction, "disconnect");
-		} else if (state.connecting) {
+			tip(accountAction,"disconnect");
+		} else if(state.connecting){
 			accountText.setText("Confirm in your browser");
 			accountText.setToolTipText(null);
 			accountAction.setText("");
 		} else {
 			accountText.setText("Guest · 7-day links");
-			tip(accountText, "guest");
+			tip(accountText,"guest");
 			accountAction.setText("Connect");
-			tip(accountAction, "connect");
+			tip(accountAction,"connect");
 		}
 	}
 
-	static String gigabytes(long bytes) { return String.format(Locale.ROOT, "%.1f", bytes/1_073_741_824.0); }
+	static String gigabytes(long bytes){ return String.format(Locale.ROOT, "%.1f", bytes/1_073_741_824.0); }
 
-	static String linkWords(State state, long now) {
-		switch (state.kind) {
+	static String linkWords(State state, long now){
+		switch(state.kind){
 			case CHECKING: return "Checking clip…";
 			case ASKING: return "Confirm upload";
 			case UPLOADING: return "Uploading " + state.percent + "%";
 			case READY: return state.permanent() ? "Link stays on" :
-				"Link expires in " + state.left(now).replace("less than an hour", "<1 hour").replace(" left", "");
+				"Link expires in " + state.left(now).replace("less than an hour","<1 hour").replace(" left","");
 			case EXPIRED: return "Link may have expired";
 			case VERIFYING: return "Checking link…";
 			case UNAVAILABLE: return "Link unavailable";
@@ -556,206 +556,206 @@ public final class EmbertidePanel extends PluginPanel {
 		}
 	}
 
-	private boolean canShareWithParty() { return partyView != null && partyView.stage == PartyReplay.Stage.IDLE; }
+	private boolean canShareWithParty(){ return partyView != null && partyView.stage == PartyReplay.Stage.IDLE; }
 
-	private void partyQuestion(JPanel card, SavedFile file) {
-		if (!canShareWithParty() || !file.name.equals(confirming)) return;
+	private void partyQuestion(JPanel card, SavedFile file){
+		if(!canShareWithParty() || !file.name.equals(confirming)) return;
 		card.add(createVerticalStrut(8));
-		var audience = confirmed;
-		if (audience == null || audience.peers.isEmpty()) {
+		var audience=confirmed;
+		if(audience == null || audience.peers.isEmpty()){
 			card.add(words(help("party"), LIGHT_GRAY_COLOR));
 			card.add(createVerticalStrut(4));
 		} else {
-			int count = audience.peers.size();
-			card.add(words("Invite " + count + (count == 1 ? " other member?" : " other members?")
+			int count=audience.peers.size();
+			card.add(words("Invite " + count+(count==1 ? " other member?" : " other members?")
 				+ " " + help("invitation"), BRAND_ORANGE));
 			card.add(link("What does my party see?", () -> LinkBrowser.browse(EmbertideConfig.PARTY_GUIDE)));
 			card.add(createVerticalStrut(6));
-			var send = button("Send invitation", () -> {
-				confirming = null;
-				plugin.shareParty(audience, file.name);
+			var send=button("Send invitation", () -> {
+				confirming=null;
+				plugin.shareParty(audience,file.name);
 				render();
 			});
 			send.setAlignmentX(LEFT_ALIGNMENT);
 			card.add(fitHeight(send));
 			card.add(createVerticalStrut(6));
 		}
-		card.add(link("Cancel", () -> { confirming = null; render(); }));
+		card.add(link("Cancel", () -> { confirming=null; render(); }));
 	}
 
-	private JPanel titleLine(SavedFile file) {
-		var title = new JLabel();
-		title.putClientProperty("html.disable", true);
-		title.setText(file.title != null ? file.title : partName(file.name, "Part"));
+	private JPanel titleLine(SavedFile file){
+		var title=new JLabel();
+		title.putClientProperty("html.disable",true);
+		title.setText(file.title != null ? file.title : partName(file.name,"Part"));
 		title.setForeground(Color.WHITE);
-		if (RecordingPin.matches(pin, file)) {
+		if(RecordingPin.matches(pin,file)){
 			title.setIcon(PanelIcon.PIN);
 			title.setToolTipText("Pinned to Recent clips");
 		}
-		var length = new JLabel(file.seconds > 0 ? clock(file.seconds) : "");
+		var length=new JLabel(file.seconds>0 ? clock(file.seconds) : "");
 		length.setForeground(LIGHT_GRAY_COLOR);
-		if (!file.hasMicrophone) return ends(title, length);
-		var mic = new JLabel("MIC");
+		if(!file.hasMicrophone) return ends(title,length);
+		var mic=new JLabel("MIC");
 		mic.setForeground(BRAND_ORANGE);
-		mic.setFont(mic.getFont().deriveFont(Font.BOLD, 11f));
+		mic.setFont(mic.getFont().deriveFont(Font.BOLD,11f));
 		mic.getAccessibleContext().setAccessibleName("Microphone audio in local file");
-		tip(mic, "micFile");
-		return ends(title, ends(mic, length));
+		tip(mic,"micFile");
+		return ends(title, ends(mic,length));
 	}
 
-	private JPanel clipCard(SavedFile file, State state, long now) {
-		var card = column();
+	private JPanel clipCard(SavedFile file, State state, long now){
+		var card=column();
 		card.setOpaque(true);
 		card.setBackground(DARKER_GRAY_COLOR);
-		card.setBorder(createEmptyBorder(7, 9, 7, 9));
-		var title = titleLine(file);
+		card.setBorder(createEmptyBorder(7,9,7,9));
+		var title=titleLine(file);
 		title.setToolTipText(file.title == null ? file.name : file.title);
 		card.add(title);
-		var open = link("Watch", () -> watch(file));
+		var open=link("Watch", () -> watch(file));
 		open.setToolTipText("Watch in a floating window.");
 
-		if (file == pin) {
-			var unpin = link("Unpin", () -> plugin.togglePin(file.name, file.title));
-			tip(unpin, "unpin");
-			card.add(ends(open, unpin));
+		if(file == pin){
+			var unpin=link("Unpin", () -> plugin.togglePin(file.name,file.title));
+			tip(unpin,"unpin");
+			card.add(ends(open,unpin));
 			return fitHeight(card);
 		}
-		Kind kind = state == null ? NONE : state.kind;
-		boolean ready = kind == READY, failed = kind == FAILED;
-		JButton primary = null;
-		if (ready || kind == EXPIRED) {
-			primary = link(ready ? "Copy link" : "Check link", () -> plugin.copyExistingLink(file.name, file.title));
-			if (!ready) tip(primary, "check");
-		} else if (state != null && !state.pending()) {
-			boolean again = kind == UNAVAILABLE;
-			primary = link(again ? "Upload again" : failed ? "Retry" : "Upload", () -> plugin.shareClip(file.name, file.title));
+		Kind kind=state == null ? NONE : state.kind;
+		boolean ready=kind == READY, failed=kind == FAILED;
+		JButton primary=null;
+		if(ready || kind == EXPIRED){
+			primary=link(ready ? "Copy link" : "Check link", () -> plugin.copyExistingLink(file.name,file.title));
+			if(!ready) tip(primary,"check");
+		} else if(state != null && !state.pending()){
+			boolean again=kind == UNAVAILABLE;
+			primary=link(again ? "Upload again" : failed ? "Retry" : "Upload", () -> plugin.shareClip(file.name,file.title));
 			primary.setToolTipText(again ? help("replace")
 				: failed ? state.reason : help("upload"));
 		}
-		JButton more = null;
-		boolean showing = file.name.equals(expanded);
-		boolean canDelete = file.path != null && (state == null || !state.pending());
-		if ((ready || canShareWithParty() || clearable.contains(file) || canDelete)
-			&& !file.name.equals(confirming) && !file.name.equals(deleting)) {
-			more = link("", () -> { expanded = file.name.equals(expanded) ? null : file.name; render(); });
+		JButton more=null;
+		boolean showing=file.name.equals(expanded);
+		boolean canDelete=file.path != null && (state == null || !state.pending());
+		if((ready || canShareWithParty() || clearable.contains(file) || canDelete)
+			&& !file.name.equals(confirming) && !file.name.equals(deleting)){
+			more=link("", () -> { expanded=file.name.equals(expanded) ? null : file.name; render(); });
 			more.setIcon(PanelIcon.MORE);
 			more.setContentAreaFilled(showing);
 			more.setToolTipText(showing ? "Hide actions" : "More actions");
 			more.getAccessibleContext().setAccessibleName(more.getToolTipText());
 		}
-		card.add(ends(links(open, primary), more));
-		var routes = plugin.webhooks();
-		int destinations = routes == null ? 0 : routes.destinations(file.delivery);
-		if (destinations > 0 && !ready) {
-			card.add(words("Uploading sends this link to " + destinations + (destinations == 1 ? " webhook." : " webhooks."),
+		card.add(ends(links(open,primary), more));
+		var routes=plugin.webhooks();
+		int destinations=routes == null ? 0 : routes.destinations(file.delivery);
+		if(destinations>0 && !ready){
+			card.add(words("Uploading sends this link to " + destinations+(destinations==1 ? " webhook." : " webhooks."),
 				BRAND_ORANGE));
 		}
-		if (kind != NONE) {
-			var meta = new JLabel(linkWords(state, now));
+		if(kind != NONE){
+			var meta=new JLabel(linkWords(state,now));
 			meta.setAlignmentX(LEFT_ALIGNMENT);
 			meta.setForeground(failed ? PROGRESS_ERROR_COLOR : LIGHT_GRAY_COLOR);
-			if (ready) meta.setIcon(PanelIcon.LINK);
-			if (failed) meta.setToolTipText(state.reason);
-			if (ready) {
+			if(ready) meta.setIcon(PanelIcon.LINK);
+			if(failed) meta.setToolTipText(state.reason);
+			if(ready){
 				meta.setToolTipText(state.permanent() ? help("permanent")
 					: "Anyone with the link can watch until "
 					+ DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(state.expiresAt)) + ".");
 			}
 			card.add(meta);
-			if (ready && state.hasMicrophone) {
+			if(ready && state.hasMicrophone){
 				card.add(words(state.voiceIncluded ? "Link includes voice" : "Link excludes voice",
 					state.voiceIncluded ? BRAND_ORANGE : LIGHT_GRAY_COLOR));
 			}
-			if (kind == ASKING) card.add(question(file, state));
+			if(kind == ASKING) card.add(question(file,state));
 		}
-		if ((more != null && showing) || file.name.equals(deleting)) {
-			secondaryActions(card, file, ready, canDelete);
+		if((more != null && showing) || file.name.equals(deleting)){
+			secondaryActions(card,file,ready,canDelete);
 		}
-		partyQuestion(card, file);
+		partyQuestion(card,file);
 		return fitHeight(card);
 	}
 
-	private void secondaryActions(JPanel card, SavedFile file, boolean ready, boolean canDelete) {
-		Kept kept = ready ? plugin.keptLink(file.name) : null;
-		boolean own = kept != null && kept.ownerKey != null;
+	private void secondaryActions(JPanel card, SavedFile file, boolean ready, boolean canDelete){
+		Kept kept=ready ? plugin.keptLink(file.name) : null;
+		boolean own=kept != null && kept.ownerKey != null;
 		card.add(createVerticalStrut(4));
-		var rule = new JPanel(null);
+		var rule=new JPanel(null);
 		rule.setBackground(MEDIUM_GRAY_COLOR);
-		rule.setPreferredSize(new Dimension(0, 1));
+		rule.setPreferredSize(new Dimension(0,1));
 		rule.setAlignmentX(LEFT_ALIGNMENT);
 		card.add(fitHeight(rule));
 		card.add(createVerticalStrut(4));
-		if (own && file.name.equals(deleting)) {
-			guestActions(card, file);
+		if(own && file.name.equals(deleting)){
+			guestActions(card,file);
 			return;
 		}
-		if (canShareWithParty()) {
+		if(canShareWithParty()){
 			card.add(link("Share with party", () -> {
-				var replay = plugin.partyReplay();
-				if (replay == null) return;
-				expanded = null;
-				confirming = file.name;
-				confirmed = replay.audience();
+				var replay=plugin.partyReplay();
+				if(replay == null) return;
+				expanded=null;
+				confirming=file.name;
+				confirmed=replay.audience();
 				render();
 			}));
 		}
-		if (ready) {
-			card.add(link("Open link", () -> { expanded = null; plugin.openLink(file.name); render(); }));
+		if(ready){
+			card.add(link("Open link", () -> { expanded=null; plugin.openLink(file.name); render(); }));
 		}
-		if (clearable.contains(file)) {
-			var remove = link("Remove from list", () -> removeRecent(file));
-			tip(remove, "hide");
+		if(clearable.contains(file)){
+			var remove=link("Remove from list", () -> removeRecent(file));
+			tip(remove,"hide");
 			card.add(remove);
 		}
-		if (canDelete) {
-			var delete = warning("Delete local…", () -> {
-				expanded = null;
+		if(canDelete){
+			var delete=warning("Delete local…", () -> {
+				expanded=null;
 				render();
-				plugin.viewer().choose(this, file.path);
+				plugin.viewer().choose(this,file.path);
 			});
-			tip(delete, "delete");
+			tip(delete,"delete");
 			card.add(delete);
 		}
-		if (own) guestActions(card, file);
+		if(own) guestActions(card,file);
 	}
 
-	private void guestActions(JPanel card, SavedFile file) {
-		if (file.name.equals(deleting)) {
+	private void guestActions(JPanel card, SavedFile file){
+		if(file.name.equals(deleting)){
 			card.add(words(help("deleteLink"), Color.WHITE));
-			var remove = warning("Delete link", () -> { deleting = null; plugin.deleteLink(file.name, file.title); render(); });
-			card.add(links(remove, link("Keep", () -> { deleting = null; render(); })));
+			var remove=warning("Delete link", () -> { deleting=null; plugin.deleteLink(file.name,file.title); render(); });
+			card.add(links(remove, link("Keep", () -> { deleting=null; render(); })));
 		} else {
-			card.add(link("Save to account", () -> { expanded = null; plugin.saveToAccount(file.name); render(); }));
-			card.add(warning("Delete link…", () -> { expanded = null; deleting = file.name; render(); }));
+			card.add(link("Save to account", () -> { expanded=null; plugin.saveToAccount(file.name); render(); }));
+			card.add(warning("Delete link…", () -> { expanded=null; deleting=file.name; render(); }));
 		}
 	}
 
-	private JPanel question(SavedFile file, State state) {
-		var box = column();
-		box.setBorder(createEmptyBorder(4, 0, 0, 0));
-		if (!plugin.uploadAgreed()) box.add(words(help("warnUpload"), BRAND_ORANGE));
+	private JPanel question(SavedFile file, State state){
+		var box=column();
+		box.setBorder(createEmptyBorder(4,0,0,0));
+		if(!plugin.uploadAgreed()) box.add(words(help("warnUpload"), BRAND_ORANGE));
 		box.add(sharingGuide());
 		box.add(createVerticalStrut(6));
-		var microphone = option("Include microphone audio");
-		if (state.hasMicrophone) {
+		var microphone=option("Include microphone audio");
+		if(state.hasMicrophone){
 			microphone.setAlignmentX(LEFT_ALIGNMENT);
 			box.add(microphone);
 			box.add(words(help("voice"),
 				BRAND_ORANGE));
 			box.add(createVerticalStrut(6));
 		}
-		var remember = option("Remember choice");
-		var buttons = answers();
-		boolean ask = state.screen == Screen.ASK;
-		java.util.function.Consumer<Boolean> answer = include ->
+		var remember=option("Remember choice");
+		var buttons=answers();
+		boolean ask=state.screen == Screen.ASK;
+		java.util.function.Consumer<Boolean> answer=include ->
 			plugin.answerLink(file.name, file.title, include, ask && remember.isSelected(), microphone.isSelected());
-		if (ask) {
+		if(ask){
 			box.add(words(help("askInterface"), LIGHT_GRAY_COLOR));
 			box.add(createVerticalStrut(6));
 			buttons.add(button(state.hasMicrophone ? "Upload without interface" : "Upload the scene only", () -> answer.accept(false)));
 			buttons.add(button("Upload with my interface", () -> answer.accept(true)));
 		} else {
-			boolean include = state.screen == Screen.INCLUDE;
+			boolean include=state.screen == Screen.INCLUDE;
 			box.add(words(include ? help("include")
 				: help("exclude"), LIGHT_GRAY_COLOR));
 			box.add(createVerticalStrut(6));
@@ -763,120 +763,120 @@ public final class EmbertidePanel extends PluginPanel {
 		}
 		box.add(fitHeight(buttons));
 		box.add(createVerticalStrut(4));
-		var bottom = transparent(new BorderLayout());
+		var bottom=transparent(new BorderLayout());
 		bottom.setAlignmentX(LEFT_ALIGNMENT);
-		if (ask) {
-			tip(remember, "remember");
-			bottom.add(remember, WEST);
+		if(ask){
+			tip(remember,"remember");
+			bottom.add(remember,WEST);
 		}
 		bottom.add(link("Cancel", () -> plugin.answerLink(file.name, file.title, null, false, false)), EAST);
 		box.add(fitHeight(bottom));
 		return fitHeight(box);
 	}
 
-	private static JCheckBox option(String text) {
-		var box = new JCheckBox(text);
+	private static JCheckBox option(String text){
+		var box=new JCheckBox(text);
 		box.setOpaque(false);
 		box.setForeground(LIGHT_GRAY_COLOR);
 		return box;
 	}
 
-	private static JLabel words(String text, Color colour) {
-		var words = new JLabel("<html><body style='width:155px'>" + text + "</body></html>");
-		if (colour != null) words.setForeground(colour);
+	private static JLabel words(String text, Color colour){
+		var words=new JLabel("<html><body style='width:155px'>" + text + "</body></html>");
+		if(colour != null) words.setForeground(colour);
 		words.setAlignmentX(LEFT_ALIGNMENT);
 		return words;
 	}
 
-	private boolean agreesToConnect() {
-		if (plugin.uploadAgreed()) return true;
-		Object[] message = {words(help("warnConnect"), null), sharingGuide()};
-		boolean yes = JOptionPane.showConfirmDialog(this, message, "Connect to Embertide",
+	private boolean agreesToConnect(){
+		if(plugin.uploadAgreed()) return true;
+		Object[] message={words(help("warnConnect"), null), sharingGuide()};
+		boolean yes=JOptionPane.showConfirmDialog(this, message, "Connect to Embertide",
 			JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION;
-		if (yes) plugin.agreeToUploads();
+		if(yes) plugin.agreeToUploads();
 		return yes;
 	}
 
-	private static JButton sharingGuide() {
+	private static JButton sharingGuide(){
 		return link("What gets shared?", () -> LinkBrowser.browse(EmbertideConfig.SHARING_GUIDE));
 	}
 
-	private static JPanel answers() {
-		var panel = transparent(new GridLayout(0, 1, 0, 4));
+	private static JPanel answers(){
+		var panel=transparent(new GridLayout(0,1,0,4));
 		panel.setAlignmentX(LEFT_ALIGNMENT);
 		return panel;
 	}
 
-	private static JPanel transparent(LayoutManager layout) {
-		var panel = new JPanel(layout);
+	private static JPanel transparent(LayoutManager layout){
+		var panel=new JPanel(layout);
 		panel.setOpaque(false);
 		return panel;
 	}
 
-	static <T extends JComponent> T fitHeight(T panel) {
+	static <T extends JComponent> T fitHeight(T panel){
 		panel.setMaximumSize(new Dimension(Integer.MAX_VALUE, panel.getPreferredSize().height));
 		return panel;
 	}
 
-	private static JPanel ends(JComponent left, JComponent right) {
-		return fitHeight(row(left, right, 6));
+	private static JPanel ends(JComponent left, JComponent right){
+		return fitHeight(row(left,right,6));
 	}
 
-	static JPanel row(JComponent left, JComponent right, int gap) {
-		var line = transparent(new BorderLayout(gap, 0));
+	static JPanel row(JComponent left, JComponent right, int gap){
+		var line=transparent(new BorderLayout(gap,0));
 		line.setAlignmentX(LEFT_ALIGNMENT);
-		line.add(left, CENTER);
-		if (right != null) line.add(right, EAST);
+		line.add(left,CENTER);
+		if(right != null) line.add(right,EAST);
 		return line;
 	}
 
-	private static JPanel links(JButton... links) {
-		var line = box(BoxLayout.X_AXIS);
-		for (var link : links) {
-			if (link == null) continue;
-			if (line.getComponentCount() > 0) line.add(Box.createHorizontalStrut(15));
+	private static JPanel links(JButton... links){
+		var line=box(BoxLayout.X_AXIS);
+		for(var link : links){
+			if(link == null) continue;
+			if(line.getComponentCount()>0) line.add(Box.createHorizontalStrut(15));
 			line.add(link);
 		}
 		return fitHeight(line);
 	}
 
-	static JPanel column() { return box(BoxLayout.Y_AXIS); }
+	static JPanel column(){ return box(BoxLayout.Y_AXIS); }
 
-	private static JPanel box(int axis) {
-		var panel = transparent(null);
-		panel.setLayout(new BoxLayout(panel, axis));
+	private static JPanel box(int axis){
+		var panel=transparent(null);
+		panel.setLayout(new BoxLayout(panel,axis));
 		panel.setAlignmentX(LEFT_ALIGNMENT);
 		return panel;
 	}
 
-	public static JButton button(String label, Runnable action) {
-		var button = new JButton(label);
+	public static JButton button(String label, Runnable action){
+		var button=new JButton(label);
 		button.addActionListener(e -> action.run());
 		return button;
 	}
 
-	private static JButton warning(String label, Runnable action) {
-		var button = link(label, action);
+	private static JButton warning(String label, Runnable action){
+		var button=link(label,action);
 		button.setForeground(PROGRESS_ERROR_COLOR);
 		return button;
 	}
 
-	private static JButton link(String label, Runnable action) {
-		var link = button(label, action);
+	private static JButton link(String label, Runnable action){
+		var link=button(label,action);
 		link.setForeground(BRAND_ORANGE);
 		link.setContentAreaFilled(false);
 		link.setOpaque(false);
-		link.setBorder(createEmptyBorder(2, 0, 2, 0));
+		link.setBorder(createEmptyBorder(2,0,2,0));
 		link.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 		link.setAlignmentX(LEFT_ALIGNMENT);
 		return link;
 	}
 
-	private void showRecover(boolean recover) {
-		if (Boolean.valueOf(recover).equals(recoverShown)) return;
-		recoverShown = recover;
+	private void showRecover(boolean recover){
+		if(Boolean.valueOf(recover).equals(recoverShown)) return;
+		recoverShown=recover;
 		actions.removeAll();
-		if (recover) {
+		if(recover){
 			actions.add(retry);
 			actions.add(discard);
 		}
@@ -884,11 +884,11 @@ public final class EmbertidePanel extends PluginPanel {
 		actions.revalidate();
 	}
 
-	private static JTextArea text(String content) {
+	private static JTextArea text(String content){
 		return wrap(new JTextArea(content));
 	}
 
-	public static JTextArea wrap(JTextArea area) {
+	public static JTextArea wrap(JTextArea area){
 		area.setEditable(false);
 		area.setFocusable(false);
 		area.setLineWrap(true);
@@ -903,16 +903,16 @@ public final class EmbertidePanel extends PluginPanel {
 	}
 
 	@Override
-	public void onActivate() {
+	public void onActivate(){
 		audio.activate();
 		refresh.start();
 	}
 
 	@Override
-	public void onDeactivate() {
+	public void onDeactivate(){
 		audio.deactivate();
 		refresh.stop();
 	}
 
-	void dispose() { onDeactivate(); }
+	void dispose(){ onDeactivate(); }
 }
