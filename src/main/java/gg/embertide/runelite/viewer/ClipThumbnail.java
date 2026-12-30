@@ -18,21 +18,26 @@ public final class ClipThumbnail {
 
 	private ClipThumbnail(){}
 
-	public static byte[] render(Gson gson, Client client, ClientThread clientThread, byte[] gzip){
-		if(client == null || clientThread == null || gzip == null || gzip.length > RecordingReader.MAX_BYTES) return null;
+	public static CompletableFuture<byte[]> render(Gson gson, Client client, ClientThread clientThread, byte[] gzip, Executor worker){
+		if(client==null || clientThread==null || gzip==null || gzip.length>RecordingReader.MAX_BYTES)
+			return CompletableFuture.completedFuture(null);
 		CompletableFuture<FloatingFrame> ready=new CompletableFuture<>();
 		try {
 			Recording recording=new RecordingReader(gson).read(new ByteArrayInputStream(gzip));
 			clientThread.invokeLater(new Capture(client, recording, moment(recording), ready));
-			var frame=ready.get(1,TimeUnit.SECONDS);
-			if(frame == null) return null;
+		} catch(IOException | RuntimeException unavailable){
+			ready.complete(null);
+		}
+		return ready.completeOnTimeout(null,1,TimeUnit.SECONDS).thenApplyAsync(ClipThumbnail::renderFrame,worker);
+	}
+
+	private static byte[] renderFrame(FloatingFrame frame){
+		if(frame==null) return null;
+		try {
 			var image=new BufferedImage(ReplayRaster.WIDTH, ReplayRaster.HEIGHT, BufferedImage.TYPE_INT_RGB);
 			frame.render(new ReplayRaster(), image);
 			return jpeg(image);
-		} catch(InterruptedException cancelled){
-			Thread.currentThread().interrupt();
-			return null;
-		} catch(IOException | ExecutionException | TimeoutException | RuntimeException unavailable){ return null; } finally { ready.cancel(false); }
+		} catch(IOException | RuntimeException unavailable){ return null; }
 	}
 
 	static double moment(Recording recording){

@@ -36,8 +36,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -775,6 +777,7 @@ public class WorldHopTest
 	{
 		set("clipShare", new ClipShare((method, url, headers, body) -> {
 			uploadSteps.add(method);
+			if ("HEAD".equals(method)) { return new ClipShare.Answer(200, "ready"); }
 			if (url.endsWith("/devices")) { return new ClipShare.Answer(200, "{\"device_token\":\"device\"}"); }
 			if (url.endsWith("/devices/status")) { return new ClipShare.Answer(200, "{\"connected\":false,\"expires_at\":9}"); }
 			if (url.endsWith("/uploads")) { return new ClipShare.Answer(200, "{\"recording_id\":\"" + GUEST_RECORDING + "\",\"upload_id\":\"up\"}"); }
@@ -831,6 +834,46 @@ public class WorldHopTest
 			assertEquals(1, plugin.panelState().clips.size());
 		}
 		finally { temp.delete(); }
+	}
+
+	@Test
+	public void aStalledPreviewKeepsUploadOrderWithoutBlockingTheWorker() throws Exception
+	{
+		String rows = "{'type':'mccr.header','format':'mccr/0.1','game':'osrs'}\n"
+			+ "{'type':'osrs.poses','elapsed_s':0,'payload':{'poses':[['player',80,80,0,0,0,-1,-1,0,-1,7]]}}\n"
+			+ "{'type':'mccr.capture_end','elapsed_s':2}\n";
+		try (GZIPOutputStream clip = new GZIPOutputStream(file))
+		{
+			clip.write(rows.replace('\'', '"').getBytes(StandardCharsets.UTF_8));
+		}
+		List<byte[]> uploaded = new ArrayList<>();
+		fakeGuestUploads(new ArrayList<>(), uploaded);
+		var tasks = new LinkedBlockingQueue<Runnable>();
+		var worker = mock(ScheduledExecutorService.class);
+		doAnswer(call -> { tasks.add(call.getArgument(0)); return null; }).when(worker).execute(any(Runnable.class));
+		set("network", worker);
+		plugin.clipboard = url -> {};
+		when(config.clipShareAgreed()).thenReturn(true);
+		when(config.clipThumbnail()).thenReturn(true, false);
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(file.toByteArray()));
+		when(folder.openOutputStream()).thenAnswer(call -> new ByteArrayOutputStream());
+		set("savedClips", List.of(new EmbertidePlugin.SavedFile("first.e4d", 2, "First").at(folder),
+			new EmbertidePlugin.SavedFile("second.e4d", 2, "Second").at(folder)));
+		plugin.shareClip("first.e4d", "First");
+		plugin.shareClip("second.e4d", "Second");
+		tasks.remove().run();
+		verify(clientThread).invokeLater(any(BooleanSupplier.class));
+		assertTrue(tasks.isEmpty());
+		assertTrue(uploaded.isEmpty());
+		while (uploaded.size() < 2)
+		{
+			Runnable next = tasks.poll(3, TimeUnit.SECONDS);
+			assertTrue("upload did not resume", next != null);
+			next.run();
+		}
+		var parts = new ClipShare.Parts(false, false);
+		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, parts, new byte[0]), uploaded.get(0));
+		assertArrayEquals(ClipShare.forUpload(file.toByteArray(), gson, parts, null), uploaded.get(1));
 	}
 
 	@Test

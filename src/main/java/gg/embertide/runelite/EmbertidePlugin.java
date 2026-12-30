@@ -101,6 +101,7 @@ public class EmbertidePlugin extends Plugin {
 	@Inject private Gson gson;
 	@Inject private ScheduledExecutorService executor;
 	private volatile ScheduledExecutorService network;
+	private CompletableFuture<Void> uploads=CompletableFuture.completedFuture(null);
 	@Inject private ItemManager itemManager;
 	@Inject private ChatMessageManager chatMessageManager;
 	private final ClipChat clipChat=new ClipChat();
@@ -258,8 +259,12 @@ public class EmbertidePlugin extends Plugin {
 		partySocket.unregisterMessage(EmbertideReplayMessage.class);
 		eventBus.unregister(viewer);
 		viewer.shutDown();
-		var closing=network;
-		network=null;
+		ScheduledExecutorService closing;
+		synchronized (this){
+			closing=network;
+			network=null;
+			uploads=CompletableFuture.completedFuture(null);
+		}
 		if(closing != null) closing.shutdownNow();
 	}
 
@@ -652,7 +657,7 @@ public class EmbertidePlugin extends Plugin {
 	}
 
 	private void stopSharingAndListening(){
-		links.endPreviews();
+		links.endUploads();
 		stopMicrophone();
 		clipResults.clear();
 		var routes=webhooks;
@@ -1020,12 +1025,33 @@ public class EmbertidePlugin extends Plugin {
 		queueUpload(from, name, title, new ClipShare.Parts(screen, includeMicrophone && prompt.hasMicrophone), prompt.hasMicrophone);
 	}
 
-	private void queueUpload(Filepath from, String name, String title, ClipShare.Parts include, boolean hasMicrophone){
+	// One file in memory at a time. Waiting for the client snapshot leaves the network worker free.
+	private synchronized void queueUpload(Filepath from, String name, String title, ClipShare.Parts include, boolean hasMicrophone){
+		var on=network;
+		if(on==null || !enabled){ links.cancel(name); return; }
 		links.uploading(name,0);
 		toast.hold("Uploading clip…");
-		onNetwork(() -> {
-			try { uploadClip(from, name, title, readClip(name), include, hasMicrophone); }
-			catch(IOException | RuntimeException e){ failedLink(name,title,e); }
+		uploads=uploads.thenComposeAsync(ignored -> {
+			if(!enabled || network!=on) return CompletableFuture.completedFuture(null);
+			try {
+				byte[] file=readClip(name);
+				boolean preview=config.clipThumbnail();
+				CompletableFuture<byte[]> image=preview ? ClipThumbnail.render(gson,client,clientThread,file,on)
+					: CompletableFuture.completedFuture(null);
+				return image.thenAcceptAsync(bytes -> {
+					if(!enabled || network!=on) return;
+					byte[] thumbnail=preview && bytes==null ? new byte[0] : bytes;
+					try { uploadClip(from,name,title,file,include,hasMicrophone,thumbnail); }
+					catch(IOException e){ throw new CompletionException(e); }
+				},on);
+			} catch(IOException e){
+				return CompletableFuture.<Void>failedFuture(e);
+			}
+		},on).exceptionally(error -> {
+			var cause=error instanceof CompletionException ? error.getCause() : error;
+			if(cause instanceof Error) throw (Error)cause;
+			if(enabled && network==on) failedLink(name,title,cause);
+			return null;
 		});
 	}
 
@@ -1061,11 +1087,10 @@ public class EmbertidePlugin extends Plugin {
 	}
 
 	private void uploadClip(Filepath from, String name, String title, byte[] file, ClipShare.Parts include,
-		boolean hasMicrophone) throws IOException {
+		boolean hasMicrophone, byte[] thumbnail) throws IOException {
 		var share=share(from);
 		var local=savedFile(name);
 		double seconds=local == null ? 0 : local.seconds;
-		byte[] thumbnail = config.clipThumbnail() ? Objects.requireNonNullElse(ClipThumbnail.render(gson, client, clientThread, file), new byte[0]) : null;
 		var link=share.upload(file, title, name, seconds, include, thumbnail,
 			percent -> {
 				links.uploading(name,percent);
@@ -1228,11 +1253,11 @@ public class EmbertidePlugin extends Plugin {
 		});
 	}
 
-	private static String explanation(Exception e){
+	private static String explanation(Throwable e){
 		return e.getMessage() == null ? "something went wrong." : e.getMessage();
 	}
 
-	private void failedLink(String name, String title, Exception e){
+	private void failedLink(String name, String title, Throwable e){
 		log.warn("Could not upload a clip",e);
 		var why=explanation(e);
 		links.failed(name,why);

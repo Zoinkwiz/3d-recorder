@@ -5,6 +5,7 @@ import java.awt.image.DataBufferInt;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
@@ -85,12 +86,17 @@ public class ClipThumbnailTest
 			return null;
 		}).when(thread).invokeLater(any(BooleanSupplier.class));
 		byte[] gzip = clip("1.8", 0);
-		CompletableFuture<byte[]> image = CompletableFuture.supplyAsync(() -> ClipThumbnail.render(TestJson.GSON, client, thread, gzip));
+		var worker = new ArrayDeque<Runnable>();
+		CompletableFuture<byte[]> image = ClipThumbnail.render(TestJson.GSON, client, thread, gzip, worker::add);
+		assertFalse(image.isDone());
+		assertTrue(worker.isEmpty());
 		BooleanSupplier snapshot = queued.get(3, TimeUnit.SECONDS);
 		verifyNoInteractions(client);
 		assertTrue(snapshot.getAsBoolean());
 		verify(client).loadModelData(9);
+		assertFalse(image.isDone());
 		clearInvocations(client);
+		worker.remove().run();
 		BufferedImage still = decode(image.get(3, TimeUnit.SECONDS));
 		assertTrue(Arrays.stream(still.getRGB(0, 0, 704, 396, null, 0, 704)).distinct().count() > 10);
 		verifyNoInteractions(client);
@@ -115,7 +121,7 @@ public class ClipThumbnailTest
 			assertTrue(capture.getAsBoolean());
 			return null;
 		}).when(thread).invokeLater(any(BooleanSupplier.class));
-		assertNull(ClipThumbnail.render(TestJson.GSON, client, thread, clip("1", 0)));
+		assertNull(ClipThumbnail.render(TestJson.GSON, client, thread, clip("1", 0), Runnable::run).get());
 		verify(client, times(24)).getTextureProvider();
 	}
 
@@ -124,7 +130,7 @@ public class ClipThumbnailTest
 	{
 		Client client = mock(Client.class);
 		ClientThread thread = mock(ClientThread.class);
-		assertNull(ClipThumbnail.render(TestJson.GSON, client, thread, new byte[]{0}));
+		assertNull(ClipThumbnail.render(TestJson.GSON, client, thread, new byte[]{0}, Runnable::run).get());
 		verifyNoInteractions(thread);
 		CompletableFuture<BooleanSupplier> queued = new CompletableFuture<>();
 		doAnswer(call -> {
@@ -132,7 +138,7 @@ public class ClipThumbnailTest
 			return null;
 		}).when(thread).invokeLater(any(BooleanSupplier.class));
 		byte[] gzip = clip("1", 0);
-		CompletableFuture<byte[]> image = CompletableFuture.supplyAsync(() -> ClipThumbnail.render(TestJson.GSON, client, thread, gzip));
+		CompletableFuture<byte[]> image = ClipThumbnail.render(TestJson.GSON, client, thread, gzip, Runnable::run);
 		assertNull(image.get(3, TimeUnit.SECONDS));
 		assertTrue(queued.get(1, TimeUnit.SECONDS).getAsBoolean());
 		verifyNoInteractions(client);

@@ -228,7 +228,9 @@ public class ClipDeliveryTest
 		links.forget("deleted");
 		scheduled.remove().run();
 		start("cancelled", WATCH, states("pending", "ready"));
-		links.endPreviews();
+		links.uploading("waiting", 0);
+		links.endUploads();
+		assertEquals(ClipLinks.Kind.NONE, plugin.linkState("waiting").kind);
 		scheduled.remove().run();
 		assertTrue(posted.isEmpty());
 		assertTrue(copied.isEmpty());
