@@ -44,12 +44,23 @@ final class ClipShare {
 
 	static byte[] forUpload(byte[] file, Gson gson, boolean includeScreen, byte[] thumbnail) throws IOException {
 		var out=new ByteArrayOutputStream(file.length);
-		try (var zip=new GZIPOutputStream(out)){
-			filter(gson, new ByteArrayInputStream(file), zip, line -> {
-				String type=rowType(line,gson);
-				return RowTypes.MICROPHONE.equals(type) || (type.isEmpty() && line.contains("\"pcm16le\""))
-					|| (!includeScreen && SCREEN_ROWS.contains(type));
-			});
+		try (var zip=new GZIPOutputStream(out);
+			var source=new BufferedInputStream(new GZIPInputStream(new ByteArrayInputStream(file)))){
+			if(RawFrames.detected(source)){
+				var reader=new RawRecordingReader(gson,source);
+				writeHeader(zip,reader.next());
+				for(JsonObject row; (row=reader.next()) != null; ){
+					writeRow(zip,row.toString(),gson,includeScreen);
+				}
+			} else {
+				var in=new BufferedReader(new InputStreamReader(source,UTF_8));
+				writeHeader(zip,gson.fromJson(in.readLine(),JsonObject.class));
+				for(String line; (line=in.readLine()) != null; ){
+					writeRow(zip,line,gson,includeScreen);
+				}
+			}
+		} catch(JsonParseException e){
+			throw failure("refusal.not_a_recording");
 		}
 		byte[] gzip=out.toByteArray();
 
@@ -61,45 +72,51 @@ final class ClipShare {
 		return framed.array();
 	}
 
+	private static void writeHeader(OutputStream out, JsonObject header) throws IOException {
+		if(header == null || !new JsonPrimitive(RowTypes.HEADER).equals(header.get("type"))){
+			throw failure("refusal.not_a_recording");
+		}
+		// Only local recordings need source.account for Studio's account grouping.
+		header.remove("source");
+		writeLine(out,header.toString());
+	}
+
+	private static void writeRow(OutputStream out, String line, Gson gson, boolean includeScreen) throws IOException {
+		String type=rowType(line,gson);
+		// An unreadable object could be another header or a private row.
+		if(RowTypes.HEADER.equals(type) || (type.isEmpty() && line.stripLeading().startsWith("{"))){
+			throw failure("refusal.not_a_recording");
+		}
+		if(RowTypes.MICROPHONE.equals(type) || (type.isEmpty() && line.contains("\"pcm16le\""))
+			|| (!includeScreen && SCREEN_ROWS.contains(type))) return;
+		writeLine(out,line);
+	}
+
+	private static void writeLine(OutputStream out, String line) throws IOException {
+		out.write(line.getBytes(UTF_8));
+		out.write('\n');
+	}
+
+	// Scan framing for consent. Expand motion only for the upload copy.
 	static Parts contents(InputStream file, Gson gson) throws IOException {
 		var types=new HashSet<String>();
-		filter(gson, file, null, line -> {
+		Predicate<String> scan=line -> {
 			String type=rowType(line,gson);
 			if(SCREEN_ROWS.contains(type)) types.add("screen");
 			if(RowTypes.MICROPHONE.equals(type)) types.add("microphone");
 			return types.size()==2;
-		});
-		return new Parts(types.contains("screen"), types.contains("microphone"));
-	}
-
-	// Scan framing for consent. Expand motion only for the upload copy.
-	private static void filter(Gson gson, InputStream file, OutputStream out, Predicate<String> match) throws IOException {
+		};
 		try (var source=new BufferedInputStream(new GZIPInputStream(file))){
 			if(RawFrames.detected(source)){
-				if(out == null){
-					RawFrames.scan(source,match);
-					return;
-				}
-				var reader=new RawRecordingReader(gson,source);
-				for(JsonObject row; (row=reader.next()) != null; ){
-					String line=row.toString();
-					if(!match.test(line)){
-						out.write(line.getBytes(UTF_8));
-						out.write('\n');
-					}
-				}
-				return;
-			}
-			var in=new BufferedReader(new InputStreamReader(source,UTF_8));
-			for(String line; (line=in.readLine()) != null; ){
-				if(match.test(line)){
-					if(out == null) return;
-				} else if(out != null){
-					out.write(line.getBytes(UTF_8));
-					out.write('\n');
+				RawFrames.scan(source,scan);
+			} else {
+				var in=new BufferedReader(new InputStreamReader(source,UTF_8));
+				for(String line; (line=in.readLine()) != null; ){
+					if(scan.test(line)) break;
 				}
 			}
 		}
+		return new Parts(types.contains("screen"), types.contains("microphone"));
 	}
 
 	interface Http {

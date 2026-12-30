@@ -9,7 +9,8 @@ import static org.junit.Assert.*;
 
 public class RawRecordingReaderTest {
 	private static final byte[] MAGIC = {'E', '4', 'D', 1};
-	private static final String HEADER = "{'type':'mccr.header','format':'mccr/0.1','game':'osrs','osrs':{}}";
+	private static final String HEADER = "{'type':'mccr.header','format':'mccr/0.1','game':'osrs',"
+		+ "'source':{'account':'private'},'osrs':{}}";
 	private static final String TEMPLATE = "{'id':'demo:r2','ts':'2026-12-28T03:04:05.995000001Z','elapsed_s':0.0,"
 		+ "'type':'osrs.motion','payload':{'dimension':'osrs:surface','samples':[]}}";
 	private static final byte[] FIRST = packet("AgAGcGxheWVyW+jXhgPE44YDgAgBAQAHbnBjOumbqn+6vQGgkwQCKNgECAo");

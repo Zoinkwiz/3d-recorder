@@ -111,6 +111,11 @@ The recorder saves game sound IDs and volume changes. `ReplaySounds` uses
 RuneLite to play effects from the cache. The recorder ignores its own replay
 events so they do not feed back into a new clip.
 
+Studio groups local recordings by `source.account`. For both native and
+legacy clips, `ClipShare` removes the header's `source` field before hashing
+or uploading the copy. Party replays also omit it. Gameplay rows can have
+their own `source` fields, which describe events in the scene.
+
 Older files can contain `osrs.microphone` rows. Keep their local file and
 existing link badges independent. Playback ignores those rows. `ClipShare`
 filters them out of every new upload before hashing, regardless of the

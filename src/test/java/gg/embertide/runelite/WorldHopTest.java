@@ -794,9 +794,19 @@ public class WorldHopTest
 			when(config.clipShareAgreed()).thenReturn(true);
 			plugin.shareLastClip();
 			assertEquals(1, uploaded.size());
-			try (java.io.InputStream in = first.path.openInputStream())
+			byte[] saved;
+			try (var in = first.path.openInputStream())
 			{
-				assertArrayEquals(ClipShare.forUpload(in.readAllBytes(), gson, false, null), uploaded.get(0));
+				saved = in.readAllBytes();
+			}
+			assertArrayEquals(ClipShare.forUpload(saved, gson, false, null), uploaded.get(0));
+			try (var zip = new GZIPInputStream(new ByteArrayInputStream(saved));
+				var copy = new GZIPInputStream(new ByteArrayInputStream(uploaded.get(0))))
+			{
+				var reader = new gg.embertide.runelite.viewer.RawRecordingReader(gson, zip);
+				String key = reader.next().getAsJsonObject("source").get("account").getAsString();
+				assertFalse(key.isEmpty());
+				assertFalse(new String(copy.readAllBytes(), StandardCharsets.UTF_8).contains(key));
 			}
 			assertTrue(root.joinSegment(ClipLinks.FILE).isFile());
 			assertFalse(destination.joinSegment(ClipLinks.FILE).exists());

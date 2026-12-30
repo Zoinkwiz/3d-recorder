@@ -138,7 +138,7 @@ public class ClipShareTest
 		var second = session.record(RowTypes.MOTION, 1, gson.fromJson("{'samples':" + BinaryMotionTest.SECOND + "}", JsonObject.class), "player");
 		try (var zip = new GZIPOutputStream(out))
 		{
-			var header = gson.fromJson("{'type':'mccr.header','osrs':{}}", JsonObject.class);
+			var header = gson.fromJson("{'type':'mccr.header','osrs':{},'source':{'account':'private-id'}}", JsonObject.class);
 			for (var row : List.of(header, first, screen, voice, second))
 			{
 				zip.write(encoder.encode(row));
@@ -153,7 +153,12 @@ public class ClipShareTest
 		assertFalse(none.screen || none.microphone);
 		for (boolean includeScreen : new boolean[]{true, false})
 		{
-			var one = ClipShare.contents(new ByteArrayInputStream(ClipShare.forUpload(original, gson, includeScreen, null)), gson);
+			byte[] copy = ClipShare.forUpload(original, gson, includeScreen, null);
+			var one = ClipShare.contents(new ByteArrayInputStream(copy), gson);
+			try (var zip = new GZIPInputStream(new ByteArrayInputStream(copy)))
+			{
+				assertFalse(new String(zip.readAllBytes(), UTF_8).contains("private-id"));
+			}
 			assertEquals(includeScreen, one.screen);
 			assertFalse(one.microphone);
 		}
@@ -164,6 +169,46 @@ public class ClipShareTest
 			assertEquals("mccr.header", gson.fromJson(lines[0], JsonObject.class).get("type").getAsString());
 			assertEquals(gson.fromJson(gson.toJson(first), JsonObject.class), gson.fromJson(lines[1], JsonObject.class));
 			assertEquals(gson.fromJson(gson.toJson(second), JsonObject.class), gson.fromJson(lines[2], JsonObject.class));
+		}
+	}
+
+	@Test
+	public void guestAndConnectedUploadsStripLocalAccountBeforeHashing() throws IOException
+	{
+		String header = "{\"type\":\"mccr.header\",\"source\":{\"account\":\"local-only\"},\"game\":\"osrs\"}\n";
+		String hit = "{\"type\":\"osrs.hit\",\"payload\":{\"source\":\"player\"}}\n";
+		String screen = "{\"type\":\"osrs.click\"}\n";
+		byte[] original = zipped(header + hit + screen + END);
+		byte[] jpeg = {1, 2, 3};
+		for (boolean connected : new boolean[]{false, true})
+		{
+			paired = connected;
+			for (boolean includeScreen : new boolean[]{false, true})
+			{
+				uploads.clear();
+				String expected = HEADER + hit + (includeScreen ? screen : "") + END;
+				file = framed(expected, jpeg);
+				// The transport also checks each PUT and its part checksum.
+				share.upload(original, "Boss", "clip.e4d", 2, includeScreen, jpeg, percent -> {});
+				assertEquals(connected ? 2 : 1, uploads.size());
+				assertEquals(ClipShare.contentHash(zipped(expected)), uploads.get(0).get("content_sha256").getAsString());
+				if (connected) assertEquals(JsonNull.INSTANCE, uploads.get(1).get("content_sha256"));
+			}
+		}
+		assertEquals(6, completions);
+		assertArrayEquals(zipped(header + hit + screen + END), original);
+	}
+
+	@Test
+	public void unreadableOrRepeatedHeadersStopBeforeAnyNetworkRequest()
+	{
+		String broken = "{\"type\":\"mccr.header\",\"source\":{\"account\":\"local-only\"}\n";
+		for (String rows : List.of("", END, broken + END, HEADER + HEADER + END, HEADER + broken + END))
+		{
+			ClipShare client = new ClipShare((method, url, headers, body) -> {
+				throw new AssertionError("Unexpected network request");
+			}, gson);
+			assertThrows(IOException.class, () -> share(client, zipped(rows), "Boss", "clip.e4d"));
 		}
 	}
 
@@ -588,7 +633,7 @@ public class ClipShareTest
 	@Test
 	public void removingTheInterfaceKeepsSceneRowsAndUnrecognizedLines() throws IOException
 	{
-		String scene = "{\"type\":\"position\",\"payload\":{\"type\":\"osrs.click\"}}\n"
+		String scene = HEADER + "{\"type\":\"position\",\"payload\":{\"type\":\"osrs.click\"}}\n"
 			+ "{\"type\":\"chat.message\"}\n{\"type\":\"osrs.prayers\"}\ninvalid\n";
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		try (GZIPOutputStream zip = new GZIPOutputStream(out))

@@ -378,11 +378,12 @@ settings alone.
 To give another plugin the actual `.e4d` file without an Embertide upload,
 also turn on **Let plugins read original clips**. This is off by default.
 When a plugin requests a file, **every installed RuneLite plugin can read and copy
-the original for 60 seconds**. It may contain chat,
-interface data and clicks even when a shared replay excludes them. Only
-enable this if you trust all your installed plugins. Turning it off stops
-further reads but cannot recall copies. Leave **Upload every clip** off
-if you only want to send files through another plugin.
+the original for 60 seconds**. The file can include the account identifier
+Studio uses to group recordings, plus chat, interface data and clicks
+excluded from a shared replay. Only enable this if you trust all your
+installed plugins. Turning it off stops further reads but cannot recall
+copies. Leave **Upload every clip** off if you only want to send files
+through another plugin.
 
 For an alert with a **Plugin Message** action, set the namespace to
 `3d-recorder` and the name to `clip`. Leave the data empty or use JSON
@@ -594,6 +595,10 @@ silent video. You can share the clip even if rendering fails.
 Before the first upload, the side panel asks you to confirm unless you
 already agreed when connecting your account or enabling **Upload every clip**.
 Embertide receives your IP address, the clip, its title and its file name.
+Studio uses a local identifier to group recordings from the same RuneScape
+account. The plugin removes that identifier from guest uploads, connected
+account uploads and party replays, even when you include the interface.
+Your character name can still appear in the recording and file name.
 RuneLite does not run embertide.gg.
 [See what gets shared](https://embertide.gg/what-the-plugin-records#sharing-clips).
 
