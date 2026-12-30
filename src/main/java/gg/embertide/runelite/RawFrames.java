@@ -80,12 +80,8 @@ public final class RawFrames {
 		}
 	}
 
-	// Consent filters can remove whole JSON frames. Motion references only other motion frames.
-	// A null output scans for the first match. Legacy input remains at its first byte.
-	static boolean filter(BufferedInputStream in, OutputStream out, Predicate<String> omit) throws IOException {
-		if (!detected(in)) return false;
-		copy(in, out, -1, omit);
-		return true;
+	static void scan(InputStream in, Predicate<String> match) throws IOException {
+		copy(in, null, -1, match);
 	}
 
 	// Copy exactly the flushed prefix, even if the failed batch also wrote some bytes.
@@ -93,7 +89,7 @@ public final class RawFrames {
 		if (rows > 0) copy(in, out, rows, null);
 	}
 
-	private static void copy(InputStream in, OutputStream out, int rows, Predicate<String> omit) throws IOException {
+	private static void copy(InputStream in, OutputStream out, int rows, Predicate<String> match) throws IOException {
 		readMagic(in);
 		if (out != null) out.write(MAGIC);
 		byte[] prefix = new byte[5], data = new byte[8192];
@@ -111,11 +107,9 @@ public final class RawFrames {
 			if (i >= 250_000 || (total += size) > 128L * 1024 * 1024) throw new IOException("Recording exceeds the reader budget.");
 			if (size > data.length) data = new byte[size];
 			if (in.readNBytes(data, 0, size) != size) throw new EOFException("Truncated E4D frame.");
-			if (omit != null && tag == JSON && omit.test(new String(data, 0, size, StandardCharsets.UTF_8))) {
-				if (out == null) return;
-				continue;
-			}
-			if (out != null) {
+			if (out == null) {
+				if (tag == JSON && match.test(new String(data, 0, size, StandardCharsets.UTF_8))) return;
+			} else {
 				out.write(tag);
 				out.write(prefix, 0, put(prefix, 0, size));
 				out.write(data, 0, size);

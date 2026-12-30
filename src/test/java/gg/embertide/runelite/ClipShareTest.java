@@ -126,7 +126,7 @@ public class ClipShareTest
 	}
 
 	@Test
-	public void filteringRawClipsPreservesMotionReferencesAndTimes() throws IOException
+	public void uploadingRawClipsExpandsMotionAndKeepsTimesAndConsent() throws IOException
 	{
 		var session = new MccrSession("osrs:surface", 30);
 		var encoder = new RowEncoder(gson, true);
@@ -159,11 +159,11 @@ public class ClipShareTest
 		}
 		try (var zip = new GZIPInputStream(new ByteArrayInputStream(filtered)))
 		{
-			var reader = new gg.embertide.runelite.viewer.RawRecordingReader(zip);
-			reader.next();
-			assertEquals(gson.fromJson(gson.toJson(first), JsonObject.class), reader.next());
-			assertEquals(gson.fromJson(gson.toJson(second), JsonObject.class), reader.next());
-			assertNull(reader.next());
+			var lines = new String(zip.readAllBytes(), UTF_8).lines().toArray(String[]::new);
+			assertEquals(3, lines.length);
+			assertEquals("mccr.header", gson.fromJson(lines[0], JsonObject.class).get("type").getAsString());
+			assertEquals(gson.fromJson(gson.toJson(first), JsonObject.class), gson.fromJson(lines[1], JsonObject.class));
+			assertEquals(gson.fromJson(gson.toJson(second), JsonObject.class), gson.fromJson(lines[2], JsonObject.class));
 		}
 	}
 

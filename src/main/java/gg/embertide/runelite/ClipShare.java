@@ -3,6 +3,7 @@ package gg.embertide.runelite;
 import com.google.gson.*;
 import com.google.gson.annotations.SerializedName;
 import gg.embertide.runelite.viewer.ClipThumbnail;
+import gg.embertide.runelite.viewer.RawRecordingReader;
 import java.io.*;
 import java.nio.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -76,10 +77,24 @@ final class ClipShare {
 		return new Parts(types.contains("screen"), types.contains("microphone"));
 	}
 
-	// Both file formats use the same predicate. With no output, stop at the first match.
+	// Scan framing for consent. Expand motion only for the upload copy.
 	private static void filter(InputStream file, OutputStream out, Predicate<String> match) throws IOException {
 		try (var source = new BufferedInputStream(new GZIPInputStream(file))) {
-			if (RawFrames.filter(source, out, match)) return;
+			if (RawFrames.detected(source)) {
+				if (out == null) {
+					RawFrames.scan(source, match);
+					return;
+				}
+				var reader = new RawRecordingReader(source);
+				for (JsonObject row; (row = reader.next()) != null; ) {
+					String line = row.toString();
+					if (!match.test(line)) {
+						out.write(line.getBytes(UTF_8));
+						out.write('\n');
+					}
+				}
+				return;
+			}
 			var in = new BufferedReader(new InputStreamReader(source, UTF_8));
 			for (String line; (line = in.readLine()) != null; ) {
 				if (match.test(line)) {

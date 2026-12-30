@@ -65,7 +65,9 @@ identifies the binary container. Treat another version after `E4D` as
 unsupported. Existing UTF-8 JSON Lines saves still work, including plain
 coordinates, `delta-milli` and Base64 `binary-v1`. The filename alone cannot
 tell you which decoder to use. Use a gzip library.
-An uploaded copy can contain a JPEG in an optional gzip extra field. Decoding
+For uploads, the recorder expands E4D into gzip-compressed JSON Lines with
+absolute motion coordinates, after applying the chosen sharing permissions.
+The local recording stays binary. An uploaded copy can contain a JPEG in an optional gzip extra field. Decoding
 the gzip stream leaves only the recording rows. A `.partial` may still be
 open. Wait for the save to finish. A RuneLite plugin that requests a clip can
 also receive the raw bytes through the
