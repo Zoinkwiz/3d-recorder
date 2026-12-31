@@ -195,10 +195,20 @@ public final class EmbertidePanel extends PluginPanel {
 			help("desktop"),
 			help("addFolder"),
 			help("browser")};
-		String[] options={"Choose folder…", "Use default", "Close"};
+		String[] options={"Choose folder…", "Use default", "Recover graphics…", "Close"};
 		int choice=JOptionPane.showOptionDialog(this, details, "Recording folder", JOptionPane.DEFAULT_OPTION,
-			JOptionPane.PLAIN_MESSAGE, null, options, options[2]);
+			JOptionPane.PLAIN_MESSAGE, null, options, options[3]);
 		if(choice==1) plugin.chooseFolder(plugin.defaultFolder());
+		if(choice==2){
+			var files=new Filepath.Chooser().setIsOpen().setAcceptsFiles().setCurrentDirectory(current)
+				.addExtensionFilter("Original recording","e4d")
+				.setDialogTitle("Save a private copy with verified graphics").showDialog(this);
+			if(files!=null && files.size()==1){
+				plugin.recoverGraphics(files.get(0)).whenComplete((message,error) -> SwingUtilities.invokeLater(() -> {
+					if(isDisplayable()) JOptionPane.showMessageDialog(this,error==null ? message : "Couldn’t check this recording. Try again.");
+				}));
+			}
+		}
 		if(choice!=0) return;
 		List<Filepath> selected=new Filepath.Chooser().setIsOpen().setAcceptsDirectories()
 			.setDialogTitle("Save new clips and recordings here").setCurrentDirectory(current).showDialog(this);

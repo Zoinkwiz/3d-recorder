@@ -6,6 +6,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
+import java.util.function.Function;
 import java.util.zip.*;
 import javax.swing.SwingUtilities;
 import net.runelite.client.util.*;
@@ -43,12 +44,21 @@ public final class MccrFileRecorder implements Recorder {
 	private long drainedAt=System.nanoTime()-FLUSH_NANOS;
 	private RowEncoder encoder;
 	private boolean raw;
+	private JsonObject opening;
+	private int headerBytes;
+	private final Function<JsonObject,String> identify;
 
 	public MccrFileRecorder(Gson gson, Filepath directory, Supplier<String> stem, Executor worker){
 		this(gson, directory, stem, worker, MAX_BYTES);
 	}
 
 	MccrFileRecorder(Gson gson, Filepath directory, Supplier<String> stem, Executor worker, int capacity){
+		this(gson,directory,stem,worker,capacity,h -> CacheFingerprint.live(h,false));
+	}
+
+	MccrFileRecorder(Gson gson, Filepath directory, Supplier<String> stem, Executor worker, int capacity,
+		Function<JsonObject,String> identify){
+		this.identify=identify;
 		this.gson=gson;
 		this.directory=directory;
 		this.stem=stem;
@@ -73,6 +83,9 @@ public final class MccrFileRecorder implements Recorder {
 		state=State.READY;
 		raw=RowEncoder.compacts(header);
 		encoder=new RowEncoder(gson,raw);
+		if(raw && header.has("started_at") && !header.getAsJsonObject("osrs").has("cache_id")){
+			opening=header.deepCopy();
+		}
 		if(!enqueue(header,false)){
 			state=State.FAILED;
 			error="The recording header exceeds the size budget.";
@@ -93,6 +106,7 @@ public final class MccrFileRecorder implements Recorder {
 			return false;
 		}
 		pending.add(new PackedRows.Chunk(row,1,false));
+		if(count==0) headerBytes=plain;
 		count++;
 		bytes += plain;
 		encoder.kept();
@@ -141,6 +155,25 @@ public final class MccrFileRecorder implements Recorder {
 	}
 
 	private void writePending() throws IOException {
+		// Both the live partial and the finished file start with this same
+		// frame. Never re-read the installation on a failed flush or retry.
+		if(opening!=null){
+			JsonObject header=opening;
+			opening=null;
+			String id=identify.apply(header);
+			if(id!=null){
+				header.getAsJsonObject("osrs").addProperty("cache_id",id);
+				var first=new RowEncoder(gson,true);
+				byte[] frame=first.encode(header);
+				synchronized(this){
+					int next=bytes-headerBytes+first.plain();
+					if(first.plain()<=RawFrames.MAX_FRAME+1 && next<=capacity-END_RESERVE){
+						pending.set(0,new PackedRows.Chunk(frame,1,false));
+						bytes=next;
+					}
+				}
+			}
+		}
 		List<PackedRows.Chunk> chunks;
 		synchronized (this){
 			chunks=new ArrayList<>(pending);

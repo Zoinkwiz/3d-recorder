@@ -11,6 +11,9 @@
   Copyright (c) 2023, ScreteMonge.
 - `viewer/TileGeometry.java`'s thirteen tile masks were checked against the
   `SceneTileModel` format in open-osrs/runelite.
+- `CacheFingerprint.java` uses Apache Commons Compress 1.28.0 to read
+  bzip2 reference tables. Copyright 2002-2025 The Apache Software
+  Foundation. The dependency carries its own LICENSE and NOTICE files.
 - The Gradle 8.10 wrapper is distributed under the Apache License 2.0
   (<https://www.apache.org/licenses/LICENSE-2.0>).
 

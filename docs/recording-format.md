@@ -97,6 +97,21 @@ fields that identify how to read it.
 }
 ```
 
+- Optional `osrs.cache_id` identifies the LIVE graphics at capture. It is the
+  first 16 bytes of SHA-256 in lowercase hex over the ordered reference
+  tables. Each line starts with `index:version` and appends
+  `;archive,signedCRC,version` for each archive. Lines are ASCII, separated
+  by LF without a final LF. The recorder reads the 22 tables on its file
+  worker before the first flush. Partial and completed files share that
+  header. Keep `cache_revision` too. Several patches can share one revision.
+  A missing ID must not be replaced with the newest graphics.
+- For recovery, refresh `cache-revisions.properties` from reviewed patch
+  history. Each line holds the exact ID, its revision and, where known,
+  the next patch's first observation in UTC. This last value only rules
+  out stale evidence. Recovery also requires an unchanged local reference
+  index no newer than the recording, an original filename, matching world
+  and client revisions, a final capture end within a minute of the file
+  timestamp and no existing pin or asset stamp. Work on a copy only.
 - Use the format and profiles for compatibility. The plugin build is in
   `recorder`. The example accepts plain JSON Lines and missing profile labels
   for older files with compatible rows. It rejects unrecognised explicit
