@@ -1,5 +1,6 @@
 package gg.embertide.runelite.viewer;
 
+import gg.embertide.runelite.ReplaySpeeds;
 import java.awt.*;
 import static gg.embertide.runelite.EmbertidePanel.*;
 import java.util.function.Consumer;
@@ -22,8 +23,9 @@ final class WatchPanel extends JPanel {
 	private final JLabel damage=new JLabel();
 	private final JLabel restore=new JLabel(help("reopen"));
 	private final JSlider seek=new JSlider(0,10000,0);
-	private static final double[] RATES={.25, .5, 1, 2, 4};
-	private final JComboBox<String> speed=new JComboBox<>(new String[]{"0.25×", "0.5×", "1×", "2×", "4×"});
+	private final JComboBox<String> speed=new JComboBox<>(ReplaySpeeds.VALUES.stream()
+		.map(rate -> (rate >= 1 ? Integer.toString(rate.intValue()) : rate.toString()) + "×")
+		.toArray(String[]::new));
 	private final JSlider game=new JSlider(0,100);
 	private final JPanel gameRow=level("Game", game, "Game effect volume",
 		help("game"));
@@ -62,7 +64,7 @@ final class WatchPanel extends JPanel {
 		file.putClientProperty("html.disable",true);
 		file.setForeground(Color.WHITE);
 		file.setMinimumSize(new Dimension(0, file.getFontMetrics(file.getFont()).getHeight()));
-		speed.setSelectedIndex(2);
+		speed.setSelectedIndex(ReplaySpeeds.VALUES.indexOf(1.0));
 		seek.setOpaque(false);
 		tip(hits,"hits");
 		damage.setForeground(BRAND_ORANGE);
@@ -114,7 +116,10 @@ final class WatchPanel extends JPanel {
 		seek.addChangeListener(e -> {
 			if(!updating && !seek.getValueIsAdjusting()) viewer.seek(duration*seek.getValue()/10000.0);
 		});
-		speed.addActionListener(e -> { if(!updating) viewer.speed(RATES[speed.getSelectedIndex()]); });
+		speed.addActionListener(e -> {
+			int index=speed.getSelectedIndex();
+			if(!updating && index>=0) viewer.speed(ReplaySpeeds.VALUES.get(index));
+		});
 		game.addChangeListener(e -> viewer.effectsVolume(game.getValue()));
 	}
 
@@ -135,9 +140,8 @@ final class WatchPanel extends JPanel {
 
 	void playback(double rate, boolean looping, boolean hasEffects, boolean playEffects){
 		updating=true;
-		for(int i=0; i < RATES.length; i++){
-			if(rate == RATES[i] && speed.getSelectedIndex() != i) speed.setSelectedIndex(i);
-		}
+		int index=ReplaySpeeds.VALUES.indexOf(rate);
+		if(index>=0 && speed.getSelectedIndex()!=index) speed.setSelectedIndex(index);
 		loop.setSelected(looping);
 		effects.setVisible(hasEffects);
 		effects.setSelected(playEffects);

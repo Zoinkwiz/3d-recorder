@@ -23,7 +23,7 @@ public final class EmbertideReplayMessage extends PartyMemberMessage {
 
 	boolean validClock(){
 		return sequence>0 && sent>0 && seconds>=0 && seconds<=10800
-			&& (rate==.25 || rate==.5 || rate==1 || rate==2 || rate==4);
+			&& ReplaySpeeds.VALUES.contains(rate);
 	}
 
 	@Override public String toString(){ return "Embertide party replay"; }

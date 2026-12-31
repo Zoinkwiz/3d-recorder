@@ -62,6 +62,13 @@ The plugin splits long sessions into several files. If you hop worlds or
 reconnect within five minutes of losing your connection, the plugin starts
 a new file in the same recording. Logging out ends it.
 
+## Slow motion
+
+In **Watch**, choose **0.1×** to make one second of action last ten seconds.
+The menu has steps of 0.1× up to normal speed, plus 0.25×, 0.75×, 2× and
+4×. For a party replay, everyone needs a version with the chosen speed.
+If a friend falls out of sync on an older version, switch back to 1×.
+
 ## Game sounds
 
 In the plugin settings, **Record game effects** is on by default. The file

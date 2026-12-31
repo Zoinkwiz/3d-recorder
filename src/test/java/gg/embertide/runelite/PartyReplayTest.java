@@ -285,6 +285,25 @@ public class PartyReplayTest
 	}
 
 	@Test
+	public void partyClocksAcceptOnlyOfferedRatesAndAccountForSlowMotionInTransit()
+	{
+		join(true);
+		signal(guest, FOLLOW);
+		when(host.viewer.playing()).thenReturn(true);
+		when(host.viewer.speed()).thenReturn(.1);
+		when(host.viewer.seconds()).thenReturn(3.0);
+		EmbertideReplayMessage sync = clockAfter(200);
+		now += 100;
+		guest.replay.receive(sync);
+		verify(guest.viewer).follow(any(), eq(3.01), eq(.1), eq(true), anyBoolean());
+		for (double rate : new double[]{.01, .11, 0, -1, 5, Double.NaN, Double.POSITIVE_INFINITY})
+		{
+			sync.rate = rate;
+			assertFalse(sync.validClock());
+		}
+	}
+
+	@Test
 	public void independentPlaybackStaysQuietAndRejoinsAtTheCurrentPosition()
 	{
 		join(false);

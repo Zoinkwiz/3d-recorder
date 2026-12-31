@@ -42,6 +42,24 @@ public class ReplaySoundsTest
 	}
 
 	@Test
+	public void aSecondAtTenthSpeedTakesTenSecondsAndKeepsSoundInTime() throws Exception
+	{
+		Recording r = read("{'type':'osrs.sound','elapsed_s':0.1,'payload':{'sound':7}}\n");
+		clock.loop(false);
+		clock.speed(.1, 0);
+		tick(r, 0);
+		tick(r, 950);
+		verify(client, never()).playSoundEffect(7, 0);
+		tick(r, 1050);
+		verify(client).playSoundEffect(7, 0);
+		tick(r, 9999);
+		assertTrue(clock.playing());
+		tick(r, 10000);
+		assertFalse(clock.playing());
+		assertEquals(1, clock.time(), 1e-9);
+	}
+
+	@Test
 	public void effectDelaysFollowTheClockAndNeverCatchUpOnSeekOrResume() throws Exception
 	{
 		Recording r = read("{'type':'osrs.sound','elapsed_s':0,'payload':{'sound':1,'delay':5}}\n"

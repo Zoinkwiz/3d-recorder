@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSlider;
@@ -163,6 +164,28 @@ public class ViewerTest
 		SwingUtilities.invokeAndWait(() -> panel[0] = (WatchPanel) viewer.panel());
 		next();
 		return panel[0];
+	}
+
+	@Test
+	public void watchOffersTenthsWithoutLosingNormalAndQuarterSpeed() throws Exception
+	{
+		WatchPanel panel = watchPanel();
+		watch(GameState.LOGGED_IN);
+		load();
+		SwingUtilities.invokeAndWait(() -> {
+			JComboBox<?> speed = component(panel, JComboBox.class);
+			assertEquals("1×", speed.getSelectedItem());
+			speed.setSelectedItem("0.1×");
+		});
+		next();
+		assertEquals(.1, viewer.speed(), 0);
+		SwingUtilities.invokeAndWait(() -> {
+			panel.playback(.3, true, false, false);
+			assertEquals("0.3×", component(panel, JComboBox.class).getSelectedItem());
+			component(panel, JComboBox.class).setSelectedItem("0.25×");
+		});
+		next();
+		assertEquals(.25, viewer.speed(), 0);
 	}
 
 	@Test
