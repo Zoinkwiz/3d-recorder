@@ -23,6 +23,7 @@ def runeLiteVersion = findProperty('runeliteVersion') ?: 'latest.release'
 def pluginMainClass = 'gg.embertide.runelite.EmbertidePluginTest'
 
 dependencies {
+	implementation 'org.apache.commons:commons-compress:1.28.0'
 	compileOnly group: 'net.runelite', name: 'client', version: runeLiteVersion
 
 	compileOnly 'org.projectlombok:lombok:1.18.30'

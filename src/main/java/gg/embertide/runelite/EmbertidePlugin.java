@@ -671,6 +671,11 @@ public class EmbertidePlugin extends Plugin {
 
 	Filepath defaultFolder(){ return folder; }
 
+	CompletableFuture<String> recoverGraphics(Filepath selected){
+		var where=recordingFolder();
+		return CompletableFuture.supplyAsync(() -> RecoverGraphics.save(where,selected,gson),executor);
+	}
+
 	void chooseFolder(Filepath selected){
 		var locations=recordings;
 		if(!enabled || locations == null || selected == null) return;

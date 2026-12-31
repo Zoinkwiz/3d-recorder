@@ -666,6 +666,17 @@ For a folder outside the plugin directory, select it again each time
 you start RuneLite. Pins for those files last for the current session.
 Link credentials stay in the plugin folder.
 
+New recordings include a graphics ID when the recorder can verify the
+local RuneLite LIVE reference tables. No graphics files are saved in
+the recording. A matching pack must still be available to watch on TV.
+
+For an older recording without an ID, use **Folder path → Recover graphics…**
+on the computer that recorded it. Select the completed original in the
+current recording folder. When the local installation and reviewed patch
+history agree, open the copy from **Recovered** in the video editor.
+The original stays unchanged. If the game has updated since capture,
+the recorder may be unable to verify the old patch. Keep the original.
+
 Desktop Studio checks the default folder and remembers up to eight recent
 subfolders it has seen you select. For external folders, open **Settings →
 Recording → RuneLite recording folders → Add folder** in desktop Studio.
