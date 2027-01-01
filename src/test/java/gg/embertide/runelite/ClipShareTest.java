@@ -61,6 +61,24 @@ public class ClipShareTest
 		return out.toByteArray();
 	}
 
+	@Test
+	public void dinkMarksOnlyTheFilteredCopyAndKeepsTheGzipAndThumbnailIntact() throws IOException
+	{
+		for(byte[] thumbnail : List.of(new byte[0],new byte[]{1,2,3})){
+			byte[] copy=ClipShare.forUpload(file,gson,false,thumbnail);
+			byte[] expected=copy.clone();
+			assertEquals(0,java.nio.ByteBuffer.wrap(copy).getInt(4));
+			ClipShare.markDink(copy);
+			assertEquals("DINK",new String(copy,4,4,UTF_8));
+			try (var in=new GZIPInputStream(new ByteArrayInputStream(copy))){
+				assertEquals(TEXT,new String(in.readAllBytes(),UTF_8));
+			}
+			java.nio.ByteBuffer.wrap(copy).putInt(4,0);
+			assertArrayEquals(expected,copy);
+			assertArrayEquals(zipped(TEXT),file);
+		}
+	}
+
 	/** Independent gzip extra-field fixture. The JPEG never becomes a recording row. */
 	private static byte[] framed(String text, byte[] jpeg) throws IOException
 	{
@@ -294,6 +312,31 @@ public class ClipShareTest
 		assertEquals(ClipShare.SITE + "/r/s" + VIEWER, watch.url);
 		assertEquals(ClipShare.contentHash(zipped(HEADER + END)), uploads.get(0).get("content_sha256").getAsString());
 		assertArrayEquals(framed(original, new byte[]{1, 2, 3}), local);
+	}
+
+	@Test
+	public void onlyAnOptedInDinkUploadHasTheMarkerOnTheWire() throws IOException
+	{
+		byte[] original=zipped(HEADER + END);
+		for(boolean connected : List.of(false,true)){
+			paired=connected;
+			for(boolean dink : List.of(false,true)){
+				for(byte[] thumbnail : new byte[][]{null,new byte[0],new byte[]{1,2,3}}){
+					uploads.clear();
+					file=ClipShare.forUpload(original,gson,true,thumbnail);
+					if(dink && thumbnail!=null){
+						file[4]='D';
+						file[5]='I';
+						file[6]='N';
+						file[7]='K';
+					}
+					share.upload(original,"Boss","clip.e4d",2,true,thumbnail,percent -> {},dink);
+					assertEquals(connected ? 2 : 1,uploads.size());
+					assertEquals(ClipShare.contentHash(original),uploads.get(0).get("content_sha256").getAsString());
+					assertArrayEquals(zipped(HEADER + END),original);
+				}
+			}
+		}
 	}
 
 	@Test

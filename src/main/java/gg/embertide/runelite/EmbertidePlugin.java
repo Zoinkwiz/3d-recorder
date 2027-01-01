@@ -1036,7 +1036,7 @@ public class EmbertidePlugin extends Plugin {
 		if(!EmbertideConfig.GROUP.equals(event.getGroup())) return;
 		String key=event.getKey();
 		boolean on="true".equals(event.getNewValue());
-		if("clipDink".equals(key) || "clipDinkLinks".equals(key)) dinkGeneration++;
+		if("clipDink".equals(key) || "clipDinkLinks".equals(key) || "clipThumbnail".equals(key)) dinkGeneration++;
 		if("clipPlugins".equals(key) || "clipPluginResults".equals(key)) clipResults.clear();
 		if("clipPluginFiles".equals(key)) clipResults.revokeFiles();
 		if("clipPvpKills".equals(key)) clientThread.invoke(pvpKills::reset);
@@ -1062,35 +1062,51 @@ public class EmbertidePlugin extends Plugin {
 		var share=share(from);
 		var local=savedFile(name);
 		double seconds=local == null ? 0 : local.seconds;
+		var post=local==null ? null : local.dinkPost;
+		boolean tv=post!=null && post.account!=null && post.generation==dinkGeneration
+			&& config.clipDink() && config.clipDinkLinks() && config.clipThumbnail()
+			&& thumbnail!=null && thumbnail.length<=ClipThumbnail.MAX_BYTES;
 		var link=share.upload(file, title, name, seconds, includeScreen, thumbnail,
 			percent -> {
 				links.uploading(name,percent);
 				toast.hold("Uploading clip… " + percent + "%");
-			});
+			},tv);
 		var kept=new Kept(name, title, seconds, link.url, link.expiresAt, link.recordingId, link.ownerKey,
 			hasMicrophone, false);
 		if(local != null && local.path != null) kept.subfolder=RecordingFolders.relative(from, local.path.getParent());
 		latestUpload = name;
 		if (enabled) links.preparing(kept); else links.ready(kept);
 		keepLinks(from);
-		deliver(kept, link, thumbnail == null ? null : share, nanos.getAsLong() + TimeUnit.MINUTES.toNanos(1));
+		String watch=tv && enabled && local.dinkPost==post && post.generation==dinkGeneration
+			&& config.clipDink() && config.clipDinkLinks() && config.clipThumbnail() ? share.submitDink(link.url) : null;
+		deliver(kept, link, thumbnail == null ? null : share, nanos.getAsLong() + TimeUnit.MINUTES.toNanos(1),watch);
 		if (share.connected()) refreshAccount(); else accountStatus = null;
 	}
 
 	void deliver(Kept kept, ClipShare.Link link, ClipShare share, long until) {
+		deliver(kept,link,share,until,null);
+	}
+
+	void deliver(Kept kept, ClipShare.Link link, ClipShare share, long until, String watch) {
 		String name = kept.name;
 		var on = network;
 		if (!enabled || on == null || links.kept(name) != kept) return;
-		String state = share == null ? "off" : share.previewState(link.url);
+		if(watch!=null && (!watch.equals(ClipShare.tvViewer(link.url)) || !config.clipThumbnail()
+			|| !config.clipDink() || !config.clipDinkLinks())){
+			deliver(kept,link,share,until);
+			return;
+		}
+		String state = share == null ? "off" : watch!=null ? share.dinkState(watch) : share.previewState(link.url);
 		if (!enabled || on != network || links.kept(name) != kept || linkState(name).kind != Kind.PREPARING) return;
 		if ("pending".equals(state) && nanos.getAsLong() < until) {
 			if (name.equals(latestUpload)) toast.hold(help("link.PREPARING"));
-			on.schedule(() -> deliver(kept, link, share, until), 2, TimeUnit.SECONDS);
+			on.schedule(() -> deliver(kept, link, share, until,watch), 2, TimeUnit.SECONDS);
 			return;
 		}
 		links.checked(kept, kept);
 		clipResults.uploaded(name,link);
-		postDinkLink(kept, "pending".equals(state) ? share : null, until + TimeUnit.MINUTES.toNanos(3));
+		postDinkLink(kept, "pending".equals(state) ? share : null, until + TimeUnit.MINUTES.toNanos(3),
+			"pending".equals(state) || "ready".equals(state) ? watch : null);
 		if ("ready".equals(state) || "off".equals(state)) {
 			if (name.equals(latestUpload)) copyLink(link.url, kept.title);
 		} else if (name.equals(latestUpload)) toast.notice(help("previewDelay"));
@@ -1098,7 +1114,7 @@ public class EmbertidePlugin extends Plugin {
 
 	// CPU rendering can outlast the clipboard wait. Only Dink keeps waiting, up to
 	// the renderer's four-minute budget. Never overwrite the clipboard on a late result.
-	private void postDinkLink(Kept kept, ClipShare pending, long until){
+	private void postDinkLink(Kept kept, ClipShare pending, long until, String watch){
 		var file=savedFile(kept.name);
 		if(file == null) return;
 		var post=file.dinkPost;
@@ -1108,12 +1124,15 @@ public class EmbertidePlugin extends Plugin {
 		if(pending != null && on != null && nanos.getAsLong() < until){
 			on.schedule(() -> {
 				if(!enabled || network != on || file.dinkPost != post || post.generation != dinkGeneration
-					|| links.kept(kept.name) != kept || linkState(kept.name).kind != Kind.READY) return;
-				boolean waiting="pending".equals(pending.previewState(kept.url));
-				postDinkLink(kept, waiting ? pending : null, until);
+					|| links.kept(kept.name) != kept || linkState(kept.name).kind != Kind.READY
+					|| (watch!=null && !config.clipThumbnail())) return;
+				String status=watch==null ? pending.previewState(kept.url) : pending.dinkState(watch);
+				boolean waiting="pending".equals(status);
+				postDinkLink(kept, waiting ? pending : null, until,waiting || "ready".equals(status) ? watch : null);
 			}, 5, TimeUnit.SECONDS);
 			return;
 		}
+		String viewer=watch!=null && pending==null ? watch : kept.url;
 		file.dinkPost=null;
 		long deadline=nanos.getAsLong()+TimeUnit.SECONDS.toNanos(30);
 		clientThread.invokeLater(() -> {
@@ -1122,10 +1141,10 @@ public class EmbertidePlugin extends Plugin {
 			var state=client.getGameState();
 			if(state == GameState.LOADING || state == GameState.HOPPING) return false;
 			if(state != GameState.LOGGED_IN || !config.clipDink() || !config.clipDinkLinks()
-				|| post.account == null || !post.account.equals(accountKey())
+				|| (watch!=null && !config.clipThumbnail()) || post.account == null || !post.account.equals(accountKey())
 				|| links.kept(kept.name) != kept || linkState(kept.name).kind != Kind.READY) return true;
 			eventBus.post(new PluginMessage("dink", "notify", Map.of("sourcePlugin", "3D Replay Recorder",
-				"title", "Embertide replay", "text", kept.url, "imageRequested", false)));
+				"title", "Embertide replay", "text", viewer, "imageRequested", false)));
 			return true;
 		});
 	}

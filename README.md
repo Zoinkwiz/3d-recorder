@@ -365,8 +365,17 @@ name. The usual recording settings and upload choices apply, including
    or scene change the recorder waits up to 30 seconds for the same
    character to return.
 
-For a playable preview, leave **Clip thumbnail** on. If Embertide is
-still rendering after a minute, the link is available to copy manually.
+For a playable preview, leave **Clip thumbnail** on. This sends the viewer
+link for a new Dink upload to Embertide TV. When the silent video and
+poster are ready, Dink gets a link to **embertide.tv**. Use **Open 3D
+replay** there to explore the original Studio replay. Your saved links
+and clipboard still use Studio. Turning off the thumbnail before the
+event keeps the Dink follow-up on Studio.
+
+TV keeps the preview for about seven days. Removing the original share
+blocks new requests, but Discord can keep a cached copy. A guest replay
+can expire earlier. If Embertide is still rendering after a minute, the
+Studio link is available to copy manually.
 The recorder gives the video up to three more minutes before asking Dink
 to post the link. It leaves your clipboard alone during that extra wait.
 If the preview is unavailable, the link still opens the 3D replay.

@@ -64,6 +64,7 @@ public class ClipDeliveryTest
 	private void dinkClips(String... names) throws Exception
 	{
 		when(config.clipDink()).thenReturn(true);
+		when(config.clipThumbnail()).thenReturn(true);
 		when(config.clipDinkLinks()).thenReturn(true);
 		when(config.accountSalt()).thenReturn("test");
 		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
@@ -91,6 +92,79 @@ public class ClipDeliveryTest
 		set("latestUpload", name);
 		links.preparing(kept);
 		plugin.deliver(kept, new ClipShare.Link(url, kept.expiresAt, ID, kept.ownerKey), share, 60_000_000_000L);
+	}
+
+	@Test
+	public void tvUsesOnlyTheViewerAndDoesNotChangeStudioOrClipboard() throws Exception
+	{
+		String guest = ReplayLink.guest(ID,TOKEN,true);
+		for(String original : List.of(WATCH,guest)){
+			String expected = ClipShare.TV+original.substring((ClipShare.SITE+"/r/").length());
+			var share = new ClipShare((method,url,headers,body) -> {
+				assertEquals("POST",method);
+				assertEquals(ClipShare.TV+"submit",url);
+				assertEquals(Set.of("content-type"),headers.keySet());
+				assertEquals("{\"clip\":\""+expected.substring(ClipShare.TV.length())+"\"}",new String(body,java.nio.charset.StandardCharsets.UTF_8));
+				return new ClipShare.Answer(202,"pending");
+			},new Gson());
+			assertEquals(expected,share.submitDink(original));
+			assertNull(share.submitDink(original+"#key=secret"));
+			assertNull(share.submitDink(ReplayLink.guest(ID,TOKEN,false)));
+		}
+		dinkClips("tv");
+		var kept = new ClipLinks.Kept("tv","Boss",10,WATCH,ClipShare.PERMANENT,ID,"never-send-this");
+		links.preparing(kept);
+		set("latestUpload","tv");
+		String tv=ClipShare.TV+"s"+TOKEN;
+		var share=new ClipShare((method,url,headers,body)->{
+			assertEquals("HEAD",method);
+			assertEquals(tv,url);
+			return new ClipShare.Answer(200,"ready");
+		},new Gson());
+		plugin.deliver(kept,new ClipShare.Link(WATCH,kept.expiresAt,ID,kept.ownerKey),share,1,tv);
+		assertTrue(callbacks.remove().getAsBoolean());
+		assertEquals(tv,messages.get(0).getData().get("text"));
+		assertEquals(List.of(WATCH),copied);
+		assertEquals(WATCH,links.kept("tv").url);
+	}
+
+	@Test
+	public void tvWaitsBeyondClipboardTimeoutAndChecksConsentAtDelivery() throws Exception
+	{
+		dinkClips("late", "withdrawn");
+		String tv=ClipShare.TV+"s"+TOKEN;
+		for(String name : List.of("late", "withdrawn")){
+			var kept = new ClipLinks.Kept(name,"Event",10,WATCH,ClipShare.PERMANENT,ID,null);
+			links.preparing(kept);
+			var states=new java.util.ArrayDeque<>(List.of("pending","ready"));
+			var share=new ClipShare((method,url,headers,body)->{
+				assertEquals(tv,url);
+				String state=states.remove();
+				return new ClipShare.Answer("pending".equals(state) ? 202 : 200,state);
+			},new Gson());
+			plugin.deliver(kept,new ClipShare.Link(WATCH,kept.expiresAt,ID,null),share,now,tv);
+			assertTrue(callbacks.isEmpty());
+			scheduled.remove().run();
+			if("withdrawn".equals(name)) when(config.clipThumbnail()).thenReturn(false);
+			assertTrue(callbacks.remove().getAsBoolean());
+		}
+		assertTrue(copied.isEmpty());
+		assertEquals(1,messages.size());
+		assertEquals(tv,messages.get(0).getData().get("text"));
+	}
+
+	@Test
+	public void tvFailureFallsBackAndNeverTrustsTheReturnedLocation() throws Exception
+	{
+		var share=new ClipShare((method,url,headers,body)->new ClipShare.Answer(404,"unavailable"),new Gson());
+		assertNull(share.submitDink(WATCH));
+		assertNull(new ClipShare((method,url,headers,body)->new ClipShare.Answer(200,"https://example.invalid/"),new Gson()).submitDink(WATCH));
+		dinkClips("tv");
+		var kept = new ClipLinks.Kept("tv","Boss",10,WATCH,ClipShare.PERMANENT,ID,null);
+		links.preparing(kept);
+		plugin.deliver(kept,new ClipShare.Link(WATCH,kept.expiresAt,ID,null),share,1,ClipShare.TV+"s"+TOKEN);
+		assertTrue(callbacks.remove().getAsBoolean());
+		assertEquals(WATCH,messages.get(0).getData().get("text"));
 	}
 
 	private ClipShare states(String... replies)

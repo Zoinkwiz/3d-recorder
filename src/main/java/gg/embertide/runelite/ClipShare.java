@@ -18,6 +18,7 @@ final class ClipShare {
 	private static final ResourceBundle MESSAGES=ResourceBundle.getBundle("gg.embertide.runelite.sharing",Locale.ROOT);
 	static final String API="https://api.embertide.gg";
 	static final String SITE="https://embertide.gg";
+	static final String TV="https://embertide.tv/dink/";
 
 	static final Set<String> STORAGE_HOSTS=Set.of("embertide-media.s3.us-east-1.amazonaws.com",
 		"embertide-prod-media-789165946529.s3.us-east-1.amazonaws.com");
@@ -207,9 +208,17 @@ final class ClipShare {
 
 	synchronized Link upload(byte[] file, String title, String fileName, double seconds, boolean includeScreen,
 		byte[] thumbnail, Progress progress) throws IOException {
+		return upload(file,title,fileName,seconds,includeScreen,thumbnail,progress,false);
+	}
+
+	synchronized Link upload(byte[] file, String title, String fileName, double seconds, boolean includeScreen,
+		byte[] thumbnail, Progress progress, boolean dink) throws IOException {
 		if(file.length==0) throw new IOException("The clip is empty.");
 		if (thumbnail != null && thumbnail.length > ClipThumbnail.MAX_BYTES) thumbnail = null;
 		file=forUpload(file,gson,includeScreen,thumbnail);
+		// The optional gzip timestamp is zero on the upload copy. Mark explicit TV
+		// consent before hashing it. Never mark a local file or a party transfer.
+		if(dink && thumbnail != null) markDink(file);
 		Card card=new Card(clip(title,200), clip(fileName,255),
 			Double.isFinite(seconds) && seconds>0 ? seconds : null);
 		for(int attempt=0; ; attempt++){
@@ -295,6 +304,40 @@ final class ClipShare {
 
 	synchronized String partyRead(Guest guest) throws IOException {
 		return preview(guest.id,guest.preview).url;
+	}
+
+	static void markDink(byte[] copy){
+		ByteBuffer.wrap(copy,4,4).putInt(0x44494e4b);
+	}
+
+	// Only the same viewer capability that Dink can already post goes to TV.
+	// Never accept a destination from a network response.
+	static String tvViewer(String url) {
+		if(!url.startsWith(SITE+"/r/") || ReplayLink.read(url)==null) return null;
+		String slug=url.substring((SITE+"/r/").length());
+		return slug.startsWith("s") || slug.startsWith("p") ? TV + slug : null;
+	}
+
+	String submitDink(String url) {
+		String watch=tvViewer(url);
+		if(watch == null) return null;
+		String slug=watch.substring(TV.length());
+		try {
+			Answer answer=sender.send("POST", TV+"submit", JSON, bytes(Map.of("clip",slug)));
+			if((answer.status==202 && "pending".equals(answer.body)) ||
+				(answer.status==200 && "ready".equals(answer.body))) return watch;
+		} catch(IOException | RuntimeException ignored) { }
+		return null;
+	}
+
+	String dinkState(String url){
+		if(!url.startsWith(TV)) return "off";
+		try {
+			var answer=sender.send("HEAD",url,Map.of(),null);
+			if(answer.status==200 && "ready".equals(answer.body)) return "ready";
+			if(answer.status==404 || answer.status==410) return "off";
+		} catch(IOException | RuntimeException ignored) { }
+		return "pending";
 	}
 
 	String previewState(String url) {

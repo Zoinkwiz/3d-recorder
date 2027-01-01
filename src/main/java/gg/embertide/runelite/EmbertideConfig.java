@@ -192,6 +192,7 @@ public interface EmbertideConfig extends Config {
 	@ConfigItem(keyName="clipDinkLinks", name="Post replay links via Dink", position=7, section=CLIPS,
 		description="Ask Dink to post a separate link after<br>you upload a Dink clip. Enable External<br>Plugin Notifications in Dink.",
 		warning="Dink can post a watch link for each Dink clip you upload, including automatic uploads.\n"
+			+ "With Clip thumbnail on, embertide.tv receives the viewer link and can show a silent video and poster.\n"
 			+ "Check Dink's external webhook. It may use a different channel from the original event.\n"
 			+ "All installed RuneLite plugins can read the link.\n"
 			+ "Anyone with the link can watch. This does not turn on uploads.")
