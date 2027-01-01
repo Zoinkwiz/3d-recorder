@@ -9,6 +9,13 @@ import java.lang.reflect.Field;
 import java.util.*;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.PluginMessage;
 import okhttp3.*;
 import org.junit.Before;
 import org.junit.Test;
@@ -23,6 +30,10 @@ public class ClipDeliveryTest
 	private final ClipLinks links = new ClipLinks();
 	private final List<String> copied = new ArrayList<>();
 	private final Queue<Runnable> scheduled = new ArrayDeque<>();
+	private final Queue<BooleanSupplier> callbacks = new ArrayDeque<>();
+	private final List<PluginMessage> messages = new ArrayList<>();
+	private final EmbertideConfig config = mock(EmbertideConfig.class);
+	private final Client client = mock(Client.class);
 	private long now;
 
 	private void set(String name, Object value) throws Exception
@@ -41,11 +52,35 @@ public class ClipDeliveryTest
 			return null;
 		});
 		set("enabled", true);
-		set("config", mock(EmbertideConfig.class));
+		set("config", config);
 		set("links", links);
 		set("network", worker);
 		plugin.clipboard = copied::add;
 		plugin.nanos = () -> now;
+	}
+
+	private void dinkClips(String... names) throws Exception
+	{
+		when(config.clipDink()).thenReturn(true);
+		when(config.clipDinkLinks()).thenReturn(true);
+		when(config.accountSalt()).thenReturn("test");
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getAccountHash()).thenReturn(42L);
+		set("client", client);
+		var bus = mock(EventBus.class);
+		doAnswer(call -> { messages.add(call.getArgument(0)); return null; }).when(bus).post(any(PluginMessage.class));
+		set("eventBus", bus);
+		var thread = mock(ClientThread.class);
+		doAnswer(call -> { callbacks.add(call.getArgument(0)); return null; }).when(thread).invokeLater(any(BooleanSupplier.class));
+		set("clientThread", thread);
+		var files = new ArrayList<EmbertidePlugin.SavedFile>();
+		for (String name : names)
+		{
+			var file = new EmbertidePlugin.SavedFile(name, 10, "Private clip title");
+			file.dinkPost = new ClipTriggers.DinkPost(0, AccountKey.of("test", 42L));
+			files.add(file);
+		}
+		set("savedClips", files);
 	}
 
 	private void start(String name, String url, ClipShare share) throws Exception
@@ -68,6 +103,81 @@ public class ClipDeliveryTest
 			if ("error".equals(answer)) throw new IOException("offline");
 			return new ClipShare.Answer(200, answer);
 		}, new Gson());
+	}
+
+	@Test
+	public void dinkWaitsForVideoEvenIfAnotherClipTakesTheClipboard() throws Exception
+	{
+		dinkClips("first");
+		start("first", WATCH, states("pending", "ready"));
+		start("second", ReplayLink.guest(ID, TOKEN, false), null);
+		assertTrue(callbacks.isEmpty());
+		scheduled.remove().run();
+		assertTrue(callbacks.remove().getAsBoolean());
+		assertEquals(List.of(ReplayLink.guest(ID, TOKEN, false)), copied);
+		assertEquals(1, messages.size());
+		assertEquals(WATCH, messages.get(0).getData().get("text"));
+	}
+
+	@Test
+	public void dinkCanStillPostTheWatchLinkAfterAPreviewTimeout() throws Exception
+	{
+		dinkClips("timeout", "still");
+		start("timeout", WATCH, states("pending", "pending"));
+		now = TimeUnit.MINUTES.toNanos(1);
+		scheduled.remove().run();
+		start("still", WATCH, states("still"));
+		callbacks.forEach(callback -> assertTrue(callback.getAsBoolean()));
+		assertEquals(2, messages.size());
+		for (var message : messages) assertEquals(WATCH, message.getData().get("text"));
+		assertTrue(copied.isEmpty());
+	}
+
+	@Test
+	public void dinkWaitsForTheSamePlayerToFinishLoadingAndDropsStalePosts() throws Exception
+	{
+		dinkClips("death", "stale");
+		start("death", WATCH, null);
+		var death = callbacks.remove();
+		when(client.getGameState()).thenReturn(GameState.LOADING, GameState.LOGGED_IN);
+		assertFalse(death.getAsBoolean());
+		assertTrue(messages.isEmpty());
+		assertTrue(death.getAsBoolean());
+		assertEquals(1, messages.size());
+		start("stale", WATCH, null);
+		var stale = callbacks.remove();
+		when(client.getGameState()).thenReturn(GameState.HOPPING);
+		assertFalse(stale.getAsBoolean());
+		now = TimeUnit.SECONDS.toNanos(30);
+		assertTrue(stale.getAsBoolean());
+		assertEquals(1, messages.size());
+	}
+
+	@Test
+	public void queuedDinkPostsCheckConsentAccountAndLinkAgain() throws Exception
+	{
+		dinkClips("deleted", "changed", "revoked", "disabled", "owner");
+		start("deleted", WATCH, null);
+		links.forget("deleted");
+		assertTrue(callbacks.remove().getAsBoolean());
+		start("changed", WATCH, null);
+		when(client.getAccountHash()).thenReturn(43L);
+		assertTrue(callbacks.remove().getAsBoolean());
+		when(client.getAccountHash()).thenReturn(42L);
+		start("disabled", WATCH, null);
+		when(config.clipDinkLinks()).thenReturn(false);
+		assertTrue(callbacks.remove().getAsBoolean());
+		when(config.clipDinkLinks()).thenReturn(true);
+		start("owner", WATCH + "&key=private", null);
+		assertTrue(callbacks.isEmpty());
+		start("revoked", WATCH, null);
+		var event = new ConfigChanged();
+		event.setGroup(EmbertideConfig.GROUP);
+		event.setKey("clipDinkLinks");
+		event.setNewValue("false");
+		plugin.onConfigChanged(event);
+		assertTrue(callbacks.remove().getAsBoolean());
+		assertTrue(messages.isEmpty());
 	}
 
 	@Test

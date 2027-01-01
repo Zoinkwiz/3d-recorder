@@ -55,6 +55,7 @@ public class EmbertidePlugin extends Plugin {
 		final boolean hasMicrophone;
 		transient Filepath path;
 		transient volatile boolean hidden;
+		transient volatile ClipTriggers.DinkPost dinkPost;
 		String subfolder;
 
 		SavedFile at(Filepath file){
@@ -139,6 +140,7 @@ public class EmbertidePlugin extends Plugin {
 		message -> eventBus.post(message));
 	private volatile boolean loggedIn, preparingFolder, manual, continuing;
 	private volatile int uiGeneration;
+	private volatile int dinkGeneration;
 	private volatile OsrsCapture pendingSave;
 	private volatile CompletableFuture<Void> save=CompletableFuture.completedFuture(null);
 	private volatile boolean handingOff, stopped;
@@ -305,8 +307,11 @@ public class EmbertidePlugin extends Plugin {
 		var trigger = dink ? requests.dink(message.getName(), now) : requests.accept(message.getData(), now);
 		if(trigger == null) return;
 		if (!dink) clipResults.listen(trigger, message.getData().get("requestId"), Boolean.TRUE.equals(message.getData().get("includeFile")));
+		int generation=dinkGeneration;
+		boolean post=dink && config.clipDinkLinks();
 		clientThread.invoke(() -> {
 			if (requests == clips.pluginRequests() && enabled && loggedIn && (dink ? config.clipDink() : config.clipPlugins()) && clips.running()) {
+				if(post && generation == dinkGeneration) trigger.dinkPost=new ClipTriggers.DinkPost(generation,accountKey());
 				clips.queue(trigger,now);
 			} else { clipResults.saveFailed(trigger); }
 		});
@@ -341,6 +346,7 @@ public class EmbertidePlugin extends Plugin {
 				else if(sceneChanged()) changeScene();
 				break;
 			case LOGIN_SCREEN:
+				dinkGeneration++;
 				clips.stop();
 				continuing=false;
 				endCapture("logged out", config.openStudioOnLogout());
@@ -634,6 +640,7 @@ public class EmbertidePlugin extends Plugin {
 	}
 
 	private void endSharing(){
+		dinkGeneration++;
 		links.endUploads();
 		clipResults.clear();
 	}
@@ -893,6 +900,7 @@ public class EmbertidePlugin extends Plugin {
 		if("clip_key".equals(trigger.reason)){ title="Clip · " + LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")); }
 		String name=fileName(file,title);
 		var savedClip=new SavedFile(name, finished.seconds, title);
+		savedClip.dinkPost=trigger.dinkPost;
 		if(file instanceof MccrFileRecorder) savedClip.at(((MccrFileRecorder) file).path());
 		savedClips.add(savedClip);
 		Filepath path=file.state() == Recorder.State.COMPLETE ? savedClip.path : null;
@@ -972,6 +980,8 @@ public class EmbertidePlugin extends Plugin {
 		if(prompt.kind != Kind.ASKING) return;
 		if(screen == null || from == null){
 			links.cancel(name);
+			var local=savedFile(name);
+			if(local != null) local.dinkPost=null;
 			clipResults.uploadStopped(name,true);
 			toast.notice("Upload cancelled");
 			return;
@@ -1019,10 +1029,14 @@ public class EmbertidePlugin extends Plugin {
 	void agreeToUploads(){ config.setClipShareAgreed(true); }
 
 	@Subscribe
+	public void onProfileChanged(ProfileChanged event){ dinkGeneration++; }
+
+	@Subscribe
 	public void onConfigChanged(ConfigChanged event){
 		if(!EmbertideConfig.GROUP.equals(event.getGroup())) return;
 		String key=event.getKey();
 		boolean on="true".equals(event.getNewValue());
+		if("clipDink".equals(key) || "clipDinkLinks".equals(key)) dinkGeneration++;
 		if("clipPlugins".equals(key) || "clipPluginResults".equals(key)) clipResults.clear();
 		if("clipPluginFiles".equals(key)) clipResults.revokeFiles();
 		if("clipPvpKills".equals(key)) clientThread.invoke(pvpKills::reset);
@@ -1076,9 +1090,34 @@ public class EmbertidePlugin extends Plugin {
 		}
 		links.checked(kept, kept);
 		clipResults.uploaded(name,link);
+		postDinkLink(kept);
 		if ("ready".equals(state) || "off".equals(state)) {
 			if (name.equals(latestUpload)) copyLink(link.url, kept.title);
 		} else if (name.equals(latestUpload)) toast.notice(help("previewDelay"));
+	}
+
+	// Give Discord the first chance at a playable preview. A completed upload still has a
+	// working watch link when the preview times out. Dink owns the destination and formatting.
+	private void postDinkLink(Kept kept){
+		var file=savedFile(kept.name);
+		if(file == null) return;
+		var post=file.dinkPost;
+		if(post == null) return;
+		file.dinkPost=null;
+		if(!kept.url.startsWith(ClipShare.SITE + "/r/") || ReplayLink.read(kept.url) == null) return;
+		long deadline=nanos.getAsLong()+TimeUnit.SECONDS.toNanos(30);
+		clientThread.invokeLater(() -> {
+			if(!enabled || post.generation != dinkGeneration || nanos.getAsLong() >= deadline) return true;
+			// Deaths and teleports can leave the client between scenes when the upload finishes.
+			var state=client.getGameState();
+			if(state == GameState.LOADING || state == GameState.HOPPING) return false;
+			if(state != GameState.LOGGED_IN || !config.clipDink() || !config.clipDinkLinks()
+				|| post.account == null || !post.account.equals(accountKey())
+				|| links.kept(kept.name) != kept || linkState(kept.name).kind != Kind.READY) return true;
+			eventBus.post(new PluginMessage("dink", "notify", Map.of("sourcePlugin", "3D Replay Recorder",
+				"title", "Embertide replay", "text", kept.url, "imageRequested", false)));
+			return true;
+		});
 	}
 
 	private synchronized ClipShare share(Filepath from){

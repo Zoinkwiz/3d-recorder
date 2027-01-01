@@ -113,6 +113,7 @@ final class LongClips {
 		for(var save : saves){
 			if(!trigger.separate() && !save.trigger.separate() && at <= save.until && at+after*SECOND <= save.limit()){
 				save.trigger.requests.addAll(trigger.requests);
+				if(trigger.dinkPost != null) save.trigger.dinkPost=trigger.dinkPost;
 				save.until=max(save.until, at+after*SECOND);
 				return;
 			}

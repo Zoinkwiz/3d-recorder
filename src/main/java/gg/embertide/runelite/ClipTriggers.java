@@ -10,11 +10,19 @@ final class ClipTriggers {
 	static final String PVP_KILL="pvp_kill";
 	private static final int PVP_SECONDS=300;
 
+	// Only a supported Dink event can authorize a post, even when another trigger named the clip.
+	@RequiredArgsConstructor
+	static final class DinkPost {
+		final int generation;
+		final String account;
+	}
+
 	@RequiredArgsConstructor
 	static final class Trigger {
 		final String reason, title, fileTag;
 
 		final List<PluginClipResults.Request> requests=new ArrayList<>();
+		transient DinkPost dinkPost;
 
 		Trigger(String reason, String title){ this(reason,title,reason); }
 

@@ -349,9 +349,29 @@ name. The usual recording settings and upload choices apply, including
 1. Configure the gameplay notifications you want in Dink. In the recorder,
    turn on **Always clip → Clip Dink notifications**. The recorder listens
    for Dink events while you are logged in. No relay or file access is needed.
-2. Upload the saved clip, or use **Upload every clip**. **Always ask before
-   uploading** still waits for approval. Use **Copy link** to share the
-   replay yourself. Dink retains control of its own message.
+2. To have Dink post a separate watch link, enable **External Plugin
+   Requests → Enable External Plugin Notifications** in Dink. Check its
+   **External Webhook Override** and primary webhook first. The link can
+   go to a different channel from the event.
+3. Before the event, turn on **Always clip → Post replay links via Dink**
+   in the recorder. This is off by default. All installed RuneLite plugins
+   can read the link, and anyone with it can watch. Dink keeps its original
+   message. Leave this setting off to share with **Copy link** yourself.
+4. Upload the clip yourself or use **Upload every clip**, which applies to
+   all triggers. **Always ask before uploading** still waits for approval.
+   A clip that includes several Dink events gets one link. Cancelling the
+   upload, switching profiles, logging out or turning off either Dink
+   setting in the recorder cancels the pending post. During a world hop
+   or scene change the recorder waits up to 30 seconds for the same
+   character to return.
+
+For a playable preview, leave **Clip thumbnail** on. When Embertide is
+preparing a video, the recorder waits up to a minute before asking Dink
+to post the link. If the preview is unavailable, the link still opens
+the 3D replay. Dink sends the link as message text when **Use Rich
+Embeds** is off. With it on, Dink puts the link inside its own embed.
+This setting affects all Dink messages. Discord decides whether to show
+a video. The recorder requests no screenshot and attaches no MP4.
 
 Loot, levels, deaths, pets, kills, achievements, quests, clues, Slayer,
 speedruns, League milestones and other gameplay events are supported.

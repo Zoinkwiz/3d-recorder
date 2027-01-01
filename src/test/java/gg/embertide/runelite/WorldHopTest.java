@@ -653,6 +653,8 @@ public class WorldHopTest
 	}
 
 	private final List<Map<String, Object>> replies = new ArrayList<>();
+	private final List<Map<String, Object>> dinkPosts = new ArrayList<>();
+	private boolean postLinks = true;
 
 	@Subscribe
 	public void onPluginMessage(PluginMessage message)
@@ -661,9 +663,13 @@ public class WorldHopTest
 		{
 			replies.add(message.getData());
 		}
+		if ("dink".equals(message.getNamespace()) && "notify".equals(message.getName()))
+		{
+			dinkPosts.add(message.getData());
+		}
 	}
 
-	private EventBus requestBus() throws Exception
+	private EventBus pluginBus() throws Exception
 	{
 		EventBus bus = new EventBus();
 		set("eventBus", bus);
@@ -671,6 +677,12 @@ public class WorldHopTest
 		bus.register(this);
 		doAnswer(call -> { call.getArgument(0, Runnable.class).run(); return null; })
 			.when(clientThread).invokeLater(any(Runnable.class));
+		return bus;
+	}
+
+	private EventBus requestBus() throws Exception
+	{
+		var bus = pluginBus();
 		when(config.clipPlugins()).thenReturn(true);
 		when(config.clipPluginResults()).thenReturn(true);
 		tick(1);
@@ -948,6 +960,123 @@ public class WorldHopTest
 		}
 		assertEquals(List.of("saved", "uploadCancelled", "saved"),
 			replies.stream().map(reply -> reply.get("status")).collect(Collectors.toList()));
+	}
+
+	@Test
+	public void dinkRequestsOneExternalNotificationOnlyAfterApproval() throws Exception
+	{
+		var bus = dinkBus();
+		when(config.clipShareEvery()).thenReturn(true);
+		when(config.clipShareAlwaysAsk()).thenReturn(true);
+		bus.post(new PluginMessage("dinkplugin", "LOOT", Map.of("plainText", "private", "requestId", "ignore")));
+		tick(6);
+		assertEquals(ClipLinks.Kind.ASKING, plugin.linkState("clip.e4d").kind);
+		assertTrue(dinkPosts.isEmpty());
+		plugin.answerLink("clip.e4d", "Dink · loot", false, false);
+		var kept = plugin.keptLink("clip.e4d");
+		assertTrue(kept.url.startsWith("https://embertide.gg/r/g"));
+		assertFalse(kept.url.equals(kept.ownLink()));
+		assertEquals(List.of(Map.of("sourcePlugin", "3D Replay Recorder", "title", "Embertide replay",
+			"text", kept.url, "imageRequested", false)), dinkPosts);
+		plugin.shareLastClip();
+		tick(12);
+		bus.post(new PluginMessage("dinkplugin", "EXTERNAL_PLUGIN", dinkPosts.get(0)));
+		tick(19);
+		assertEquals(1, plugin.panelState().clips.size());
+		assertEquals(1, dinkPosts.size());
+		assertTrue(replies.isEmpty());
+	}
+
+	private EventBus dinkBus() throws Exception
+	{
+		var bus = pluginBus();
+		doAnswer(call -> { assertTrue(call.getArgument(0, BooleanSupplier.class).getAsBoolean()); return null; })
+			.when(clientThread).invokeLater(any(BooleanSupplier.class));
+		when(config.clipDink()).thenReturn(true);
+		when(config.clipDinkLinks()).thenAnswer(call -> postLinks);
+		when(config.clipShareAgreed()).thenReturn(true);
+		when(folder.openInputStream()).thenAnswer(call -> new ByteArrayInputStream(file.toByteArray()));
+		when(folder.openOutputStream()).thenAnswer(call -> new ByteArrayOutputStream());
+		fakeGuestUploads(new ArrayList<>(), new ArrayList<>());
+		set("network", executor);
+		plugin.clipboard = url -> {};
+		tick(1);
+		return bus;
+	}
+
+	@Test
+	public void overlappingDinkEventsPostOnceWhenThePlayerManuallyUploads() throws Exception
+	{
+		var bus = dinkBus();
+		when(config.clipAfter()).thenReturn(15);
+		plugin.onActorDeath(new ActorDeath(player));
+		tick(2);
+		bus.post(new PluginMessage("dinkplugin", "DEATH"));
+		tick(12);
+		bus.post(new PluginMessage("dinkplugin", "LOOT"));
+		tick(27);
+		assertEquals("death", rows().get(0).getAsJsonObject("clip").get("reason").getAsString());
+		assertEquals(ClipLinks.Kind.NONE, plugin.linkState("clip.e4d").kind);
+		assertTrue(dinkPosts.isEmpty());
+		plugin.shareLastClip();
+		assertEquals(1, dinkPosts.size());
+		assertEquals(plugin.linkState("clip.e4d").url, dinkPosts.get(0).get("text"));
+	}
+
+	@Test
+	public void enablingLaterDoesNotPublishEarlierDinkClips() throws Exception
+	{
+		postLinks = false;
+		var bus = dinkBus();
+		bus.post(new PluginMessage("dinkplugin", "PET"));
+		postLinks = true;
+		tick(6);
+		plugin.shareLastClip();
+		assertEquals(ClipLinks.Kind.READY, plugin.linkState("clip.e4d").kind);
+		assertTrue(dinkPosts.isEmpty());
+	}
+
+	@Test
+	public void uploadingAnOrdinaryClipNeverAsksDinkToPost() throws Exception
+	{
+		dinkBus();
+		when(config.clipShareEvery()).thenReturn(true);
+		plugin.onActorDeath(new ActorDeath(player));
+		tick(6);
+		assertEquals(ClipLinks.Kind.READY, plugin.linkState("clip.e4d").kind);
+		assertTrue(dinkPosts.isEmpty());
+	}
+
+	@Test
+	public void cancellingAnUploadRevokesTheDinkPost() throws Exception
+	{
+		var bus = dinkBus();
+		when(config.clipShareAlwaysAsk()).thenReturn(true);
+		bus.post(new PluginMessage("dinkplugin", "LEVEL"));
+		tick(6);
+		plugin.shareLastClip();
+		plugin.answerLink("clip.e4d", "Level", null, false);
+		assertEquals(ClipLinks.Kind.NONE, plugin.linkState("clip.e4d").kind);
+		plugin.shareLastClip();
+		plugin.answerLink("clip.e4d", "Level", false, false);
+		assertEquals(ClipLinks.Kind.READY, plugin.linkState("clip.e4d").kind);
+		assertTrue(dinkPosts.isEmpty());
+	}
+
+	@Test
+	public void failedUploadOnlyPostsOnSuccessfulRetry() throws Exception
+	{
+		var bus = dinkBus();
+		when(config.clipShareEvery()).thenReturn(true);
+		set("clipShare", new ClipShare((method, url, headers, body) -> new ClipShare.Answer(403, "{}"), gson));
+		bus.post(new PluginMessage("dinkplugin", "PET"));
+		tick(6);
+		assertEquals(ClipLinks.Kind.FAILED, plugin.linkState("clip.e4d").kind);
+		assertTrue(dinkPosts.isEmpty());
+		fakeGuestUploads(new ArrayList<>(), new ArrayList<>());
+		plugin.shareLastClip();
+		assertEquals(1, dinkPosts.size());
+		assertEquals(plugin.linkState("clip.e4d").url, dinkPosts.get(0).get("text"));
 	}
 
 	@Test

@@ -189,6 +189,14 @@ public interface EmbertideConfig extends Config {
 		warning="Plugins can imitate Dink. Upload every clip applies. Use Always ask before uploading to review.")
 	default boolean clipDink() { return false; }
 
+	@ConfigItem(keyName="clipDinkLinks", name="Post replay links via Dink", position=7, section=CLIPS,
+		description="Ask Dink to post a separate link after<br>you upload a Dink clip. Enable External<br>Plugin Notifications in Dink.",
+		warning="Dink can post a watch link for each Dink clip you upload, including automatic uploads.\n"
+			+ "Check Dink's external webhook. It may use a different channel from the original event.\n"
+			+ "All installed RuneLite plugins can read the link.\n"
+			+ "Anyone with the link can watch. This does not turn on uploads.")
+	default boolean clipDinkLinks(){ return false; }
+
 	@ConfigItem(keyName="clipPlugins", name="Allow clips from other plugins", position=7, section=CLIPS,
 		description="Any RuneLite plugin can request clips.",
 		warning="Any plugin can request clips. Upload every clip sends them, including the suggested title\n"
