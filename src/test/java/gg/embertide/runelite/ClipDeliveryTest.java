@@ -47,7 +47,9 @@ public class ClipDeliveryTest
 	public void setup() throws Exception
 	{
 		var worker = mock(ScheduledExecutorService.class);
-		when(worker.schedule(any(Runnable.class), eq(2L), eq(TimeUnit.SECONDS))).thenAnswer(call -> {
+		when(worker.schedule(any(Runnable.class), anyLong(), eq(TimeUnit.SECONDS))).thenAnswer(call -> {
+			long seconds = call.getArgument(1);
+			assertTrue(seconds == 2 || seconds == 5);
 			scheduled.add(call.getArgument(0));
 			return null;
 		});
@@ -123,14 +125,58 @@ public class ClipDeliveryTest
 	public void dinkCanStillPostTheWatchLinkAfterAPreviewTimeout() throws Exception
 	{
 		dinkClips("timeout", "still");
-		start("timeout", WATCH, states("pending", "pending"));
+		start("timeout", WATCH, states("pending", "pending", "pending"));
 		now = TimeUnit.MINUTES.toNanos(1);
 		scheduled.remove().run();
+		assertTrue(callbacks.isEmpty());
+		now = TimeUnit.MINUTES.toNanos(4);
+		scheduled.remove().run();
+		assertTrue(scheduled.isEmpty());
 		start("still", WATCH, states("still"));
 		callbacks.forEach(callback -> assertTrue(callback.getAsBoolean()));
 		assertEquals(2, messages.size());
 		for (var message : messages) assertEquals(WATCH, message.getData().get("text"));
 		assertTrue(copied.isEmpty());
+	}
+
+	@Test
+	public void slowRenderWaitsForDinkOnlyAndNeverCopiesLate() throws Exception
+	{
+		dinkClips("slow");
+		start("slow", WATCH, states("pending", "pending", "error", "ready"));
+		now = TimeUnit.MINUTES.toNanos(1);
+		scheduled.remove().run();
+		assertEquals(ClipLinks.Kind.READY, plugin.linkState("slow").kind);
+		assertTrue(callbacks.isEmpty());
+		now += TimeUnit.SECONDS.toNanos(5);
+		scheduled.remove().run();
+		assertTrue(callbacks.isEmpty());
+		now += TimeUnit.SECONDS.toNanos(5);
+		scheduled.remove().run();
+		assertTrue(callbacks.remove().getAsBoolean());
+		assertEquals(1, messages.size());
+		assertEquals(WATCH, messages.get(0).getData().get("text"));
+		assertTrue(copied.isEmpty());
+		assertTrue(scheduled.isEmpty());
+	}
+
+	@Test
+	public void slowRenderStopsCheckingWhenLinkOrConsentIsWithdrawn() throws Exception
+	{
+		dinkClips("deleted", "disabled");
+		now = TimeUnit.MINUTES.toNanos(1);
+		start("deleted", WATCH, states("pending"));
+		links.forget("deleted");
+		scheduled.remove().run();
+		start("disabled", WATCH, states("pending"));
+		var change = new ConfigChanged();
+		change.setGroup(EmbertideConfig.GROUP);
+		change.setKey("clipDinkLinks");
+		change.setNewValue("false");
+		plugin.onConfigChanged(change);
+		scheduled.remove().run();
+		assertTrue(callbacks.isEmpty());
+		assertTrue(scheduled.isEmpty());
 	}
 
 	@Test

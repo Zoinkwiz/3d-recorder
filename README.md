@@ -365,10 +365,12 @@ name. The usual recording settings and upload choices apply, including
    or scene change the recorder waits up to 30 seconds for the same
    character to return.
 
-For a playable preview, leave **Clip thumbnail** on. When Embertide is
-preparing a video, the recorder waits up to a minute before asking Dink
-to post the link. If the preview is unavailable, the link still opens
-the 3D replay. Dink sends the link as message text when **Use Rich
+For a playable preview, leave **Clip thumbnail** on. If Embertide is
+still rendering after a minute, the link is available to copy manually.
+The recorder gives the video up to three more minutes before asking Dink
+to post the link. It leaves your clipboard alone during that extra wait.
+If the preview is unavailable, the link still opens the 3D replay.
+Dink sends the link as message text when **Use Rich
 Embeds** is off. With it on, Dink puts the link inside its own embed.
 This setting affects all Dink messages. Discord decides whether to show
 a video. The recorder requests no screenshot and attaches no MP4.

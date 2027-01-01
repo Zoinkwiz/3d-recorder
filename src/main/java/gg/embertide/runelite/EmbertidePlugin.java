@@ -1090,21 +1090,31 @@ public class EmbertidePlugin extends Plugin {
 		}
 		links.checked(kept, kept);
 		clipResults.uploaded(name,link);
-		postDinkLink(kept);
+		postDinkLink(kept, "pending".equals(state) ? share : null, until + TimeUnit.MINUTES.toNanos(3));
 		if ("ready".equals(state) || "off".equals(state)) {
 			if (name.equals(latestUpload)) copyLink(link.url, kept.title);
 		} else if (name.equals(latestUpload)) toast.notice(help("previewDelay"));
 	}
 
-	// Give Discord the first chance at a playable preview. A completed upload still has a
-	// working watch link when the preview times out. Dink owns the destination and formatting.
-	private void postDinkLink(Kept kept){
+	// CPU rendering can outlast the clipboard wait. Only Dink keeps waiting, up to
+	// the renderer's four-minute budget. Never overwrite the clipboard on a late result.
+	private void postDinkLink(Kept kept, ClipShare pending, long until){
 		var file=savedFile(kept.name);
 		if(file == null) return;
 		var post=file.dinkPost;
-		if(post == null) return;
-		file.dinkPost=null;
+		if(post == null || post.generation != dinkGeneration) return;
 		if(!kept.url.startsWith(ClipShare.SITE + "/r/") || ReplayLink.read(kept.url) == null) return;
+		var on=network;
+		if(pending != null && on != null && nanos.getAsLong() < until){
+			on.schedule(() -> {
+				if(!enabled || network != on || file.dinkPost != post || post.generation != dinkGeneration
+					|| links.kept(kept.name) != kept || linkState(kept.name).kind != Kind.READY) return;
+				boolean waiting="pending".equals(pending.previewState(kept.url));
+				postDinkLink(kept, waiting ? pending : null, until);
+			}, 5, TimeUnit.SECONDS);
+			return;
+		}
+		file.dinkPost=null;
 		long deadline=nanos.getAsLong()+TimeUnit.SECONDS.toNanos(30);
 		clientThread.invokeLater(() -> {
 			if(!enabled || post.generation != dinkGeneration || nanos.getAsLong() >= deadline) return true;
